@@ -65,7 +65,8 @@ The server is one binary, but its code is split into modules with one job each. 
 
 | Module | Owns |
 |---|---|
-| `core` | Organisation, brands, campaigns, phases and groups, users, tasks, proposals and approvals, audit trail, domain events |
+| `accounts` | Organisations, users, memberships, sign-in and sessions |
+| `planning` | Brands, campaigns, phases and groups, tasks, proposals and approvals, audit trail, domain events |
 | `money` | Budgets, the spend ledger, typed money amounts |
 | `contacts` | People and companies, their channel identities, pipeline stage, knowledge record |
 | `channels` | Message sync and sending per channel (email, Twitch, Discord) |
