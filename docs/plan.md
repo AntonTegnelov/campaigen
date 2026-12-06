@@ -2,7 +2,7 @@
 
 How Campaigen gets built from scratch to the product in [vision.md](vision.md). The earlier .NET CLI was an experiment; it is kept only on the `backup/old-main` and `backup/old-develop` branches, and nothing carries over except the name and the repository.
 
-Decisions still open are listed at the end. Where this plan recommends something, the recommendation stands until one of those decisions changes it.
+Decisions taken and decisions still open are listed at the end.
 
 ## Shape of the system
 
@@ -27,7 +27,7 @@ Decisions still open are listed at the end. Where this plan recommends something
 - **Local video worker.** A second binary from the same workspace, run on a team member's machine. It claims video jobs from the server, reads the raw footage from local disk, renders locally, and uploads only the finished video and its metadata. Raw footage never leaves the machine.
 - **Every external system behind a trait** owned by the domain: LLM, email, Twitch, Discord, Google Ads, object store, TTS, transcription. Tests use in-memory fakes through the same constructor; nothing in the suite talks to a live service.
 
-### Stack (recommended)
+### Stack
 
 | Part | Choice | Why |
 |---|---|---|
@@ -40,10 +40,10 @@ Decisions still open are listed at the end. Where this plan recommends something
 
 Rust for the server is the fitting choice. Rust for the web UI is not recommended: it would make the most UI-heavy part of the product the slowest to build.
 
-### Hosting (recommended, cheap)
+### Hosting
 
-- Server on one small always-on machine (Fly.io or a Hetzner VM): background jobs such as Twitch polling and mail sync need it awake, which rules out scale-to-zero platforms like Vercel for the backend.
-- Postgres managed (Neon) or on the same VM with nightly dumps to the object store.
+- Server on one small always-on Fly.io machine: background jobs such as Twitch polling and mail sync need it awake, which rules out scale-to-zero platforms like Vercel for the backend.
+- Postgres managed by Neon.
 - Object store: Cloudflare R2 (no egress fees, which matters for video).
 - Expected cost: a few euros a month plus LLM usage. Prices are checked when the account is created, not assumed here.
 
@@ -80,7 +80,7 @@ Adding a marketing area later means adding a module that owns its own tables, at
 - **Timing with three levels of certainty.** A project has an optional start date and an optional duration. Scheduled items store their position relative to the project's start (day 7, 14:00) and are resolved to calendar dates only when the start date is known. With no date, the scheduler plans on an assumed typical week; once the date is set, it proposes a regenerated schedule that accounts for real weekends and holidays. With no duration either, items have no time position, and the parts that don't need one (budgets, discovery, contacts) work as usual.
 - **Human edits survive regeneration.** Every generated value records whether a human has edited or pinned it. A regenerated schedule or budget split arrives as a proposal showing what changes, and never moves a pinned item.
 - **Money.** Amounts are integer minor units with a currency, never floats. The ledger is append-only (corrections are new entries) and every entry names a counterparty, a project node and a cost category. Budget lines hold planned amounts; committed and spent are derived from contracts and ledger entries.
-- **Counterparties.** An influencer, an agency or an ad platform is an `Party` in `contacts`. The same party is who gets paid, so a future invoicing or bookkeeping module attaches to it instead of duplicating it.
+- **Counterparties.** An influencer, an agency or an ad platform is a `Party` in `contacts`. The same party is who gets paid, so a future invoicing or bookkeeping module attaches to it instead of duplicating it.
 - **Tasks and proposals.** A `Task` has a due position (date or relative day), an assignee and links to any entity. A `Proposal` is an agent's prepared action (a drafted email, a schedule change, a budget split) awaiting approval.
 - **Messages.** One row per inbound or outbound message on any channel, linked to a party.
 - **Contracts.** Party, project node, fee, terms, and `Deliverable` rows (what, how long, by when) each with a verification status and evidence.
@@ -158,8 +158,9 @@ Each phase ends deployed and in use.
 
 ## Decided
 
-- Stack as recommended above: Rust server and video worker, SvelteKit web app as a PWA.
+- Stack: Rust server and video worker, SvelteKit web app as a PWA.
 - Hosting: Fly.io, Neon Postgres, Cloudflare R2.
+- No license file: the code is all rights reserved.
 - The campaign date is set inside Campaigen when known; development does not depend on it, so the phases keep the order above.
 
 ## Open decisions
