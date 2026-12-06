@@ -13,7 +13,7 @@ Two people use it. Both see the same data and both work in it, from more than on
 
 ## Planning and budgets
 
-- Work is organised as a tree under the studio: Aeriasong is a project, its launch campaign a sub-project, and a campaign can hold groups (many small streamers signed for a small fee each and one large streamer on separate terms). The depth is not fixed. Campaigns may overlap in time. Each level has its own criteria and its own budget.
+- Under the studio, Aeriasong is an indefinite umbrella, not a campaign: the time-bound campaigns sit under it in chronological order and may overlap. A campaign runs through phases (for example outreach, then launch) and holds groups of creators with their own terms (many small streamers signed for a small fee each and one large streamer on separate terms). Each level has its own criteria and its own budget. The structure itself is designed in [plan.md](plan.md).
 - Dates are often not decided yet, and the date is set inside Campaigen when it is. Three cases must work:
   1. **Date known:** a real calendar schedule.
   2. **Duration known, no date** (for example four weeks): a best-guess schedule by campaign day (day 1, day 2, ...). Weekends and holidays should change how much gets posted, so the schedule is regenerated once the date is set.

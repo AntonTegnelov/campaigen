@@ -61,7 +61,7 @@ The server is one binary, but its code is split into modules with one job each. 
 
 | Module | Owns |
 |---|---|
-| `core` | Organisation, the project tree, users, tasks, proposals and approvals, audit trail, domain events |
+| `core` | Organisation, brands, campaigns, phases and groups, users, tasks, proposals and approvals, audit trail, domain events |
 | `money` | Budgets, the spend ledger, typed money amounts |
 | `contacts` | People and companies, their channel identities, pipeline stage, knowledge record |
 | `channels` | Message sync and sending per channel (email, Twitch, Discord) |
@@ -69,21 +69,51 @@ The server is one binary, but its code is split into modules with one job each. 
 | `discovery` | Search criteria, candidate creators, viewer sampling |
 | `ads` | Ad platform accounts and their spend |
 | `video` | Video sources, scripts, timings, renders |
-| `schedule` | Placing anything (posts, outreach, ad flights, tasks) on a project timeline |
+| `schedule` | Placing anything (posts, outreach, ad flights, tasks) on a brand or campaign timeline |
 | `agents` | Agent runs: they read through module APIs and write only proposals |
 
-Adding a marketing area later means adding a module that owns its own tables, attaches to projects, contacts and the ledger, and listens to events. No existing module changes shape.
+Adding a marketing area later means adding a module that owns its own tables, attaches to brands, campaigns, parties and the ledger, and listens to events. No existing module changes shape.
+
+## Planning structure
+
+The planning hierarchy uses typed levels, not one generic "project" nested to any depth. Each level has its own rules (an indefinite umbrella has no end date, a campaign has a window, a phase only exists inside a campaign), and a uniform tree would either ignore those rules or re-create them as checks on a "kind" field.
+
+- **`Organisation`**: Parabel Game Studio. Owns the users, the parties (creators, agencies, platforms) and the ledger.
+- **`Brand`**: an indefinite subject of marketing with no end date, such as Aeriasong or the studio itself. It is the category that campaigns sit in, and it holds the always-on work that belongs to no campaign (evergreen shorts, a standing relationship with a creator who covers every update). Its timeline lays its campaigns out chronologically.
+- **`Campaign`**: a time-bound push under one brand, with a goal, a budget and a window. Campaigns under a brand may overlap.
+- **`Phase`**: the time axis inside a campaign. Ordered segments (for example outreach, announcement, launch weeks, tail), each defined by an offset and a length from the campaign start, so phases exist before the date does.
+- **`Group`**: the "who" axis inside a campaign. A set of creators or channels with its own criteria and budget, for example forty small streamers at a small fee each, or one large streamer on separate terms.
+
+Phases and groups are independent of each other: a group's deliverables fall in particular phases, and a phase involves several groups. A single tree would force one of these axes under the other, which is the main reason the structure is not one.
+
+Where things attach:
+
+- **Budget lines** attach to a brand (always-on spend), a campaign or a group. Totals roll up group, campaign, brand, organisation, and are computed, never stored.
+- **Scheduled items** (posts, outreach, ad flights, tasks) attach to a brand or a campaign, optionally tagged with a phase and a group.
+- **Contracts** attach to a campaign group. Parties belong to the organisation, since a relationship with a creator outlasts any one campaign.
+
+### Timing with three levels of certainty
+
+A campaign has an optional start date and an optional duration.
+
+- **Date known:** phases and items resolve to calendar dates.
+- **Duration known, no date:** phases and items keep their position relative to the campaign start (day 7, 14:00). The scheduler plans on an assumed typical week; when the date is set, it proposes a regenerated schedule that accounts for real weekends and holidays.
+- **Nothing known:** phases are an ordered list without lengths, and items have no time position. Budgets, discovery and contacts work as usual.
+
+On the brand timeline, dated campaigns sit on the calendar, duration-only campaigns are bars of known length in an unscheduled lane that can be ordered by hand, and campaigns with neither are listed beside it.
+
+### Room to grow
+
+If nesting turns out to be needed (say a festival appearance as a campaign inside the launch campaign), a campaign gains an optional parent campaign: one nullable column and a change to the rollup. A new kind of level gets its own type with its own rules. Turning a generic tree into typed levels later would be the expensive direction; this one is cheap.
 
 ## Domain model (first cut)
 
-- **Organisation and project tree.** One `Organisation` (Parabel Game Studio) at the root, then `Project` nodes nested to any depth: Aeriasong, its launch campaign, the groups inside that campaign. A node has a kind (product, campaign, group, or another kind added later) which only changes how it is shown and which agent help applies; the structure itself is uniform. Budgets, criteria and schedules attach to any node, and rollups go up the tree.
-- **Timing with three levels of certainty.** A project has an optional start date and an optional duration. Scheduled items store their position relative to the project's start (day 7, 14:00) and are resolved to calendar dates only when the start date is known. With no date, the scheduler plans on an assumed typical week; once the date is set, it proposes a regenerated schedule that accounts for real weekends and holidays. With no duration either, items have no time position, and the parts that don't need one (budgets, discovery, contacts) work as usual.
 - **Human edits survive regeneration.** Every generated value records whether a human has edited or pinned it. A regenerated schedule or budget split arrives as a proposal showing what changes, and never moves a pinned item.
-- **Money.** Amounts are integer minor units with a currency, never floats. The ledger is append-only (corrections are new entries) and every entry names a counterparty, a project node and a cost category. Budget lines hold planned amounts; committed and spent are derived from contracts and ledger entries.
+- **Money.** Amounts are integer minor units with a currency, never floats. The ledger is append-only (corrections are new entries) and every entry names a counterparty, the brand, campaign or group it is charged to, and a cost category. Budget lines hold planned amounts; committed and spent are derived from contracts and ledger entries.
 - **Counterparties.** An influencer, an agency or an ad platform is a `Party` in `contacts`. The same party is who gets paid, so a future invoicing or bookkeeping module attaches to it instead of duplicating it.
 - **Tasks and proposals.** A `Task` has a due position (date or relative day), an assignee and links to any entity. A `Proposal` is an agent's prepared action (a drafted email, a schedule change, a budget split) awaiting approval.
 - **Messages.** One row per inbound or outbound message on any channel, linked to a party.
-- **Contracts.** Party, project node, fee, terms, and `Deliverable` rows (what, how long, by when) each with a verification status and evidence.
+- **Contracts.** Party, campaign group, fee, terms, and `Deliverable` rows (what, how long, by when) each with a verification status and evidence.
 - **Videos.** Source, script, timings, renders; placed on the timeline by `schedule` like anything else.
 - **Attachments.** Files (contract PDFs, invoices, renders) are stored in the object store and linked to any entity.
 
@@ -106,17 +136,18 @@ Areas a marketing ERP may cover later. None are built now; each was checked agai
 | VAT and tax handling | Ledger entries keep net amount, currency and party country; tax fields are added in the bookkeeping module |
 | Social media publishing and analytics (YouTube, TikTok, Instagram, X) | `schedule` places posts; publishing and metrics are a new channel module |
 | More ad platforms (Meta, TikTok, Reddit) | `ads` is built around a platform trait, with Google as the first implementation |
-| Store page and wishlist analytics (Steam) | New metrics module keyed to project nodes |
+| Store page and wishlist analytics (Steam) | New metrics module keyed to brands and campaigns |
 | Attribution (UTM links, creator-specific links or codes) | Links attach to parties and contracts |
 | Game key distribution to creators and press | New module attached to parties and contracts |
 | Press and PR outreach | Parties are not limited to creators; pipeline stages are per kind |
 | Email newsletters and mailing lists | New module; contacts already hold email identities |
 | Community management (the studio's own Discord and forums) | Channel adapters are reusable |
-| Events and festivals (e.g. Steam Next Fest) | A project kind with a date window |
+| Events and festivals (e.g. Steam Next Fest) | A campaign, or a campaign inside the launch campaign using the optional parent |
 | Asset library and brand kit | Attachments and the object store |
-| Reporting dashboards across projects | Rollups and events already exist |
+| Reporting dashboards across brands and campaigns | Rollups and events already exist |
 | More users, roles and permissions | Users are records from the start, and every write is audited with its author |
-| More than one organisation | The organisation is a real row at the root of the tree |
+| More than one organisation | The organisation is a real row that owns everything else |
+| Budget pacing per phase | Budget lines gain an optional phase |
 | Contract templates and e-signing | Contracts hold structured terms and attachments |
 
 ## Personal data
@@ -144,7 +175,7 @@ Found while planning; they shape the phases.
 Each phase ends deployed and in use.
 
 0. **Foundation.** Rust workspace (server, worker, domain), SvelteKit app, Postgres migrations, CI (format, clippy with warnings as errors, tests, type check), deploy pipeline, Google sign-in for the two accounts.
-1. **Planner and budgets.** Organisation and project tree; tasks; dated, duration-only and undated projects; budget lines and the ledger; a timeline view where items can be dragged and pinned.
+1. **Planner and budgets.** Organisation, brands, campaigns, phases and groups; tasks; dated, duration-only and undated campaigns; budget lines and the ledger; a timeline view where items can be dragged and pinned.
 2. **Contacts and contracts.** Parties, pipeline board, contracts and deliverables, manual message logging.
 3. **Channels.** Gmail sync and send (with approval), Twitch messaging, the Discord approach chosen above. Per-contact knowledge record.
 4. **Agent inbox.** Daily planning run that turns the state of every campaign into tasks with prepared proposals: reply drafts, follow-ups, reminders.
