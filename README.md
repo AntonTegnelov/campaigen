@@ -2,7 +2,53 @@
 
 The marketing ERP for Parabel Game Studio: campaign planning, budgets, influencer contacts and contracts, agent-prepared work for human approval, and a local AI video editor for short-form video about the game.
 
-The project is being rebuilt from scratch. Start with:
-
 - [docs/vision.md](docs/vision.md): what Campaigen is for.
 - [docs/plan.md](docs/plan.md): architecture, phases and open decisions.
+
+## Layout
+
+- `crates/server`: the Rust server (API, sign-in, the host for the web app). Migrations live in `crates/server/migrations`.
+- `web`: the SvelteKit web app, built to static files the server serves.
+- `.sqlx`: the query cache that lets the server build without a database. Regenerate it after changing a query.
+
+## Development
+
+Toolchains are pinned in `mise.toml`; run commands through `mise exec --` or an activated mise shell. A local Postgres is needed, with its URL in a `.env` file at the repository root:
+
+```sh
+DATABASE_URL=postgres://campaigen:campaigen@localhost/campaigen
+```
+
+Server:
+
+```sh
+sqlx migrate run --source crates/server/migrations
+cargo clippy --all-targets
+cargo test                     # also regenerates web/src/lib/api/generated
+cargo sqlx prepare --workspace -- --all-targets   # after changing a query
+```
+
+Web app:
+
+```sh
+cd web
+pnpm install
+pnpm lint && pnpm check
+pnpm dev                       # proxies /api and /auth to the server on :8080
+```
+
+Running the server needs a Google OAuth client (web application type) with `<PUBLIC_URL>/auth/callback` as an authorised redirect URI:
+
+```sh
+campaigen-server serve --public-url http://localhost:8080 \
+  --google-client-id ... --google-client-secret ...
+```
+
+## Access
+
+Only members of an organisation can sign in. Organisations and memberships are managed from the command line:
+
+```sh
+campaigen-server create-organisation "Parabel Game Studio"
+campaigen-server add-member "Parabel Game Studio" someone@example.com
+```

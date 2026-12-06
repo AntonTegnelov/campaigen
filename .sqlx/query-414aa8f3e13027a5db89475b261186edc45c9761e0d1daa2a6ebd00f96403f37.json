@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select o.id, o.name from organisations o\n         join memberships m on m.organisation_id = o.id\n         where m.user_id = $1\n         order by o.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "organisations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "organisations",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "414aa8f3e13027a5db89475b261186edc45c9761e0d1daa2a6ebd00f96403f37"
+}

@@ -47,9 +47,13 @@ Rust for the server is the fitting choice. Rust for the web UI is not recommende
 - Object store: Cloudflare R2 (no egress fees, which matters for video).
 - Expected cost: a few euros a month plus LLM usage. Prices are checked when the account is created, not assumed here.
 
-### Auth
+### Accounts and organisations
 
-Google sign-in, allowed for exactly the two team accounts. Both users see everything; there are no roles.
+- A `User` is a person, identified by their Google sign-in. Signing in proves who someone is; it grants nothing by itself.
+- An `Organisation` is a company whose marketing Campaigen runs (Parabel Game Studio, the company that will own Athenus, Norclin). A `Membership` links a user to an organisation. Only users with at least one membership can sign in.
+- A session has one active organisation, and the user switches between their organisations from the web app. Every request is checked against the active organisation's membership before any data is read.
+- Every table of organisation data carries the organisation id, and every query is scoped by it. Data never crosses organisations.
+- Members of an organisation see everything in it; there are no roles yet. Memberships are managed from the server's command line until there is a reason for a screen.
 
 ## Scope rule
 
@@ -61,7 +65,8 @@ The server is one binary, but its code is split into modules with one job each. 
 
 | Module | Owns |
 |---|---|
-| `core` | Organisation, brands, campaigns, phases and groups, users, tasks, proposals and approvals, audit trail, domain events |
+| `accounts` | Organisations, users, memberships, sign-in and sessions |
+| `planning` | Brands, campaigns, phases and groups, tasks, proposals and approvals, audit trail, domain events |
 | `money` | Budgets, the spend ledger, typed money amounts |
 | `contacts` | People and companies, their channel identities, pipeline stage, knowledge record |
 | `channels` | Message sync and sending per channel (email, Twitch, Discord) |
@@ -78,7 +83,7 @@ Adding a marketing area later means adding a module that owns its own tables, at
 
 The planning hierarchy uses typed levels, not one generic "project" nested to any depth. Each level has its own rules (an indefinite umbrella has no end date, a campaign has a window, a phase only exists inside a campaign), and a uniform tree would either ignore those rules or re-create them as checks on a "kind" field.
 
-- **`Organisation`**: Parabel Game Studio. Owns the users, the parties (creators, agencies, platforms) and the ledger.
+- **`Organisation`**: one company, such as Parabel Game Studio. Owns its brands, its parties (creators, agencies, platforms) and its ledger. Users take part through memberships (see Accounts and organisations).
 - **`Brand`**: an indefinite subject of marketing with no end date, such as Aeriasong or the studio itself. It is the category that campaigns sit in, and it holds the always-on work that belongs to no campaign (evergreen shorts, a standing relationship with a creator who covers every update). Its timeline lays its campaigns out chronologically.
 - **`Campaign`**: a time-bound push under one brand, with a goal, a budget and a window. Campaigns under a brand may overlap.
 - **`Phase`**: the time axis inside a campaign. Ordered segments (for example outreach, announcement, launch weeks, tail), each defined by an offset and a length from the campaign start, so phases exist before the date does.
@@ -146,7 +151,6 @@ Areas a marketing ERP may cover later. None are built now; each was checked agai
 | Asset library and brand kit | Attachments and the object store |
 | Reporting dashboards across brands and campaigns | Rollups and events already exist |
 | More users, roles and permissions | Users are records from the start, and every write is audited with its author |
-| More than one organisation | The organisation is a real row that owns everything else |
 | Budget pacing per phase | Budget lines gain an optional phase |
 | Contract templates and e-signing | Contracts hold structured terms and attachments |
 
@@ -174,7 +178,7 @@ Found while planning; they shape the phases.
 
 Each phase ends deployed and in use.
 
-0. **Foundation.** Rust workspace (server, worker, domain), SvelteKit app, Postgres migrations, CI (format, clippy with warnings as errors, tests, type check), deploy pipeline, Google sign-in for the two accounts.
+0. **Foundation.** Rust workspace, SvelteKit app, Postgres migrations, CI (format, clippy with warnings as errors, tests, type check), deploy pipeline, Google sign-in, organisations, memberships and switching between organisations.
 1. **Planner and budgets.** Organisation, brands, campaigns, phases and groups; tasks; dated, duration-only and undated campaigns; budget lines and the ledger; a timeline view where items can be dragged and pinned.
 2. **Contacts and contracts.** Parties, pipeline board, contracts and deliverables, manual message logging.
 3. **Channels.** Gmail sync and send (with approval), Twitch messaging, the Discord approach chosen above. Per-contact knowledge record.

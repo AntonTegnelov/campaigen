@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into sessions (token_hash, user_id, active_organisation_id, expires_at)\n         values ($1, $2,\n                 (select m.organisation_id from memberships m\n                  join organisations o on o.id = m.organisation_id\n                  where m.user_id = $2 order by o.name limit 1),\n                 $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5f9e526a473c9e21ec3c2ee93b2f8ff3c576918bce69816d12b8ba2d3a28aa1c"
+}
