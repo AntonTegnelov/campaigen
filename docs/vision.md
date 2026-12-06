@@ -4,6 +4,8 @@ Campaigen is the marketing ERP for Parabel Game Studio. The studio markets its g
 
 Two people use it. Both see the same data and both work in it, from more than one device (a phone included, eventually).
 
+A person can belong to several organisations and switch between them after signing in: Parabel Game Studio today, the company that will own Athenus later, Norclin if it takes off again. Each organisation's data is separate.
+
 ## Principles
 
 - **A project planner at its core.** Everything else (contacts, budgets, videos, ads) hangs off campaigns, tasks and a schedule.
