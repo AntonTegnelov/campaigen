@@ -109,6 +109,22 @@ pub async fn organisations_of(
     .await
 }
 
+pub async fn is_member(
+    db: &PgPool,
+    user_id: Uuid,
+    organisation_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let found = sqlx::query_scalar!(
+        "select exists (select 1 from memberships
+                        where user_id = $1 and organisation_id = $2)",
+        user_id,
+        organisation_id
+    )
+    .fetch_one(db)
+    .await?;
+    Ok(found == Some(true))
+}
+
 pub async fn email_of(db: &PgPool, user_id: Uuid) -> Result<String, sqlx::Error> {
     sqlx::query_scalar!("select email from users where id = $1", user_id)
         .fetch_one(db)

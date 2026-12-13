@@ -1,13 +1,18 @@
 //! Drives the whole HTTP surface in-process, with a fake identity provider
 //! standing in for Google.
 
+#![allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
+
 use std::path::Path;
 use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use campaigen_server::accounts::Email;
+use campaigen_server::accounts::{self, Email};
 use campaigen_server::app::{self, AppState};
 use campaigen_server::auth::session::random_token;
 use campaigen_server::auth::{
@@ -148,4 +153,63 @@ pub fn cookie_value(response: &Response, name: &str) -> Option<String> {
         let (cookie_name, value) = pair.split_once('=')?;
         (cookie_name == name && !value.is_empty()).then(|| value.to_owned())
     })
+}
+
+/// A signed-in member of one or more organisations, calling the API with
+/// their session.
+pub struct Member {
+    app: TestApp,
+    session: String,
+}
+
+impl Member {
+    /// Creates the named organisations, makes one person a member of all of
+    /// them and signs them in. The first organisation by name is active.
+    pub async fn of(db: &PgPool, organisations: &[&str]) -> Self {
+        let email = Email::parse("member@example.com").unwrap();
+        for name in organisations {
+            accounts::create_organisation(db, name).await.unwrap();
+            accounts::add_member(db, name, &email).await.unwrap();
+        }
+        let app = TestApp::new(db.clone());
+        let session = app.session_for("google-member", email.as_str()).await;
+        Self { app, session }
+    }
+
+    pub async fn call(&self, method: &str, uri: &str, json: Option<Value>) -> Response {
+        self.app
+            .request(method, uri, &[("campaigen_session", &self.session)], json)
+            .await
+    }
+
+    /// The API path prefix of one of the member's organisations, such as
+    /// `/api/v1/organisations/<id>`.
+    pub async fn organisation(&self, name: &str) -> String {
+        let id = self.organisation_id(name).await;
+        format!("/api/v1/organisations/{}", id.as_str().unwrap())
+    }
+
+    async fn organisation_id(&self, name: &str) -> Value {
+        let me = self.call("GET", "/api/v1/me", None).await;
+        me.body["organisations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|candidate| candidate["name"] == name)
+            .unwrap()["id"]
+            .clone()
+    }
+
+    /// Makes the named organisation the session's active one.
+    pub async fn switch_to(&self, organisation: &str) {
+        let id = self.organisation_id(organisation).await;
+        let switched = self
+            .call(
+                "PUT",
+                "/api/v1/session/active-organisation",
+                Some(serde_json::json!({ "organisation_id": id })),
+            )
+            .await;
+        assert_eq!(switched.status, StatusCode::OK);
+    }
 }
