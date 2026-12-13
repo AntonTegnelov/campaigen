@@ -1,157 +1,327 @@
 <script lang="ts">
-	import { page } from '$app/state';
-	import { fetchMe, signOut, switchOrganisation } from '#lib/api/client.ts';
-	import type { Me } from '#lib/api/generated/Me.ts';
+	import {
+		createBrand,
+		createCampaign,
+		deleteBrand,
+		deleteCampaign,
+		listBrands,
+		listCampaigns,
+		updateBrand,
+		updateCampaign
+	} from '#lib/api/client.ts';
+	import type { Brand } from '#lib/api/generated/Brand.ts';
+	import type { Campaign } from '#lib/api/generated/Campaign.ts';
+	import type { CampaignInput } from '#lib/api/generated/CampaignInput.ts';
+	import type { Timing } from '#lib/api/generated/Timing.ts';
+	import CampaignForm from '#lib/planning/CampaignForm.svelte';
+	import { describeTiming } from '#lib/planning/timing.ts';
+	import { session } from '#lib/session.svelte.ts';
 
-	const signInMessages: Record<string, string> = {
-		denied:
-			'This Google account has no access to any organisation. Ask a member of your organisation to add you.',
-		failed: 'Sign-in did not complete. Please try again.'
-	};
+	type Editing =
+		| { kind: 'new-campaign'; brandId: string }
+		| { kind: 'campaign'; id: string }
+		| { kind: 'brand'; id: string }
+		| null;
 
-	let me: Me | null | undefined = $state();
+	const lanes: { kind: Timing['kind']; title: string }[] = [
+		{ kind: 'dated', title: 'On the calendar' },
+		{ kind: 'duration_only', title: 'Length known, no date yet' },
+		{ kind: 'undated', title: 'Not scheduled yet' }
+	];
+
+	let brands: Brand[] = $state([]);
+	let campaigns: Campaign[] = $state([]);
+	let loaded = $state(false);
+	let editing: Editing = $state(null);
+	let newBrandName = $state('');
+	let brandName = $state('');
 	let error: string | null = $state(null);
 
-	const signInMessage = $derived(signInMessages[page.url.searchParams.get('sign_in') ?? '']);
-	const activeOrganisation = $derived(
-		me?.organisations.find((organisation) => organisation.id === me?.active_organisation_id)
+	const organisation = $derived(
+		session.me?.organisations.find(
+			(candidate) => candidate.id === session.me?.active_organisation_id
+		)
 	);
 
-	async function load() {
+	async function reload() {
+		[brands, campaigns] = await Promise.all([listBrands(), listCampaigns()]);
+		loaded = true;
+	}
+
+	/** Runs a change, then shows the fresh plan or the reason it failed. */
+	async function change(action: () => Promise<unknown>) {
+		error = null;
 		try {
-			me = await fetchMe();
+			await action();
+			editing = null;
 		} catch (cause) {
-			error = String(cause);
+			error = cause instanceof Error ? cause.message : String(cause);
+		}
+		await reload();
+	}
+
+	$effect(() => {
+		if (organisation) {
+			loaded = false;
+			editing = null;
+			error = null;
+			reload().catch((cause: unknown) => {
+				error = String(cause);
+			});
+		}
+	});
+
+	function campaignsIn(brandId: string, kind: Timing['kind']): Campaign[] {
+		return campaigns.filter(
+			(campaign) => campaign.brand_id === brandId && campaign.timing.kind === kind
+		);
+	}
+
+	async function addCampaign(input: CampaignInput) {
+		await createCampaign(input);
+		editing = null;
+		await reload();
+	}
+
+	function saveCampaign(id: string) {
+		return async (input: CampaignInput) => {
+			await updateCampaign(id, input);
+			editing = null;
+			await reload();
+		};
+	}
+
+	function removeCampaign(campaign: Campaign) {
+		if (confirm(`Delete the campaign "${campaign.name}"?`)) {
+			void change(() => deleteCampaign(campaign.id));
 		}
 	}
 
-	async function onSwitch(event: Event) {
-		const organisationId = (event.currentTarget as HTMLSelectElement).value;
-		try {
-			me = await switchOrganisation(organisationId);
-		} catch (cause) {
-			error = String(cause);
+	function removeBrand(brand: Brand) {
+		if (confirm(`Delete the brand "${brand.name}"?`)) {
+			void change(() => deleteBrand(brand.id));
 		}
 	}
 
-	async function onSignOut() {
-		try {
-			await signOut();
-			me = null;
-		} catch (cause) {
-			error = String(cause);
-		}
+	function startRenaming(brand: Brand) {
+		brandName = brand.name;
+		editing = { kind: 'brand', id: brand.id };
 	}
 
-	void load();
+	function onRename(event: SubmitEvent, brand: Brand) {
+		event.preventDefault();
+		void change(() => updateBrand(brand.id, { name: brandName }));
+	}
+
+	function onAddBrand(event: SubmitEvent) {
+		event.preventDefault();
+		void change(async () => {
+			await createBrand({ name: newBrandName });
+			newBrandName = '';
+		});
+	}
 </script>
+
+{#if organisation}
+	<h1>{organisation.name}</h1>
+{/if}
 
 {#if error}
 	<p class="error" role="alert">{error}</p>
 {/if}
 
-{#if me === null}
-	<main class="sign-in">
-		<h1>Campaigen</h1>
-		{#if signInMessage}
-			<p class="error" role="alert">{signInMessage}</p>
-		{/if}
-		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a server route, not a page of this app -->
-		<a class="button" href="/auth/sign-in" data-sveltekit-reload>Sign in with Google</a>
-	</main>
-{:else if me}
-	<header>
-		<strong>Campaigen</strong>
-		{#if me.organisations.length > 0}
-			<label>
-				<span class="visually-hidden">Organisation</span>
-				<select value={me.active_organisation_id} onchange={onSwitch}>
-					{#each me.organisations as organisation (organisation.id)}
-						<option value={organisation.id}>{organisation.name}</option>
-					{/each}
-				</select>
-			</label>
-		{/if}
-		<span class="spacer"></span>
-		<span class="muted">{me.email}</span>
-		<button type="button" onclick={onSignOut}>Sign out</button>
-	</header>
-	<main>
-		{#if activeOrganisation}
-			<h1>{activeOrganisation.name}</h1>
-			<p class="muted">Nothing planned yet.</p>
-		{:else}
-			<p class="muted">You are no longer a member of any organisation.</p>
-		{/if}
-	</main>
+{#if loaded}
+	{#if brands.length === 0}
+		<p class="muted">
+			No brands yet. A brand is something you market over time, such as a game or the studio itself.
+			Campaigns are planned under it.
+		</p>
+	{/if}
+
+	{#each brands as brand (brand.id)}
+		<section class="brand">
+			<div class="brand-heading">
+				{#if editing?.kind === 'brand' && editing.id === brand.id}
+					<form
+						class="inline"
+						onsubmit={(event) => {
+							onRename(event, brand);
+						}}
+					>
+						<input bind:value={brandName} required maxlength="200" aria-label="Brand name" />
+						<button type="submit" class="primary">Save</button>
+						<button
+							type="button"
+							onclick={() => {
+								editing = null;
+							}}>Cancel</button
+						>
+					</form>
+				{:else}
+					<h2>{brand.name}</h2>
+					<button
+						type="button"
+						class="link"
+						onclick={() => {
+							startRenaming(brand);
+						}}>Rename</button
+					>
+					<button
+						type="button"
+						class="link"
+						onclick={() => {
+							removeBrand(brand);
+						}}>Delete</button
+					>
+				{/if}
+			</div>
+
+			{#each lanes as lane (lane.kind)}
+				{@const laneCampaigns = campaignsIn(brand.id, lane.kind)}
+				{#if laneCampaigns.length > 0}
+					<h3>{lane.title}</h3>
+					<ul>
+						{#each laneCampaigns as campaign (campaign.id)}
+							<li>
+								{#if editing?.kind === 'campaign' && editing.id === campaign.id}
+									<CampaignForm
+										{brands}
+										brandId={brand.id}
+										{campaign}
+										onsave={saveCampaign(campaign.id)}
+										oncancel={() => {
+											editing = null;
+										}}
+									/>
+								{:else}
+									<div class="campaign">
+										<div>
+											<strong>{campaign.name}</strong>
+											<div class="muted">{describeTiming(campaign)}</div>
+											{#if campaign.goal}
+												<div>{campaign.goal}</div>
+											{/if}
+										</div>
+										<div class="row-actions">
+											<button
+												type="button"
+												class="link"
+												onclick={() => {
+													editing = { kind: 'campaign', id: campaign.id };
+												}}>Edit</button
+											>
+											<button
+												type="button"
+												class="link"
+												onclick={() => {
+													removeCampaign(campaign);
+												}}>Delete</button
+											>
+										</div>
+									</div>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			{/each}
+
+			{#if editing?.kind === 'new-campaign' && editing.brandId === brand.id}
+				<CampaignForm
+					{brands}
+					brandId={brand.id}
+					onsave={addCampaign}
+					oncancel={() => {
+						editing = null;
+					}}
+				/>
+			{:else}
+				<button
+					type="button"
+					onclick={() => {
+						editing = { kind: 'new-campaign', brandId: brand.id };
+					}}>Add campaign</button
+				>
+			{/if}
+		</section>
+	{/each}
+
+	<form class="inline add-brand" onsubmit={onAddBrand}>
+		<input bind:value={newBrandName} required maxlength="200" placeholder="New brand" />
+		<button type="submit">Add brand</button>
+	</form>
 {/if}
 
 <style>
-	header {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.75rem;
-		padding: 0.75rem 1rem;
+	h1 {
+		margin-top: 0;
+	}
+
+	.brand {
 		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: 0.5rem;
+		padding: 1rem;
+		margin-bottom: 1rem;
+	}
+
+	.brand-heading {
+		display: flex;
+		margin-bottom: 0.5rem;
+		align-items: baseline;
+		gap: 0.75rem;
+	}
+
+	h2 {
+		margin: 0;
+		font-size: 1.25rem;
+	}
+
+	h3 {
+		margin: 1rem 0 0.25rem;
+		font-size: 0.875rem;
+		font-weight: 600;
+		color: var(--muted);
+	}
+
+	ul {
+		list-style: none;
+		padding: 0;
+		margin: 0 0 1rem;
+	}
+
+	li {
+		padding: 0.5rem 0;
 		border-bottom: 1px solid var(--border);
 	}
 
-	main {
-		padding: 1.5rem 1rem;
-		max-width: 60rem;
-		margin: 0 auto;
+	li:last-child {
+		border-bottom: none;
 	}
 
-	.sign-in {
+	.campaign {
 		display: flex;
-		flex-direction: column;
-		align-items: center;
+		justify-content: space-between;
+		align-items: flex-start;
 		gap: 1rem;
-		margin-top: 20vh;
-		text-align: center;
 	}
 
-	.spacer {
-		flex: 1;
+	.row-actions {
+		display: flex;
+		gap: 0.75rem;
 	}
 
-	.muted {
-		color: var(--muted);
+	.inline {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+
+	.add-brand {
+		margin-top: 1.5rem;
 	}
 
 	.error {
 		color: var(--danger);
-		max-width: 30rem;
-		margin: 0 auto;
-		padding: 0 1rem;
-	}
-
-	select,
-	button,
-	.button {
-		font: inherit;
-		color: var(--text);
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: 0.375rem;
-		padding: 0.375rem 0.75rem;
-		cursor: pointer;
-	}
-
-	.button {
-		background: var(--accent);
-		color: var(--accent-text);
-		border-color: var(--accent);
-		text-decoration: none;
-		padding: 0.625rem 1.25rem;
-	}
-
-	.visually-hidden {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
 	}
 </style>
