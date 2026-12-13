@@ -4,6 +4,7 @@
 	import type { Campaign } from '#lib/api/generated/Campaign.ts';
 	import type { CampaignInput } from '#lib/api/generated/CampaignInput.ts';
 	import type { Timing } from '#lib/api/generated/Timing.ts';
+	import { nonBlank } from '#lib/text.ts';
 
 	interface Props {
 		brands: Brand[];
@@ -59,11 +60,11 @@
 <form {onsubmit}>
 	<label>
 		Name
-		<input bind:value={name} required maxlength="200" />
+		<input bind:value={name} required maxlength="200" pattern={nonBlank} />
 	</label>
 	<label>
 		Goal
-		<input bind:value={goal} placeholder="What the campaign is for" />
+		<input bind:value={goal} maxlength="2000" placeholder="What the campaign is for" />
 	</label>
 	{#if campaign && brands.length > 1}
 		<label>
@@ -88,7 +89,7 @@
 	{#if kind === 'dated'}
 		<label>
 			First day
-			<input type="date" bind:value={startsOn} required />
+			<input type="date" bind:value={startsOn} required min="2000-01-01" max="2200-12-31" />
 		</label>
 	{/if}
 	{#if kind !== 'undated'}

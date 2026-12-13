@@ -66,34 +66,42 @@ export async function signOut(): Promise<void> {
 	await send('/auth/sign-out', { method: 'POST' });
 }
 
-export function listBrands(): Promise<Brand[]> {
-	return sendJson('GET', '/api/v1/brands');
+function organisationPath(organisationId: string, path: string): string {
+	return `/api/v1/organisations/${organisationId}${path}`;
 }
 
-export function createBrand(input: BrandInput): Promise<Brand> {
-	return sendJson('POST', '/api/v1/brands', input);
+export function listBrands(organisationId: string): Promise<Brand[]> {
+	return sendJson('GET', organisationPath(organisationId, '/brands'));
 }
 
-export function updateBrand(id: string, input: BrandInput): Promise<Brand> {
-	return sendJson('PUT', `/api/v1/brands/${id}`, input);
+export function createBrand(organisationId: string, input: BrandInput): Promise<Brand> {
+	return sendJson('POST', organisationPath(organisationId, '/brands'), input);
 }
 
-export async function deleteBrand(id: string): Promise<void> {
-	await send(`/api/v1/brands/${id}`, { method: 'DELETE' });
+export function updateBrand(organisationId: string, id: string, input: BrandInput): Promise<Brand> {
+	return sendJson('PUT', organisationPath(organisationId, `/brands/${id}`), input);
 }
 
-export function listCampaigns(): Promise<Campaign[]> {
-	return sendJson('GET', '/api/v1/campaigns');
+export async function deleteBrand(organisationId: string, id: string): Promise<void> {
+	await send(organisationPath(organisationId, `/brands/${id}`), { method: 'DELETE' });
 }
 
-export function createCampaign(input: CampaignInput): Promise<Campaign> {
-	return sendJson('POST', '/api/v1/campaigns', input);
+export function listCampaigns(organisationId: string): Promise<Campaign[]> {
+	return sendJson('GET', organisationPath(organisationId, '/campaigns'));
 }
 
-export function updateCampaign(id: string, input: CampaignInput): Promise<Campaign> {
-	return sendJson('PUT', `/api/v1/campaigns/${id}`, input);
+export function createCampaign(organisationId: string, input: CampaignInput): Promise<Campaign> {
+	return sendJson('POST', organisationPath(organisationId, '/campaigns'), input);
 }
 
-export async function deleteCampaign(id: string): Promise<void> {
-	await send(`/api/v1/campaigns/${id}`, { method: 'DELETE' });
+export function updateCampaign(
+	organisationId: string,
+	id: string,
+	input: CampaignInput
+): Promise<Campaign> {
+	return sendJson('PUT', organisationPath(organisationId, `/campaigns/${id}`), input);
+}
+
+export async function deleteCampaign(organisationId: string, id: string): Promise<void> {
+	await send(organisationPath(organisationId, `/campaigns/${id}`), { method: 'DELETE' });
 }

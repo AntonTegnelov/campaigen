@@ -16,6 +16,7 @@
 	import CampaignForm from '#lib/planning/CampaignForm.svelte';
 	import { describeTiming } from '#lib/planning/timing.ts';
 	import { session } from '#lib/session.svelte.ts';
+	import { nonBlank } from '#lib/text.ts';
 
 	type Editing =
 		| { kind: 'new-campaign'; brandId: string }
@@ -32,43 +33,74 @@
 	let brands: Brand[] = $state([]);
 	let campaigns: Campaign[] = $state([]);
 	let loaded = $state(false);
+	let busy = $state(false);
 	let editing: Editing = $state(null);
 	let newBrandName = $state('');
 	let brandName = $state('');
 	let error: string | null = $state(null);
+	let latestLoad = 0;
 
-	const organisation = $derived(
-		session.me?.organisations.find(
+	const organisation = $derived.by(() => {
+		const found = session.me?.organisations.find(
 			(candidate) => candidate.id === session.me?.active_organisation_id
-		)
-	);
+		);
+		if (!found) {
+			throw new Error('the layout renders pages only for an active organisation');
+		}
+		return found;
+	});
 
-	async function reload() {
-		[brands, campaigns] = await Promise.all([listBrands(), listCampaigns()]);
-		loaded = true;
+	function message(cause: unknown): string {
+		return cause instanceof Error ? cause.message : String(cause);
 	}
 
-	/** Runs a change, then shows the fresh plan or the reason it failed. */
-	async function change(action: () => Promise<unknown>) {
+	/**
+	 * Loads the plan of one organisation. A load overtaken by a newer one,
+	 * or finishing after the page moved to another organisation, is dropped.
+	 */
+	async function reload(organisationId: string) {
+		const load = ++latestLoad;
+		try {
+			const [nextBrands, nextCampaigns] = await Promise.all([
+				listBrands(organisationId),
+				listCampaigns(organisationId)
+			]);
+			if (load === latestLoad && organisationId === organisation.id) {
+				brands = nextBrands;
+				campaigns = nextCampaigns;
+				loaded = true;
+			}
+		} catch (cause) {
+			if (load === latestLoad) {
+				error = message(cause);
+			}
+		}
+	}
+
+	/** Runs a change in the shown organisation, then shows the fresh plan. */
+	async function change(action: (organisationId: string) => Promise<unknown>) {
+		const organisationId = organisation.id;
+		busy = true;
 		error = null;
 		try {
-			await action();
+			await action(organisationId);
 			editing = null;
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : String(cause);
+			error = message(cause);
+		} finally {
+			busy = false;
 		}
-		await reload();
+		if (organisationId === organisation.id) {
+			await reload(organisationId);
+		}
 	}
 
 	$effect(() => {
-		if (organisation) {
-			loaded = false;
-			editing = null;
-			error = null;
-			reload().catch((cause: unknown) => {
-				error = String(cause);
-			});
-		}
+		const organisationId = organisation.id;
+		loaded = false;
+		editing = null;
+		error = null;
+		void reload(organisationId);
 	});
 
 	function campaignsIn(brandId: string, kind: Timing['kind']): Campaign[] {
@@ -77,29 +109,25 @@
 		);
 	}
 
-	async function addCampaign(input: CampaignInput) {
-		await createCampaign(input);
+	/** Saves through a campaign form, which shows the error if saving fails. */
+	async function saveFromForm(save: (organisationId: string) => Promise<unknown>) {
+		const organisationId = organisation.id;
+		await save(organisationId);
 		editing = null;
-		await reload();
-	}
-
-	function saveCampaign(id: string) {
-		return async (input: CampaignInput) => {
-			await updateCampaign(id, input);
-			editing = null;
-			await reload();
-		};
+		if (organisationId === organisation.id) {
+			await reload(organisationId);
+		}
 	}
 
 	function removeCampaign(campaign: Campaign) {
 		if (confirm(`Delete the campaign "${campaign.name}"?`)) {
-			void change(() => deleteCampaign(campaign.id));
+			void change((organisationId) => deleteCampaign(organisationId, campaign.id));
 		}
 	}
 
 	function removeBrand(brand: Brand) {
 		if (confirm(`Delete the brand "${brand.name}"?`)) {
-			void change(() => deleteBrand(brand.id));
+			void change((organisationId) => deleteBrand(organisationId, brand.id));
 		}
 	}
 
@@ -110,21 +138,19 @@
 
 	function onRename(event: SubmitEvent, brand: Brand) {
 		event.preventDefault();
-		void change(() => updateBrand(brand.id, { name: brandName }));
+		void change((organisationId) => updateBrand(organisationId, brand.id, { name: brandName }));
 	}
 
 	function onAddBrand(event: SubmitEvent) {
 		event.preventDefault();
-		void change(async () => {
-			await createBrand({ name: newBrandName });
+		void change(async (organisationId) => {
+			await createBrand(organisationId, { name: newBrandName });
 			newBrandName = '';
 		});
 	}
 </script>
 
-{#if organisation}
-	<h1>{organisation.name}</h1>
-{/if}
+<h1>{organisation.name}</h1>
 
 {#if error}
 	<p class="error" role="alert">{error}</p>
@@ -148,8 +174,14 @@
 							onRename(event, brand);
 						}}
 					>
-						<input bind:value={brandName} required maxlength="200" aria-label="Brand name" />
-						<button type="submit" class="primary">Save</button>
+						<input
+							bind:value={brandName}
+							required
+							maxlength="200"
+							pattern={nonBlank}
+							aria-label="Brand name"
+						/>
+						<button type="submit" class="primary" disabled={busy}>Save</button>
 						<button
 							type="button"
 							onclick={() => {
@@ -169,6 +201,7 @@
 					<button
 						type="button"
 						class="link"
+						disabled={busy}
 						onclick={() => {
 							removeBrand(brand);
 						}}>Delete</button
@@ -188,7 +221,10 @@
 										{brands}
 										brandId={brand.id}
 										{campaign}
-										onsave={saveCampaign(campaign.id)}
+										onsave={(input: CampaignInput) =>
+											saveFromForm((organisationId) =>
+												updateCampaign(organisationId, campaign.id, input)
+											)}
 										oncancel={() => {
 											editing = null;
 										}}
@@ -213,6 +249,7 @@
 											<button
 												type="button"
 												class="link"
+												disabled={busy}
 												onclick={() => {
 													removeCampaign(campaign);
 												}}>Delete</button
@@ -230,7 +267,8 @@
 				<CampaignForm
 					{brands}
 					brandId={brand.id}
-					onsave={addCampaign}
+					onsave={(input: CampaignInput) =>
+						saveFromForm((organisationId) => createCampaign(organisationId, input))}
 					oncancel={() => {
 						editing = null;
 					}}
@@ -247,8 +285,14 @@
 	{/each}
 
 	<form class="inline add-brand" onsubmit={onAddBrand}>
-		<input bind:value={newBrandName} required maxlength="200" placeholder="New brand" />
-		<button type="submit">Add brand</button>
+		<input
+			bind:value={newBrandName}
+			required
+			maxlength="200"
+			pattern={nonBlank}
+			placeholder="New brand"
+		/>
+		<button type="submit" disabled={busy}>Add brand</button>
 	</form>
 {/if}
 
