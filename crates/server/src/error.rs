@@ -3,14 +3,22 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
+use crate::planning::PlanningError;
+
 /// Errors a request handler can end with. Internal details are logged here
 /// and never sent to the client.
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
     #[error("not signed in")]
     Unauthenticated,
+    #[error("no active organisation")]
+    NoActiveOrganisation,
     #[error("not found")]
     NotFound,
+    #[error("{0}")]
+    Conflict(&'static str),
+    #[error("{0}")]
+    Invalid(String),
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -19,12 +27,29 @@ impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, message) = match &self {
             Self::Unauthenticated => (StatusCode::UNAUTHORIZED, "not signed in"),
+            Self::NoActiveOrganisation => (StatusCode::FORBIDDEN, "no active organisation"),
             Self::NotFound => (StatusCode::NOT_FOUND, "not found"),
+            Self::Conflict(message) => (StatusCode::CONFLICT, *message),
+            Self::Invalid(message) => (StatusCode::UNPROCESSABLE_ENTITY, message.as_str()),
             Self::Database(error) => {
                 tracing::error!(%error, "database error");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal error")
             }
         };
         (status, Json(json!({ "error": message }))).into_response()
+    }
+}
+
+impl From<PlanningError> for AppError {
+    fn from(error: PlanningError) -> Self {
+        match error {
+            PlanningError::NotFound => Self::NotFound,
+            PlanningError::BrandNameTaken => {
+                Self::Conflict("a brand with that name already exists")
+            }
+            PlanningError::BrandHasCampaigns => Self::Conflict("the brand still has campaigns"),
+            PlanningError::InvalidTiming(invalid) => Self::Invalid(invalid.to_string()),
+            PlanningError::Database(error) => Self::Database(error),
+        }
     }
 }

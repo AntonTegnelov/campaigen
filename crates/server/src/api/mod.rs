@@ -1,7 +1,10 @@
 //! The versioned JSON API under `/api/v1`, used by the web app and open to
 //! other systems.
 
-use axum::extract::State;
+mod planning;
+
+use axum::extract::{FromRequestParts, State};
+use axum::http::request::Parts;
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -15,10 +18,29 @@ use crate::auth::session;
 use crate::error::AppError;
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/api/v1/me", get(me)).route(
-        "/api/v1/session/active-organisation",
-        put(switch_organisation),
-    )
+    Router::new()
+        .route("/api/v1/me", get(me))
+        .route(
+            "/api/v1/session/active-organisation",
+            put(switch_organisation),
+        )
+        .merge(planning::router())
+}
+
+/// The organisation the signed-in user is working in. Extracting it fails
+/// when there is no session, or when the user has lost every membership.
+pub struct ActiveOrganisation(pub Uuid);
+
+impl FromRequestParts<AppState> for ActiveOrganisation {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let session = CurrentSession::from_request_parts(parts, state).await?;
+        session
+            .active_organisation_id
+            .map(Self)
+            .ok_or(AppError::NoActiveOrganisation)
+    }
 }
 
 /// The signed-in user and the organisations they can switch between.
