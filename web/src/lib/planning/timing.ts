@@ -1,4 +1,5 @@
 import type { Campaign } from '#lib/api/generated/Campaign.ts';
+import type { Phase } from '#lib/api/generated/Phase.ts';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, {
 	day: 'numeric',
@@ -29,4 +30,21 @@ export function describeTiming(campaign: Campaign): string {
 		case 'undated':
 			return 'No date or length yet';
 	}
+}
+
+/** One line saying where a phase sits in its campaign. */
+export function describePhase(phase: Phase): string {
+	if (phase.starts_on !== null) {
+		return phase.ends_on === null
+			? `From ${formatDate(phase.starts_on)}`
+			: `${formatDate(phase.starts_on)} to ${formatDate(phase.ends_on)}`;
+	}
+	if (phase.start_day !== null) {
+		return phase.length_days === null
+			? `From day ${String(phase.start_day)}`
+			: `Day ${String(phase.start_day)} to ${String(phase.start_day + phase.length_days - 1)}`;
+	}
+	return phase.length_days === null
+		? 'Not placed yet'
+		: `${days(phase.length_days)}, not placed yet`;
 }

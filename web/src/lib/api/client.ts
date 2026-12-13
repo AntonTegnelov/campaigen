@@ -1,8 +1,12 @@
 import type { Brand } from './generated/Brand';
 import type { BrandInput } from './generated/BrandInput';
 import type { Campaign } from './generated/Campaign';
+import type { CampaignDetail } from './generated/CampaignDetail';
 import type { CampaignInput } from './generated/CampaignInput';
+import type { GroupInput } from './generated/GroupInput';
 import type { Me } from './generated/Me';
+import type { PhaseInput } from './generated/PhaseInput';
+import type { PhaseOrder } from './generated/PhaseOrder';
 import type { SwitchOrganisation } from './generated/SwitchOrganisation';
 
 export class ApiError extends Error {
@@ -104,4 +108,69 @@ export function updateCampaign(
 
 export async function deleteCampaign(organisationId: string, id: string): Promise<void> {
 	await send(organisationPath(organisationId, `/campaigns/${id}`), { method: 'DELETE' });
+}
+
+export function getCampaign(organisationId: string, id: string): Promise<CampaignDetail> {
+	return sendJson('GET', organisationPath(organisationId, `/campaigns/${id}`));
+}
+
+export function createPhase(
+	organisationId: string,
+	campaignId: string,
+	input: PhaseInput
+): Promise<CampaignDetail> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/campaigns/${campaignId}/phases`),
+		input
+	);
+}
+
+export function updatePhase(
+	organisationId: string,
+	id: string,
+	input: PhaseInput
+): Promise<CampaignDetail> {
+	return sendJson('PUT', organisationPath(organisationId, `/phases/${id}`), input);
+}
+
+export function deletePhase(organisationId: string, id: string): Promise<CampaignDetail> {
+	return sendJson('DELETE', organisationPath(organisationId, `/phases/${id}`));
+}
+
+export function reorderPhases(
+	organisationId: string,
+	campaignId: string,
+	phaseIds: string[]
+): Promise<CampaignDetail> {
+	const order: PhaseOrder = { phase_ids: phaseIds };
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/campaigns/${campaignId}/phase-order`),
+		order
+	);
+}
+
+export function createGroup(
+	organisationId: string,
+	campaignId: string,
+	input: GroupInput
+): Promise<CampaignDetail> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/campaigns/${campaignId}/groups`),
+		input
+	);
+}
+
+export function updateGroup(
+	organisationId: string,
+	id: string,
+	input: GroupInput
+): Promise<CampaignDetail> {
+	return sendJson('PUT', organisationPath(organisationId, `/groups/${id}`), input);
+}
+
+export function deleteGroup(organisationId: string, id: string): Promise<CampaignDetail> {
+	return sendJson('DELETE', organisationPath(organisationId, `/groups/${id}`));
 }

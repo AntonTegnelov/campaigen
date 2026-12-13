@@ -57,7 +57,7 @@
 	}
 </script>
 
-<form {onsubmit}>
+<form class="panel-form" {onsubmit}>
 	<label>
 		Name
 		<input bind:value={name} required maxlength="200" pattern={nonBlank} />
@@ -114,49 +114,3 @@
 		<button type="button" onclick={oncancel}>Cancel</button>
 	</div>
 </form>
-
-<style>
-	form {
-		display: grid;
-		gap: 0.75rem;
-		padding: 1rem;
-		background: var(--bg);
-		border: 1px solid var(--border);
-		border-radius: 0.5rem;
-	}
-
-	label {
-		display: grid;
-		gap: 0.25rem;
-	}
-
-	fieldset {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.25rem 1rem;
-		border: none;
-		padding: 0;
-		margin: 0;
-	}
-
-	legend {
-		padding: 0;
-		margin-bottom: 0.25rem;
-	}
-
-	.choice {
-		display: flex;
-		align-items: center;
-		gap: 0.375rem;
-	}
-
-	.actions {
-		display: flex;
-		gap: 0.5rem;
-	}
-
-	.error {
-		color: var(--danger);
-		margin: 0;
-	}
-</style>
