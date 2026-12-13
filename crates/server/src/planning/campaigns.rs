@@ -1,17 +1,16 @@
 //! Campaigns: time-bound pushes under a brand, whose dates may not be known
 //! yet.
 
-use std::num::NonZeroU16;
-
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use sqlx::error::ErrorKind;
-use time::{Date, Duration};
+use time::Date;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::days::{Days, PlanDate, days_column, last_day, stored_days};
 use super::{PlanningError, violates};
-use crate::name::Name;
+use crate::text::{Name, Note};
 
 /// How much is known about when a campaign runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -20,31 +19,22 @@ use crate::name::Name;
 pub enum Timing {
     /// The first day is set; the length may still be open.
     Dated {
-        #[ts(type = "string")]
-        starts_on: Date,
-        duration_days: Option<NonZeroU16>,
+        #[ts(as = "String")]
+        starts_on: PlanDate,
+        duration_days: Option<Days>,
     },
     /// Only the length is known, so the plan is laid out by campaign day.
-    DurationOnly { duration_days: NonZeroU16 },
+    DurationOnly { duration_days: Days },
     /// Neither the date nor the length is known.
     Undated,
 }
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
-#[error("the campaign would end after the last supported date")]
-pub struct TimingOutOfRange;
-
 impl Timing {
     fn from_columns(starts_on: Option<Date>, duration_days: Option<i32>) -> Self {
-        let duration_days = duration_days.map(|days| {
-            u16::try_from(days)
-                .ok()
-                .and_then(NonZeroU16::new)
-                .expect("the duration_days check constraint keeps it within 1..=65535")
-        });
+        let duration_days = duration_days.map(stored_days);
         match (starts_on, duration_days) {
             (Some(starts_on), duration_days) => Self::Dated {
-                starts_on,
+                starts_on: PlanDate::stored(starts_on),
                 duration_days,
             },
             (None, Some(duration_days)) => Self::DurationOnly { duration_days },
@@ -52,33 +42,33 @@ impl Timing {
         }
     }
 
-    fn starts_on(self) -> Option<Date> {
+    /// The campaign's first day, when it is set.
+    #[must_use]
+    pub fn starts_on(self) -> Option<PlanDate> {
         match self {
             Self::Dated { starts_on, .. } => Some(starts_on),
             Self::DurationOnly { .. } | Self::Undated => None,
         }
     }
 
-    fn duration_days(self) -> Option<i32> {
+    fn duration_days(self) -> Option<Days> {
         match self {
-            Self::Dated { duration_days, .. } => duration_days.map(|days| i32::from(days.get())),
-            Self::DurationOnly { duration_days } => Some(i32::from(duration_days.get())),
+            Self::Dated { duration_days, .. } => duration_days,
+            Self::DurationOnly { duration_days } => Some(duration_days),
             Self::Undated => None,
         }
     }
 
     /// The campaign's last day, when both its first day and its length are
     /// known.
-    pub fn ends_on(self) -> Result<Option<Date>, TimingOutOfRange> {
+    #[must_use]
+    pub fn ends_on(self) -> Option<Date> {
         match self {
             Self::Dated {
                 starts_on,
                 duration_days: Some(duration_days),
-            } => starts_on
-                .checked_add(Duration::days(i64::from(duration_days.get()) - 1))
-                .map(Some)
-                .ok_or(TimingOutOfRange),
-            Self::Dated { .. } | Self::DurationOnly { .. } | Self::Undated => Ok(None),
+            } => Some(last_day(starts_on.date(), duration_days)),
+            Self::Dated { .. } | Self::DurationOnly { .. } | Self::Undated => None,
         }
     }
 }
@@ -102,7 +92,8 @@ pub struct CampaignInput {
     pub brand_id: Uuid,
     #[ts(as = "String")]
     pub name: Name,
-    pub goal: String,
+    #[ts(as = "String")]
+    pub goal: Note,
     pub timing: Timing,
 }
 
@@ -124,9 +115,7 @@ impl From<CampaignRow> for Campaign {
             name: row.name,
             goal: row.goal,
             timing,
-            ends_on: timing
-                .ends_on()
-                .expect("timings are range-checked before they are stored"),
+            ends_on: timing.ends_on(),
         }
     }
 }
@@ -151,7 +140,6 @@ pub async fn create(
     organisation_id: Uuid,
     input: &CampaignInput,
 ) -> Result<Campaign, PlanningError> {
-    input.timing.ends_on()?;
     let row = sqlx::query_as!(
         CampaignRow,
         "insert into campaigns (organisation_id, brand_id, name, goal, starts_on, duration_days)
@@ -160,9 +148,9 @@ pub async fn create(
         organisation_id,
         input.brand_id,
         input.name.as_str(),
-        input.goal,
-        input.timing.starts_on(),
-        input.timing.duration_days()
+        input.goal.as_str(),
+        input.timing.starts_on().map(PlanDate::date),
+        input.timing.duration_days().map(days_column)
     )
     .fetch_one(db)
     .await
@@ -178,7 +166,6 @@ pub async fn update(
     id: Uuid,
     input: &CampaignInput,
 ) -> Result<Campaign, PlanningError> {
-    input.timing.ends_on()?;
     let row = sqlx::query_as!(
         CampaignRow,
         "update campaigns
@@ -189,9 +176,9 @@ pub async fn update(
         id,
         input.brand_id,
         input.name.as_str(),
-        input.goal,
-        input.timing.starts_on(),
-        input.timing.duration_days()
+        input.goal.as_str(),
+        input.timing.starts_on().map(PlanDate::date),
+        input.timing.duration_days().map(days_column)
     )
     .fetch_optional(db)
     .await
@@ -230,57 +217,48 @@ mod tests {
 
     use super::*;
 
-    fn days(count: u16) -> NonZeroU16 {
-        NonZeroU16::new(count).unwrap()
+    fn days(count: u16) -> Days {
+        Days::new(count).unwrap()
+    }
+
+    fn march_first() -> PlanDate {
+        PlanDate::new(date!(2027 - 03 - 01)).unwrap()
     }
 
     #[test]
     fn a_dated_campaign_with_a_length_ends_on_its_last_day() {
         let timing = Timing::Dated {
-            starts_on: date!(2027 - 03 - 01),
+            starts_on: march_first(),
             duration_days: Some(days(28)),
         };
 
-        assert_eq!(timing.ends_on(), Ok(Some(date!(2027 - 03 - 28))));
+        assert_eq!(timing.ends_on(), Some(date!(2027 - 03 - 28)));
     }
 
     #[test]
     fn a_campaign_without_both_date_and_length_has_no_end() {
         let open_ended = Timing::Dated {
-            starts_on: date!(2027 - 03 - 01),
+            starts_on: march_first(),
             duration_days: None,
         };
-
-        assert_eq!(open_ended.ends_on(), Ok(None));
-        assert_eq!(
-            Timing::DurationOnly {
-                duration_days: days(28)
-            }
-            .ends_on(),
-            Ok(None)
-        );
-        assert_eq!(Timing::Undated.ends_on(), Ok(None));
-    }
-
-    #[test]
-    fn a_campaign_ending_past_the_last_supported_date_is_out_of_range() {
-        let timing = Timing::Dated {
-            starts_on: date!(9999 - 12 - 01),
-            duration_days: Some(days(60)),
+        let duration_only = Timing::DurationOnly {
+            duration_days: days(28),
         };
 
-        assert_eq!(timing.ends_on(), Err(TimingOutOfRange));
+        assert_eq!(open_ended.ends_on(), None);
+        assert_eq!(duration_only.ends_on(), None);
+        assert_eq!(Timing::Undated.ends_on(), None);
     }
 
     #[test]
     fn timing_round_trips_through_its_columns() {
         for timing in [
             Timing::Dated {
-                starts_on: date!(2027 - 03 - 01),
+                starts_on: march_first(),
                 duration_days: Some(days(28)),
             },
             Timing::Dated {
-                starts_on: date!(2027 - 03 - 01),
+                starts_on: march_first(),
                 duration_days: None,
             },
             Timing::DurationOnly {
@@ -288,10 +266,12 @@ mod tests {
             },
             Timing::Undated,
         ] {
-            assert_eq!(
-                Timing::from_columns(timing.starts_on(), timing.duration_days()),
-                timing
+            let columns = (
+                timing.starts_on().map(PlanDate::date),
+                timing.duration_days().map(days_column),
             );
+
+            assert_eq!(Timing::from_columns(columns.0, columns.1), timing);
         }
     }
 }

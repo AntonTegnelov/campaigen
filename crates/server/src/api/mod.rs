@@ -3,10 +3,11 @@
 
 mod planning;
 
-use axum::extract::{FromRequestParts, State};
+use axum::extract::{FromRequest, FromRequestParts, RawPathParams, Request, State};
 use axum::http::request::Parts;
 use axum::routing::{get, put};
 use axum::{Json, Router};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -24,22 +25,50 @@ pub fn router() -> Router<AppState> {
             "/api/v1/session/active-organisation",
             put(switch_organisation),
         )
-        .merge(planning::router())
+        .nest(
+            "/api/v1/organisations/{organisation_id}",
+            planning::router(),
+        )
 }
 
-/// The organisation the signed-in user is working in. Extracting it fails
-/// when there is no session, or when the user has lost every membership.
-pub struct ActiveOrganisation(pub Uuid);
+/// The organisation named in the request path, after checking that the
+/// signed-in user is a member of it. Naming the organisation in every
+/// request, instead of taking it from the session, keeps a browser tab
+/// working in the organisation it shows when another tab switches.
+/// Organisations the user is not a member of answer 404, so their ids
+/// cannot be probed.
+pub struct MemberOf(pub Uuid);
 
-impl FromRequestParts<AppState> for ActiveOrganisation {
+impl FromRequestParts<AppState> for MemberOf {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
         let session = CurrentSession::from_request_parts(parts, state).await?;
-        session
-            .active_organisation_id
-            .map(Self)
-            .ok_or(AppError::NoActiveOrganisation)
+        let params = RawPathParams::from_request_parts(parts, state)
+            .await
+            .expect("organisation routes have path parameters");
+        let raw_id = params
+            .iter()
+            .find_map(|(name, value)| (name == "organisation_id").then_some(value))
+            .expect("organisation routes are nested under /organisations/{organisation_id}");
+        let organisation_id: Uuid = raw_id.parse().map_err(|_| AppError::NotFound)?;
+        if !accounts::is_member(&state.db, session.user_id, organisation_id).await? {
+            return Err(AppError::NotFound);
+        }
+        Ok(Self(organisation_id))
+    }
+}
+
+/// A JSON request body. A body that does not parse answers with the same
+/// `{"error": ...}` shape as every other failure.
+pub struct JsonBody<T>(pub T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for JsonBody<T> {
+    type Rejection = AppError;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, AppError> {
+        let Json(value) = Json::<T>::from_request(request, state).await?;
+        Ok(Self(value))
     }
 }
 
@@ -78,7 +107,7 @@ pub struct SwitchOrganisation {
 async fn switch_organisation(
     State(state): State<AppState>,
     current: CurrentSession,
-    Json(body): Json<SwitchOrganisation>,
+    JsonBody(body): JsonBody<SwitchOrganisation>,
 ) -> Result<Json<Me>, AppError> {
     if !session::set_active_organisation(&state.db, &current.token_hash, body.organisation_id)
         .await?

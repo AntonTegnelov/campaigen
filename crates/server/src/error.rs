@@ -1,4 +1,5 @@
 use axum::Json;
+use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
@@ -11,26 +12,27 @@ use crate::planning::PlanningError;
 pub enum AppError {
     #[error("not signed in")]
     Unauthenticated,
-    #[error("no active organisation")]
-    NoActiveOrganisation,
     #[error("not found")]
     NotFound,
     #[error("{0}")]
     Conflict(&'static str),
-    #[error("{0}")]
-    Invalid(String),
+    #[error(transparent)]
+    BadBody(#[from] JsonRejection),
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
+        let body_text;
         let (status, message) = match &self {
             Self::Unauthenticated => (StatusCode::UNAUTHORIZED, "not signed in"),
-            Self::NoActiveOrganisation => (StatusCode::FORBIDDEN, "no active organisation"),
             Self::NotFound => (StatusCode::NOT_FOUND, "not found"),
             Self::Conflict(message) => (StatusCode::CONFLICT, *message),
-            Self::Invalid(message) => (StatusCode::UNPROCESSABLE_ENTITY, message.as_str()),
+            Self::BadBody(rejection) => {
+                body_text = rejection.body_text();
+                (rejection.status(), body_text.as_str())
+            }
             Self::Database(error) => {
                 tracing::error!(%error, "database error");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal error")
@@ -50,7 +52,6 @@ impl From<PlanningError> for AppError {
             PlanningError::BrandHasCampaigns => {
                 Self::Conflict("The brand still has campaigns. Move or delete them first.")
             }
-            PlanningError::InvalidTiming(invalid) => Self::Invalid(invalid.to_string()),
             PlanningError::Database(error) => Self::Database(error),
         }
     }

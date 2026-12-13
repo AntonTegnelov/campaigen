@@ -182,16 +182,27 @@ impl Member {
             .await
     }
 
-    /// Makes the named organisation the active one.
-    pub async fn switch_to(&self, organisation: &str) {
+    /// The API path prefix of one of the member's organisations, such as
+    /// `/api/v1/organisations/<id>`.
+    pub async fn organisation(&self, name: &str) -> String {
+        let id = self.organisation_id(name).await;
+        format!("/api/v1/organisations/{}", id.as_str().unwrap())
+    }
+
+    async fn organisation_id(&self, name: &str) -> Value {
         let me = self.call("GET", "/api/v1/me", None).await;
-        let id = me.body["organisations"]
+        me.body["organisations"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|candidate| candidate["name"] == organisation)
+            .find(|candidate| candidate["name"] == name)
             .unwrap()["id"]
-            .clone();
+            .clone()
+    }
+
+    /// Makes the named organisation the session's active one.
+    pub async fn switch_to(&self, organisation: &str) {
+        let id = self.organisation_id(organisation).await;
         let switched = self
             .call(
                 "PUT",

@@ -4,6 +4,7 @@
 
 pub mod brands;
 pub mod campaigns;
+pub mod days;
 
 use sqlx::error::ErrorKind;
 
@@ -15,8 +16,6 @@ pub enum PlanningError {
     BrandNameTaken,
     #[error("the brand still has campaigns")]
     BrandHasCampaigns,
-    #[error(transparent)]
-    InvalidTiming(#[from] campaigns::TimingOutOfRange),
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }

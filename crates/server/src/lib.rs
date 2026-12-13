@@ -7,5 +7,5 @@ pub mod api;
 pub mod app;
 pub mod auth;
 pub mod error;
-pub mod name;
 pub mod planning;
+pub mod text;
