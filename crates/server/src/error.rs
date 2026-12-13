@@ -45,9 +45,11 @@ impl From<PlanningError> for AppError {
         match error {
             PlanningError::NotFound => Self::NotFound,
             PlanningError::BrandNameTaken => {
-                Self::Conflict("a brand with that name already exists")
+                Self::Conflict("A brand with that name already exists.")
             }
-            PlanningError::BrandHasCampaigns => Self::Conflict("the brand still has campaigns"),
+            PlanningError::BrandHasCampaigns => {
+                Self::Conflict("The brand still has campaigns. Move or delete them first.")
+            }
             PlanningError::InvalidTiming(invalid) => Self::Invalid(invalid.to_string()),
             PlanningError::Database(error) => Self::Database(error),
         }
