@@ -59,6 +59,9 @@ impl TryFrom<String> for Currency {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Money {
+    /// A JSON number: amounts stay within [`MAX_AMOUNT_MINOR`], far inside
+    /// the integers JavaScript represents exactly.
+    #[ts(type = "number")]
     pub amount_minor: i64,
     #[ts(as = "String")]
     pub currency: Currency,

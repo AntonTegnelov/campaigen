@@ -71,6 +71,8 @@ pub struct LedgerEntry {
     pub description: String,
     /// The entry this one corrects, if it is a correction.
     pub corrects_entry_id: Option<Uuid>,
+    /// The entry that corrects this one, if it has been corrected.
+    pub corrected_by_entry_id: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     #[ts(type = "string")]
     pub recorded_at: OffsetDateTime,
@@ -105,6 +107,7 @@ struct LedgerEntryRow {
     category: String,
     description: String,
     corrects_entry_id: Option<Uuid>,
+    corrected_by_entry_id: Option<Uuid>,
     recorded_at: OffsetDateTime,
     recorded_by: String,
 }
@@ -123,6 +126,7 @@ impl From<LedgerEntryRow> for LedgerEntry {
             category: CostCategory::stored(&row.category),
             description: row.description,
             corrects_entry_id: row.corrects_entry_id,
+            corrected_by_entry_id: row.corrected_by_entry_id,
             recorded_at: row.recorded_at,
             recorded_by: row.recorded_by,
         }
@@ -138,6 +142,9 @@ pub async fn list(
         LedgerEntryRow,
         "select e.id, e.brand_id, e.campaign_id, e.group_id, e.occurred_on, e.amount_minor,
                 e.currency, e.counterparty, e.category, e.description, e.corrects_entry_id,
+                (select c.id from ledger_entries c
+                 where c.corrects_entry_id = e.id
+                 order by c.recorded_at limit 1) as corrected_by_entry_id,
                 e.recorded_at, u.email as recorded_by
          from ledger_entries e join users u on u.id = e.recorded_by
          where e.organisation_id = $1

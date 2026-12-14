@@ -195,7 +195,17 @@ async fn a_correction_offsets_the_entry_it_corrects(db: PgPool) {
 
     assert_eq!(corrected.status, StatusCode::CREATED, "{}", corrected.body);
     assert_eq!(corrected.body["totals"]["spent"], json!([]));
-    assert_eq!(corrected.body["entries"].as_array().unwrap().len(), 2);
+    let entries = corrected.body["entries"].as_array().unwrap();
+    let original = entries
+        .iter()
+        .find(|entry| entry["id"] == entry_id.as_str())
+        .unwrap();
+    let correction = entries
+        .iter()
+        .find(|entry| entry["id"] != entry_id.as_str())
+        .unwrap();
+    assert_eq!(original["corrected_by_entry_id"], correction["id"]);
+    assert_eq!(correction["corrects_entry_id"], entry_id.as_str());
 }
 
 #[sqlx::test]
