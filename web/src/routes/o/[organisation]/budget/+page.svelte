@@ -57,17 +57,27 @@
 	}
 
 	/** Sends a request answering with the overview; only the newest answer is shown. */
-	async function request(action: (organisationId: string) => Promise<BudgetOverview>) {
+	async function request(
+		action: (organisationId: string) => Promise<BudgetOverview>,
+		isChange = true
+	) {
 		const number = ++latestRequest;
 		const organisationId = params.organisation;
 		const next = await action(organisationId);
-		if (number === latestRequest && organisationId === params.organisation) {
+		if (organisationId !== params.organisation) {
+			return;
+		}
+		if (number === latestRequest) {
 			overview = next;
+		} else if (isChange) {
+			// A newer request may have been answered from a snapshot taken before
+			// this change committed; read again so the page shows both.
+			refresh();
 		}
 	}
 
 	function refresh() {
-		request(getBudget).catch((cause: unknown) => {
+		request(getBudget, false).catch((cause: unknown) => {
 			error = message(cause);
 		});
 	}

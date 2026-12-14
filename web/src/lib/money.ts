@@ -5,10 +5,14 @@ import type { Target } from '#lib/api/generated/Target.ts';
 
 /** How many decimals a currency's minor units have (2 for SEK, 0 for JPY). */
 export function fractionDigits(currency: string): number {
-	return (
-		new Intl.NumberFormat(undefined, { style: 'currency', currency }).resolvedOptions()
-			.maximumFractionDigits ?? 2
-	);
+	const digits = new Intl.NumberFormat(undefined, {
+		style: 'currency',
+		currency
+	}).resolvedOptions().maximumFractionDigits;
+	if (digits === undefined) {
+		throw new Error(`No decimals known for the currency ${currency}`);
+	}
+	return digits;
 }
 
 export function formatMoney(money: Money): string {
