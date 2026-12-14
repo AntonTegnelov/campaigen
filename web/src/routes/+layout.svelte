@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import favicon from '#lib/assets/favicon.svg';
 	import { fetchMe, signOut, switchOrganisation } from '#lib/api/client.ts';
@@ -25,10 +27,17 @@
 		}
 	}
 
+	/** The organisation the page shows: the one in the URL, else the default. */
+	const shownOrganisationId = $derived(
+		page.params.organisation ?? session.me?.active_organisation_id
+	);
+
+	/** Opens another organisation and remembers it as the default for next time. */
 	async function onSwitch(event: Event) {
 		const organisationId = (event.currentTarget as HTMLSelectElement).value;
 		try {
 			session.me = await switchOrganisation(organisationId);
+			await goto(resolve('/o/[organisation]', { organisation: organisationId }));
 		} catch (cause) {
 			error = String(cause);
 		}
@@ -70,7 +79,7 @@
 		{#if session.me.organisations.length > 0}
 			<label>
 				<span class="visually-hidden">Organisation</span>
-				<select value={session.me.active_organisation_id} onchange={onSwitch}>
+				<select value={shownOrganisationId} onchange={onSwitch}>
 					{#each session.me.organisations as organisation (organisation.id)}
 						<option value={organisation.id}>{organisation.name}</option>
 					{/each}
@@ -82,11 +91,7 @@
 		<button type="button" onclick={onSignOut}>Sign out</button>
 	</header>
 	<main>
-		{#if session.me.active_organisation_id}
-			{@render children()}
-		{:else}
-			<p class="muted">You are no longer a member of any organisation.</p>
-		{/if}
+		{@render children()}
 	</main>
 {/if}
 
@@ -124,7 +129,7 @@
 		line-height: 1.5;
 	}
 
-	:global(input, select, button, .button) {
+	:global(input, select, textarea, button, .button) {
 		font: inherit;
 		color: var(--text);
 		background: var(--surface);
@@ -162,6 +167,56 @@
 
 	:global(.muted) {
 		color: var(--muted);
+	}
+
+	:global(.panel-form) {
+		display: grid;
+		gap: 0.75rem;
+		padding: 1rem;
+		background: var(--bg);
+		border: 1px solid var(--border);
+		border-radius: 0.5rem;
+	}
+
+	:global(.panel-form label) {
+		display: grid;
+		gap: 0.25rem;
+	}
+
+	:global(.panel-form fieldset) {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem 1rem;
+		border: none;
+		padding: 0;
+		margin: 0;
+	}
+
+	:global(.panel-form legend) {
+		padding: 0;
+		margin-bottom: 0.25rem;
+	}
+
+	:global(.panel-form label.choice) {
+		display: flex;
+		align-items: center;
+		gap: 0.375rem;
+	}
+
+	:global(.panel-form .pair) {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+		gap: 0.75rem;
+	}
+
+	:global(.panel-form .actions) {
+		display: flex;
+		gap: 0.5rem;
+	}
+
+	:global(.panel-form .error) {
+		color: var(--danger);
+		margin: 0;
 	}
 
 	header {

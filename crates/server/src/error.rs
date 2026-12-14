@@ -16,6 +16,8 @@ pub enum AppError {
     NotFound,
     #[error("{0}")]
     Conflict(&'static str),
+    #[error("{0}")]
+    Invalid(String),
     #[error(transparent)]
     BadBody(#[from] JsonRejection),
     #[error(transparent)]
@@ -29,6 +31,7 @@ impl IntoResponse for AppError {
             Self::Unauthenticated => (StatusCode::UNAUTHORIZED, "not signed in"),
             Self::NotFound => (StatusCode::NOT_FOUND, "not found"),
             Self::Conflict(message) => (StatusCode::CONFLICT, *message),
+            Self::Invalid(message) => (StatusCode::UNPROCESSABLE_ENTITY, message.as_str()),
             Self::BadBody(rejection) => {
                 body_text = rejection.body_text();
                 (rejection.status(), body_text.as_str())
@@ -52,6 +55,10 @@ impl From<PlanningError> for AppError {
             PlanningError::BrandHasCampaigns => {
                 Self::Conflict("The brand still has campaigns. Move or delete them first.")
             }
+            PlanningError::GroupNameTaken => {
+                Self::Conflict("A group with that name already exists in the campaign.")
+            }
+            PlanningError::NotEveryPhaseOnce => Self::Invalid(error.to_string()),
             PlanningError::Database(error) => Self::Database(error),
         }
     }

@@ -135,6 +135,20 @@ pub async fn list(db: &PgPool, organisation_id: Uuid) -> Result<Vec<Campaign>, s
     Ok(rows.into_iter().map(Campaign::from).collect())
 }
 
+pub async fn get(db: &PgPool, organisation_id: Uuid, id: Uuid) -> Result<Campaign, PlanningError> {
+    let row = sqlx::query_as!(
+        CampaignRow,
+        "select id, brand_id, name, goal, starts_on, duration_days from campaigns
+         where organisation_id = $1 and id = $2",
+        organisation_id,
+        id
+    )
+    .fetch_optional(db)
+    .await?
+    .ok_or(PlanningError::NotFound)?;
+    Ok(row.into())
+}
+
 pub async fn create(
     db: &PgPool,
     organisation_id: Uuid,

@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update phases set name = $3, start_day = $4, length_days = $5\n         where organisation_id = $1 and id = $2\n         returning campaign_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "campaign_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "phases",
+            "name": "campaign_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1a6d47e29ceef103de0d92cb772f06b30d4de9cc4393f36abe9338374ec42167"
+}
