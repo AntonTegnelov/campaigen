@@ -8,6 +8,12 @@ export function dayNumber(isoDate: string): number {
 	return Date.UTC(year, month - 1, day) / MS_PER_DAY;
 }
 
+/** The day number of today in the user's own time zone. */
+export function today(): number {
+	const now = new Date();
+	return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / MS_PER_DAY;
+}
+
 /** The ISO calendar date of a day number. */
 export function isoDate(day: number): string {
 	return new Date(day * MS_PER_DAY).toISOString().slice(0, 10);
@@ -84,11 +90,13 @@ export const dragByDays: Action<HTMLElement, DragByDaysOptions> = (node, initial
 	}
 
 	function onkeydown(event: KeyboardEvent) {
-		if (!options.enabled || fromButton(event)) {
+		if ((event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') || fromButton(event)) {
 			return;
 		}
-		if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-			event.preventDefault();
+		// The arrows belong to the item even while it cannot move, rather
+		// than scrolling the calendar.
+		event.preventDefault();
+		if (options.enabled) {
 			options.onmove(event.key === 'ArrowLeft' ? -1 : 1);
 		}
 	}

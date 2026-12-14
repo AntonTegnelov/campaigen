@@ -12,7 +12,7 @@
 	import type { BrandTimeline } from '#lib/api/generated/BrandTimeline.ts';
 	import type { Campaign } from '#lib/api/generated/Campaign.ts';
 	import type { Task } from '#lib/api/generated/Task.ts';
-	import { addDays, dayNumber, dragByDays, isoDate } from '#lib/planning/calendar.ts';
+	import { addDays, dayNumber, dragByDays, isoDate, today } from '#lib/planning/calendar.ts';
 	import { describeTiming, formatDate } from '#lib/planning/timing.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import type { PageProps } from './$types';
@@ -96,6 +96,7 @@
 	$effect(() => {
 		if (brandId !== null) {
 			timeline = null;
+			error = null;
 			refresh();
 		}
 	});
@@ -129,6 +130,40 @@
 	const tasksOffCalendar = $derived(timeline?.tasks.filter((task) => task.due_on === null) ?? []);
 	const brandTasks = $derived(tasksOnCalendar.filter((task) => task.attachment.kind === 'brand'));
 
+	/** Campaigns off the calendar that still have tasks due on a date. */
+	const undatedCampaignsWithDatedTasks = $derived(
+		[...(timeline?.lane ?? []), ...(timeline?.undated ?? [])]
+			.map((entry) => ({ campaign: entry.campaign, tasks: campaignTasks(entry.campaign.id) }))
+			.filter((row) => row.tasks.length > 0)
+	);
+
+	/**
+	 * Days a task chip covers on the grid, estimated from its title (chips
+	 * are at most 16rem wide, plus the pin button).
+	 */
+	function chipDays(task: Task): number {
+		const chipWidth = Math.min(256, taskLabel(task).length * 7.5 + 16) + 48;
+		return Math.ceil(chipWidth / DAY_WIDTH);
+	}
+
+	/** Puts tasks on as few rows as possible without chips covering each other. */
+	function stack(tasks: Task[]): Task[][] {
+		const placed = tasks
+			.flatMap((task) => (task.due_on === null ? [] : [{ task, day: dayNumber(task.due_on) }]))
+			.sort((a, b) => a.day - b.day);
+		const rows: { tasks: Task[]; freeFrom: number }[] = [];
+		for (const { task, day } of placed) {
+			const row = rows.find((candidate) => candidate.freeFrom <= day);
+			if (row) {
+				row.tasks.push(task);
+				row.freeFrom = day + chipDays(task);
+			} else {
+				rows.push({ tasks: [task], freeFrom: day + chipDays(task) });
+			}
+		}
+		return rows.map((row) => row.tasks);
+	}
+
 	function campaignTasks(campaignId: string): Task[] {
 		return tasksOnCalendar.filter(
 			(task) => task.attachment.kind === 'campaign' && task.attachment.campaign_id === campaignId
@@ -157,13 +192,13 @@
 				days.push(dayNumber(task.due_on));
 			}
 		}
-		const today = Math.floor(Date.now() / 86_400_000);
-		const first = (days.length > 0 ? Math.min(...days) : today) - MARGIN_DAYS;
+		const todayNumber = today();
+		const first = (days.length > 0 ? Math.min(...days) : todayNumber) - MARGIN_DAYS;
 		const last = Math.max(
-			(days.length > 0 ? Math.max(...days) : today) + MARGIN_DAYS,
+			(days.length > 0 ? Math.max(...days) : todayNumber) + MARGIN_DAYS,
 			first + MIN_DAYS - 1
 		);
-		return { first, last, today };
+		return { first, last, today: todayNumber };
 	});
 
 	const calendarDays = $derived(
@@ -216,7 +251,7 @@
 	let draggedLaneIndex: number | null = $state(null);
 
 	function dropInLane(index: number) {
-		if (draggedLaneIndex !== null && draggedLaneIndex !== index) {
+		if (!busy && draggedLaneIndex !== null && draggedLaneIndex !== index) {
 			moveInLane(draggedLaneIndex, index - draggedLaneIndex);
 		}
 		draggedLaneIndex = null;
@@ -254,6 +289,12 @@
 		disabled={busy}
 		{onclick}>{pinned ? 'Pinned' : 'Pin'}</button
 	>
+{/snippet}
+
+{#snippet taskRows(tasks: Task[])}
+	{#each stack(tasks) as row, index (index)}
+		<div class="lane tasks">{@render taskChips(row)}</div>
+	{/each}
 {/snippet}
 
 {#snippet taskChips(tasks: Task[])}
@@ -336,7 +377,7 @@
 
 					{#if brandTasks.length > 0}
 						<div class="row-label">{timeline.brand.name}</div>
-						<div class="lane tasks">{@render taskChips(brandTasks)}</div>
+						{@render taskRows(brandTasks)}
 					{/if}
 
 					{#each timeline.dated as entry (entry.campaign.id)}
@@ -390,10 +431,13 @@
 									</div>
 								{/if}
 							{/each}
-							{#if campaignTasks(campaign.id).length > 0}
-								<div class="lane tasks">{@render taskChips(campaignTasks(campaign.id))}</div>
-							{/if}
+							{@render taskRows(campaignTasks(campaign.id))}
 						{/if}
+					{/each}
+
+					{#each undatedCampaignsWithDatedTasks as row (row.campaign.id)}
+						<div class="row-label">{row.campaign.name} (no date yet)</div>
+						{@render taskRows(row.tasks)}
 					{/each}
 				</div>
 			</div>
@@ -413,8 +457,13 @@
 						<li
 							draggable="true"
 							class:dragged={draggedLaneIndex === index}
-							ondragstart={() => {
+							ondragstart={(event) => {
 								draggedLaneIndex = index;
+								// Some browsers only start a drag that carries data.
+								event.dataTransfer?.setData('text/plain', entry.campaign.id);
+								if (event.dataTransfer) {
+									event.dataTransfer.effectAllowed = 'move';
+								}
 							}}
 							ondragend={() => {
 								draggedLaneIndex = null;
