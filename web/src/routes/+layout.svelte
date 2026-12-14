@@ -86,6 +86,14 @@
 				</select>
 			</label>
 		{/if}
+		{#if page.params.organisation}
+			<nav>
+				<a href={resolve('/o/[organisation]', { organisation: page.params.organisation })}>Plan</a>
+				<a href={resolve('/o/[organisation]/budget', { organisation: page.params.organisation })}
+					>Budget</a
+				>
+			</nav>
+		{/if}
 		<span class="spacer"></span>
 		<span class="muted">{session.me.email}</span>
 		<button type="button" onclick={onSignOut}>Sign out</button>
@@ -246,6 +254,15 @@
 
 	.spacer {
 		flex: 1;
+	}
+
+	nav {
+		display: flex;
+		gap: 1rem;
+	}
+
+	nav a {
+		color: var(--text);
 	}
 
 	.error {

@@ -1,9 +1,12 @@
 import type { Brand } from './generated/Brand';
+import type { BudgetLineInput } from './generated/BudgetLineInput';
+import type { BudgetOverview } from './generated/BudgetOverview';
 import type { BrandInput } from './generated/BrandInput';
 import type { Campaign } from './generated/Campaign';
 import type { CampaignDetail } from './generated/CampaignDetail';
 import type { CampaignInput } from './generated/CampaignInput';
 import type { GroupInput } from './generated/GroupInput';
+import type { LedgerEntryInput } from './generated/LedgerEntryInput';
 import type { Me } from './generated/Me';
 import type { PhaseInput } from './generated/PhaseInput';
 import type { PhaseOrder } from './generated/PhaseOrder';
@@ -173,4 +176,34 @@ export function updateGroup(
 
 export function deleteGroup(organisationId: string, id: string): Promise<CampaignDetail> {
 	return sendJson('DELETE', organisationPath(organisationId, `/groups/${id}`));
+}
+
+export function getBudget(organisationId: string): Promise<BudgetOverview> {
+	return sendJson('GET', organisationPath(organisationId, '/budget'));
+}
+
+export function createBudgetLine(
+	organisationId: string,
+	input: BudgetLineInput
+): Promise<BudgetOverview> {
+	return sendJson('POST', organisationPath(organisationId, '/budget-lines'), input);
+}
+
+export function updateBudgetLine(
+	organisationId: string,
+	id: string,
+	input: BudgetLineInput
+): Promise<BudgetOverview> {
+	return sendJson('PUT', organisationPath(organisationId, `/budget-lines/${id}`), input);
+}
+
+export function deleteBudgetLine(organisationId: string, id: string): Promise<BudgetOverview> {
+	return sendJson('DELETE', organisationPath(organisationId, `/budget-lines/${id}`));
+}
+
+export function recordLedgerEntry(
+	organisationId: string,
+	input: LedgerEntryInput
+): Promise<BudgetOverview> {
+	return sendJson('POST', organisationPath(organisationId, '/ledger'), input);
 }

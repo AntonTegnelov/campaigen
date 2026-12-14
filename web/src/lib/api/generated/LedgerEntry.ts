@@ -12,7 +12,11 @@ amount: Money, counterparty: string, category: CostCategory, description: string
 /**
  * The entry this one corrects, if it is a correction.
  */
-corrects_entry_id: string | null, recorded_at: string, 
+corrects_entry_id: string | null, 
+/**
+ * The entry that corrects this one, if it has been corrected.
+ */
+corrected_by_entry_id: string | null, recorded_at: string, 
 /**
  * The email of the person who recorded the entry.
  */

@@ -3,4 +3,9 @@
 /**
  * An amount of one currency, in its minor units (öre, cents).
  */
-export type Money = { amount_minor: bigint, currency: string, };
+export type Money = { 
+/**
+ * A JSON number: amounts stay within [`MAX_AMOUNT_MINOR`], far inside
+ * the integers JavaScript represents exactly.
+ */
+amount_minor: number, currency: string, };
