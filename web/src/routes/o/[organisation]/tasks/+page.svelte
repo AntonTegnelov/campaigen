@@ -25,6 +25,8 @@
 	let board = $state<TaskBoard | null>(null);
 	let brands: Brand[] = $state([]);
 	let campaigns: Campaign[] = $state([]);
+	/** Whether `brands` and `campaigns` hold the current organisation's lists. */
+	let planLoaded = $state(false);
 	let editing: Editing = $state(null);
 	let busy = $state(false);
 	let error: string | null = $state(null);
@@ -68,6 +70,9 @@
 		if (organisation) {
 			const organisationId = organisation.id;
 			board = null;
+			brands = [];
+			campaigns = [];
+			planLoaded = false;
 			editing = null;
 			error = null;
 			refresh();
@@ -76,6 +81,7 @@
 					if (organisationId === params.organisation) {
 						brands = loadedBrands;
 						campaigns = loadedCampaigns;
+						planLoaded = true;
 					}
 				})
 				.catch((cause: unknown) => {
@@ -98,10 +104,16 @@
 		}
 	}
 
-	/** Saves through a form, which shows the error if saving fails. */
+	/**
+	 * Saves through a form, which shows the error if saving fails. Closes the
+	 * form only if no other form was opened while saving.
+	 */
 	async function saveFromForm(action: (organisationId: string) => Promise<TaskBoard>) {
+		const savingFrom = editing;
 		await request(action);
-		editing = null;
+		if (editing === savingFrom) {
+			editing = null;
+		}
 	}
 
 	function remove(task: Task) {
@@ -156,8 +168,15 @@
 					disabled={busy}
 					aria-label={`${task.title} is done`}
 					onchange={(event) => {
-						const done = event.currentTarget.checked;
-						void change((organisationId) => setTaskDone(organisationId, task.id, done));
+						const box = event.currentTarget;
+						const done = box.checked;
+						void change((organisationId) => setTaskDone(organisationId, task.id, done)).then(() => {
+							// The browser ticked the box already; a failed change leaves the
+							// task as it was, which the unchanged prop would not re-apply.
+							if (error !== null) {
+								box.checked = !done;
+							}
+						});
 					}}
 				/>
 				<div class="details">
@@ -231,7 +250,7 @@
 						editing = { kind: 'new' };
 					}}>Add task</button
 				>
-			{:else}
+			{:else if planLoaded}
 				<p class="muted">Add a brand on the plan first; tasks belong to brands and campaigns.</p>
 			{/if}
 		</section>

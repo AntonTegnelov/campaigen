@@ -32,7 +32,6 @@ pub fn router() -> Router<AppState> {
         .route("/groups/{id}", put(update_group).delete(delete_group))
 }
 
-/// The id of the item a route acts on, beside the organisation's.
 async fn list_brands(
     State(state): State<AppState>,
     MemberOf(organisation_id): MemberOf,

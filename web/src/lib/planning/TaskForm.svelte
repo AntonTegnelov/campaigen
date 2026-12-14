@@ -59,6 +59,7 @@
 	$effect(() => {
 		const id = campaignId;
 		detail = null;
+		error = null;
 		if (id === null) {
 			return;
 		}
@@ -69,7 +70,9 @@
 				}
 			})
 			.catch((cause: unknown) => {
-				error = cause instanceof Error ? cause.message : String(cause);
+				if (campaignId === id) {
+					error = cause instanceof Error ? cause.message : String(cause);
+				}
 			});
 	});
 

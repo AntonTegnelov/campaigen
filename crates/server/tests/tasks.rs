@@ -327,17 +327,22 @@ async fn deleting_a_phase_keeps_its_tasks_in_the_campaign(db: PgPool) {
     assert_eq!(task["attachment"]["phase_id"], Value::Null);
 }
 
-#[sqlx::test]
-async fn a_task_is_edited_and_deleted(db: PgPool) {
-    let plan = plan(&db).await;
+/// Adds the task Send keys to Launch and returns its API path.
+async fn send_keys(plan: &Plan) -> String {
     let added = plan
         .add(task("Send keys", on_campaign(&plan.launch), unscheduled()))
         .await;
-    let path = format!(
+    format!(
         "{}/tasks/{}",
         plan.parabel,
         added.body["tasks"][0]["id"].as_str().unwrap()
-    );
+    )
+}
+
+#[sqlx::test]
+async fn a_task_is_edited(db: PgPool) {
+    let plan = plan(&db).await;
+    let path = send_keys(&plan).await;
 
     let edited = plan
         .member
@@ -351,32 +356,53 @@ async fn a_task_is_edited_and_deleted(db: PgPool) {
             )),
         )
         .await;
-    let deleted = plan.member.call("DELETE", &path, None).await;
 
     assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
     assert_eq!(edited.body["tasks"][0]["title"], "Send keys to streamers");
     assert_eq!(edited.body["tasks"][0]["campaign_name"], "Festival");
+}
+
+#[sqlx::test]
+async fn a_task_is_deleted(db: PgPool) {
+    let plan = plan(&db).await;
+    let path = send_keys(&plan).await;
+
+    let deleted = plan.member.call("DELETE", &path, None).await;
+
     assert_eq!(deleted.status, StatusCode::OK);
     assert_eq!(deleted.body["tasks"], json!([]));
 }
 
 #[sqlx::test]
-async fn another_organisations_tasks_are_out_of_reach(db: PgPool) {
+async fn another_organisations_tasks_are_not_listed(db: PgPool) {
     let plan = plan(&db).await;
-    let added = plan
-        .add(task("Send keys", on_campaign(&plan.launch), unscheduled()))
-        .await;
-    let id = added.body["tasks"][0]["id"].as_str().unwrap();
+    send_keys(&plan).await;
 
     let norclin_board = plan
         .member
         .call("GET", &format!("{}/tasks", plan.norclin), None)
         .await;
-    let foreign_delete = plan
-        .member
-        .call("DELETE", &format!("{}/tasks/{id}", plan.norclin), None)
-        .await;
-    let task_on_foreign_campaign = plan
+
+    assert_eq!(norclin_board.body["tasks"], json!([]));
+}
+
+#[sqlx::test]
+async fn another_organisations_task_cannot_be_deleted(db: PgPool) {
+    let plan = plan(&db).await;
+    let path = send_keys(&plan).await;
+    let foreign_path = path.replace(&plan.parabel, &plan.norclin);
+
+    let foreign_delete = plan.member.call("DELETE", &foreign_path, None).await;
+
+    assert_eq!(foreign_delete.status, StatusCode::NOT_FOUND);
+    assert_eq!(plan.board().await["tasks"].as_array().unwrap().len(), 1);
+}
+
+#[sqlx::test]
+async fn a_task_cannot_belong_to_another_organisations_campaign(db: PgPool) {
+    let plan = plan(&db).await;
+
+    let response = plan
         .member
         .call(
             "POST",
@@ -385,7 +411,5 @@ async fn another_organisations_tasks_are_out_of_reach(db: PgPool) {
         )
         .await;
 
-    assert_eq!(norclin_board.body["tasks"], json!([]));
-    assert_eq!(foreign_delete.status, StatusCode::NOT_FOUND);
-    assert_eq!(task_on_foreign_campaign.status, StatusCode::NOT_FOUND);
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
 }
