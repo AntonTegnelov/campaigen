@@ -34,7 +34,7 @@
 	let editing: Editing = $state(null);
 	let busy = $state(false);
 	let error: string | null = $state(null);
-	let latestLoad = 0;
+	let latestRequest = 0;
 
 	/** The organisation in the URL, if the user is a member of it. */
 	const organisation = $derived(
@@ -45,43 +45,55 @@
 		return cause instanceof Error ? cause.message : String(cause);
 	}
 
-	/** Shows a campaign detail, unless the page has moved to another campaign. */
-	function show(next: CampaignDetail) {
-		if (next.campaign.id === params.campaign) {
+	/**
+	 * Sends a request that answers with the campaign detail. Only the answer
+	 * to the newest request is shown, so a slow older answer cannot overwrite
+	 * a newer state.
+	 */
+	async function request(action: (organisationId: string) => Promise<CampaignDetail>) {
+		const number = ++latestRequest;
+		const next = await action(params.organisation);
+		if (number === latestRequest && next.campaign.id === params.campaign) {
 			detail = next;
 		}
 	}
 
+	function refresh() {
+		request((organisationId) => getCampaign(organisationId, params.campaign)).catch(
+			(cause: unknown) => {
+				error = message(cause);
+			}
+		);
+	}
+
 	$effect(() => {
 		if (organisation) {
-			const load = ++latestLoad;
 			detail = null;
 			editing = null;
 			error = null;
-			getCampaign(organisation.id, params.campaign).then(
-				(next) => {
-					if (load === latestLoad) {
-						show(next);
-					}
-				},
-				(cause: unknown) => {
-					if (load === latestLoad) {
-						error = message(cause);
-					}
-				}
-			);
+			refresh();
 		}
 	});
 
-	/** Runs a change that answers with the fresh campaign detail. */
-	async function change(action: (organisationId: string) => Promise<CampaignDetail>) {
+	/**
+	 * Runs a change. When it fails, for example because someone else changed
+	 * the campaign meanwhile, the error is shown beside the campaign's current
+	 * state. `closes` names an item whose open form the change makes obsolete.
+	 */
+	async function change(
+		action: (organisationId: string) => Promise<CampaignDetail>,
+		closes?: string
+	) {
 		busy = true;
 		error = null;
 		try {
-			show(await action(params.organisation));
-			editing = null;
+			await request(action);
+			if (closes !== undefined && editing !== null && 'id' in editing && editing.id === closes) {
+				editing = null;
+			}
 		} catch (cause) {
 			error = message(cause);
+			refresh();
 		} finally {
 			busy = false;
 		}
@@ -89,7 +101,7 @@
 
 	/** Saves through a form, which shows the error if saving fails. */
 	async function saveFromForm(action: (organisationId: string) => Promise<CampaignDetail>) {
-		show(await action(params.organisation));
+		await request(action);
 		editing = null;
 	}
 
@@ -101,13 +113,13 @@
 
 	function removePhase(phase: Phase) {
 		if (confirm(`Delete the phase "${phase.name}"?`)) {
-			void change((organisationId) => deletePhase(organisationId, phase.id));
+			void change((organisationId) => deletePhase(organisationId, phase.id), phase.id);
 		}
 	}
 
 	function removeGroup(group: Group) {
 		if (confirm(`Delete the group "${group.name}"?`)) {
-			void change((organisationId) => deleteGroup(organisationId, group.id));
+			void change((organisationId) => deleteGroup(organisationId, group.id), group.id);
 		}
 	}
 
