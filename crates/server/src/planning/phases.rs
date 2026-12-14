@@ -6,9 +6,9 @@ use time::Date;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::PlanningError;
 use super::campaigns::Timing;
 use super::days::{Days, days_column, last_day, stored_days};
+use super::{PlanningError, is_permutation};
 use crate::text::Name;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -203,27 +203,4 @@ pub async fn reorder(
     .await?;
     tx.commit().await?;
     Ok(())
-}
-
-fn is_permutation(current: &[Uuid], proposed: &[Uuid]) -> bool {
-    let mut current = current.to_vec();
-    let mut proposed = proposed.to_vec();
-    current.sort_unstable();
-    proposed.sort_unstable();
-    current == proposed
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_order_must_name_every_phase_exactly_once() {
-        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
-
-        assert!(is_permutation(&[a, b], &[b, a]));
-        assert!(!is_permutation(&[a, b], &[a]));
-        assert!(!is_permutation(&[a, b], &[a, a]));
-        assert!(!is_permutation(&[a, b], &[a, b, Uuid::new_v4()]));
-    }
 }

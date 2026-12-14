@@ -59,9 +59,14 @@ impl From<PlanningError> for AppError {
             PlanningError::GroupNameTaken => {
                 Self::Conflict("A group with that name already exists in the campaign.")
             }
-            PlanningError::NotEveryPhaseOnce | PlanningError::CampaignDayWithoutCampaign => {
-                Self::Invalid(error.to_string())
+            PlanningError::Pinned => Self::Conflict("It is pinned; unpin it to move it."),
+            PlanningError::ChangedMeanwhile => {
+                Self::Conflict("It changed while you moved it. Try again.")
             }
+            PlanningError::NotEveryPhaseOnce
+            | PlanningError::CampaignDayWithoutCampaign
+            | PlanningError::OutsideCampaignDays
+            | PlanningError::NotEveryLaneCampaignOnce => Self::Invalid(error.to_string()),
             PlanningError::Database(error) => Self::Database(error),
         }
     }

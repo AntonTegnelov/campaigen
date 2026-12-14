@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select campaign_id from tasks where organisation_id = $1 and id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "campaign_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "campaign_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b5d4e9e7bd29ce59a8ae4a60f3925db7e0824159fb992de0c591b7e675abd289"
+}

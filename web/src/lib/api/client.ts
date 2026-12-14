@@ -1,4 +1,5 @@
 import type { Brand } from './generated/Brand';
+import type { BrandTimeline } from './generated/BrandTimeline';
 import type { BudgetLineInput } from './generated/BudgetLineInput';
 import type { BudgetOverview } from './generated/BudgetOverview';
 import type { BrandInput } from './generated/BrandInput';
@@ -232,4 +233,48 @@ export function setTaskDone(organisationId: string, id: string, done: boolean): 
 
 export function deleteTask(organisationId: string, id: string): Promise<TaskBoard> {
 	return sendJson('DELETE', organisationPath(organisationId, `/tasks/${id}`));
+}
+
+export function getTimeline(organisationId: string, brandId: string): Promise<BrandTimeline> {
+	return sendJson('GET', organisationPath(organisationId, `/brands/${brandId}/timeline`));
+}
+
+export function orderLane(
+	organisationId: string,
+	brandId: string,
+	campaignIds: string[]
+): Promise<BrandTimeline> {
+	return sendJson('PUT', organisationPath(organisationId, `/brands/${brandId}/lane-order`), {
+		campaign_ids: campaignIds
+	});
+}
+
+export function moveCampaign(
+	organisationId: string,
+	id: string,
+	startsOn: string
+): Promise<BrandTimeline> {
+	return sendJson('PUT', organisationPath(organisationId, `/campaigns/${id}/start`), {
+		starts_on: startsOn
+	});
+}
+
+export function pinCampaign(
+	organisationId: string,
+	id: string,
+	pinned: boolean
+): Promise<BrandTimeline> {
+	return sendJson('PUT', organisationPath(organisationId, `/campaigns/${id}/pinned`), { pinned });
+}
+
+export function moveTask(organisationId: string, id: string, on: string): Promise<BrandTimeline> {
+	return sendJson('PUT', organisationPath(organisationId, `/tasks/${id}/due-on`), { on });
+}
+
+export function pinTask(
+	organisationId: string,
+	id: string,
+	pinned: boolean
+): Promise<BrandTimeline> {
+	return sendJson('PUT', organisationPath(organisationId, `/tasks/${id}/pinned`), { pinned });
 }

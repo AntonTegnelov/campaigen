@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select starts_on from campaigns where id = $1 for share",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "starts_on",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "campaigns",
+            "name": "starts_on"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "016e6c07e134685cb50fd8666cdd3e1020c998cd20d75b58b97e6f7f0c075882"
+}

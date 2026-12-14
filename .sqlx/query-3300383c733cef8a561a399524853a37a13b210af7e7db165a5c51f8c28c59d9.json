@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "update campaigns\n         set brand_id = $3, name = $4, goal = $5, starts_on = $6, duration_days = $7\n         where organisation_id = $1 and id = $2\n         returning id, brand_id, name, goal, starts_on, duration_days",
+  "query": "select id, brand_id, name, goal, starts_on, duration_days, pinned from campaigns\n         where organisation_id = $1\n         order by starts_on nulls last, name",
   "describe": {
     "columns": [
       {
@@ -68,17 +68,22 @@
             "name": "duration_days"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "pinned",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "campaigns",
+            "name": "pinned"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Uuid",
-        "Uuid",
-        "Text",
-        "Text",
-        "Date",
-        "Int4"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -87,8 +92,9 @@
       false,
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "70cc3b10d967897a5abc8b96ce0cf7ab945a9062068f3522dd2a768581c0fb77"
+  "hash": "3300383c733cef8a561a399524853a37a13b210af7e7db165a5c51f8c28c59d9"
 }

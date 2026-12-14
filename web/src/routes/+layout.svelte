@@ -95,6 +95,9 @@
 				<a href={resolve('/o/[organisation]/tasks', { organisation: page.params.organisation })}
 					>Tasks</a
 				>
+				<a href={resolve('/o/[organisation]/timeline', { organisation: page.params.organisation })}
+					>Timeline</a
+				>
 			</nav>
 		{/if}
 		<span class="spacer"></span>

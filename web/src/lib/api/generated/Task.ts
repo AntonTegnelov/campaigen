@@ -11,4 +11,8 @@ brand_name: string, campaign_name: string | null, phase_name: string | null, gro
 /**
  * The date the task is due on, when it is known.
  */
-due_on: string | null, assignee: Member | null, done: boolean, };
+due_on: string | null, assignee: Member | null, done: boolean, 
+/**
+ * Whether the timeline keeps it where it is.
+ */
+pinned: boolean, };

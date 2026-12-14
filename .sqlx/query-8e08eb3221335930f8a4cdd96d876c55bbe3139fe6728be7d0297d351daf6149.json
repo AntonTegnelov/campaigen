@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select t.id, t.title, t.notes, t.brand_id, t.campaign_id, t.phase_id, t.group_id,\n                  b.name as brand_name, c.name as \"campaign_name?\",\n                  c.starts_on as \"campaign_starts_on?\", p.name as \"phase_name?\",\n                  g.name as \"group_name?\", t.due_on, t.due_day, t.assignee_id,\n                  u.email as \"assignee_email?\", t.done_at is not null as \"done!\", t.created_at\n           from tasks t\n           left join campaigns c on c.id = t.campaign_id\n           join brands b on b.id = coalesce(t.brand_id, c.brand_id)\n           left join phases p on p.id = t.phase_id\n           left join campaign_groups g on g.id = t.group_id\n           left join users u on u.id = t.assignee_id\n           where t.organisation_id = $1",
+  "query": "select t.id, t.title, t.notes, t.brand_id, t.campaign_id, t.phase_id, t.group_id,\n                  b.name as brand_name, c.name as \"campaign_name?\",\n                  c.starts_on as \"campaign_starts_on?\", p.name as \"phase_name?\",\n                  g.name as \"group_name?\", t.due_on, t.due_day, t.assignee_id,\n                  u.email as \"assignee_email?\", t.done_at is not null as \"done!\", t.pinned, t.created_at\n           from tasks t\n           left join campaigns c on c.id = t.campaign_id\n           join brands b on b.id = coalesce(t.brand_id, c.brand_id)\n           left join phases p on p.id = t.phase_id\n           left join campaign_groups g on g.id = t.group_id\n           left join users u on u.id = t.assignee_id\n           where t.organisation_id = $1",
   "describe": {
     "columns": [
       {
@@ -187,6 +187,17 @@
       },
       {
         "ordinal": 17,
+        "name": "pinned",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "pinned"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -220,8 +231,9 @@
       true,
       true,
       null,
+      false,
       false
     ]
   },
-  "hash": "52d508f2a534e3a351ca8a882990f5d25d3ef3b0ccd1d814eb7ea2552b92d296"
+  "hash": "8e08eb3221335930f8a4cdd96d876c55bbe3139fe6728be7d0297d351daf6149"
 }

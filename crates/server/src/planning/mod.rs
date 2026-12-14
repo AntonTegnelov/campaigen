@@ -9,6 +9,7 @@ pub mod days;
 pub mod groups;
 pub mod phases;
 pub mod tasks;
+pub mod timeline;
 
 use serde::Serialize;
 use sqlx::PgPool;
@@ -36,6 +37,15 @@ pub enum PlanningError {
     NotEveryPhaseOnce,
     #[error("only a campaign task can be due on a campaign day")]
     CampaignDayWithoutCampaign,
+    #[error("it is pinned")]
+    Pinned,
+    /// A task was moved to another campaign while it was being moved in time.
+    #[error("it changed while it was being moved")]
+    ChangedMeanwhile,
+    #[error("a task due on a campaign day moves only to days 1 to 65535 of its campaign")]
+    OutsideCampaignDays,
+    #[error("the order must list each of the brand's duration-only campaigns once")]
+    NotEveryLaneCampaignOnce,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -58,6 +68,15 @@ fn missing_reference_or_database(error: sqlx::Error) -> PlanningError {
     } else {
         PlanningError::Database(error)
     }
+}
+
+/// Whether `proposed` names every id of `current` exactly once.
+fn is_permutation(current: &[Uuid], proposed: &[Uuid]) -> bool {
+    let mut current = current.to_vec();
+    let mut proposed = proposed.to_vec();
+    current.sort_unstable();
+    proposed.sort_unstable();
+    current == proposed
 }
 
 fn violates(error: &sqlx::Error, kind: &ErrorKind) -> bool {
@@ -86,4 +105,19 @@ pub async fn campaign_detail(
         groups: groups::list(db, organisation_id, campaign_id).await?,
         campaign,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_order_must_name_every_item_exactly_once() {
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+
+        assert!(is_permutation(&[a, b], &[b, a]));
+        assert!(!is_permutation(&[a, b], &[a]));
+        assert!(!is_permutation(&[a, b], &[a, a]));
+        assert!(!is_permutation(&[a, b], &[a, b, Uuid::new_v4()]));
+    }
 }

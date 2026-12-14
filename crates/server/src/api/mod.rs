@@ -4,6 +4,7 @@
 mod money;
 mod planning;
 mod tasks;
+mod timeline;
 
 use axum::extract::{FromRequest, FromRequestParts, RawPathParams, Request, State};
 use axum::http::request::Parts;
@@ -31,7 +32,8 @@ pub fn router() -> Router<AppState> {
             "/api/v1/organisations/{organisation_id}",
             planning::router()
                 .merge(money::router())
-                .merge(tasks::router()),
+                .merge(tasks::router())
+                .merge(timeline::router()),
         )
 }
 

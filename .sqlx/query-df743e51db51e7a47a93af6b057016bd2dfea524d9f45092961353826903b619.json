@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "insert into campaigns (organisation_id, brand_id, name, goal, starts_on, duration_days)\n         values ($1, $2, $3, $4, $5, $6)\n         returning id, brand_id, name, goal, starts_on, duration_days",
+  "query": "insert into campaigns (organisation_id, brand_id, name, goal, starts_on, duration_days)\n         values ($1, $2, $3, $4, $5, $6)\n         returning id, brand_id, name, goal, starts_on, duration_days, pinned",
   "describe": {
     "columns": [
       {
@@ -68,6 +68,17 @@
             "name": "duration_days"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "pinned",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "campaigns",
+            "name": "pinned"
+          }
+        }
       }
     ],
     "parameters": {
@@ -86,8 +97,9 @@
       false,
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "e18165781ff37136d3b2d6e891cd3a45f025a4ff096e65c934db36b804856913"
+  "hash": "df743e51db51e7a47a93af6b057016bd2dfea524d9f45092961353826903b619"
 }
