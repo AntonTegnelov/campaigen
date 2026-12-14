@@ -2,12 +2,12 @@
 //! on one fee or one large streamer on separate terms.
 
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
 use sqlx::error::ErrorKind;
+use sqlx::{PgExecutor, PgPool};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::{PlanningError, violates};
+use super::{PlanningError, in_use_or_database, violates};
 use crate::text::{Name, Note};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -26,6 +26,30 @@ pub struct GroupInput {
     pub name: Name,
     #[ts(as = "String")]
     pub criteria: Note,
+}
+
+/// A group and the campaign it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupInCampaign {
+    pub id: Uuid,
+    pub campaign_id: Uuid,
+    pub name: String,
+}
+
+/// Every group in the organisation, ordered by name.
+pub async fn list_in_organisation(
+    db: impl PgExecutor<'_>,
+    organisation_id: Uuid,
+) -> Result<Vec<GroupInCampaign>, sqlx::Error> {
+    sqlx::query_as!(
+        GroupInCampaign,
+        "select id, campaign_id, name from campaign_groups
+         where organisation_id = $1
+         order by name",
+        organisation_id
+    )
+    .fetch_all(db)
+    .await
 }
 
 /// The groups of a campaign, ordered by name.
@@ -103,7 +127,8 @@ pub async fn delete(db: &PgPool, organisation_id: Uuid, id: Uuid) -> Result<Uuid
         id
     )
     .fetch_optional(db)
-    .await?
+    .await
+    .map_err(in_use_or_database)?
     .ok_or(PlanningError::NotFound)
 }
 

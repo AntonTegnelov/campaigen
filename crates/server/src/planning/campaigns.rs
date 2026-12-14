@@ -2,14 +2,14 @@
 //! yet.
 
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
 use sqlx::error::ErrorKind;
+use sqlx::{PgExecutor, PgPool};
 use time::Date;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use super::days::{Days, PlanDate, days_column, last_day, stored_days};
-use super::{PlanningError, violates};
+use super::{PlanningError, in_use_or_database, violates};
 use crate::text::{Name, Note};
 
 /// How much is known about when a campaign runs.
@@ -122,7 +122,10 @@ impl From<CampaignRow> for Campaign {
 
 /// The organisation's campaigns: dated ones first in date order, then the
 /// rest by name.
-pub async fn list(db: &PgPool, organisation_id: Uuid) -> Result<Vec<Campaign>, sqlx::Error> {
+pub async fn list(
+    db: impl PgExecutor<'_>,
+    organisation_id: Uuid,
+) -> Result<Vec<Campaign>, sqlx::Error> {
     let rows = sqlx::query_as!(
         CampaignRow,
         "select id, brand_id, name, goal, starts_on, duration_days from campaigns
@@ -208,7 +211,8 @@ pub async fn delete(db: &PgPool, organisation_id: Uuid, id: Uuid) -> Result<(), 
         id
     )
     .execute(db)
-    .await?;
+    .await
+    .map_err(in_use_or_database)?;
     if deleted.rows_affected() == 0 {
         return Err(PlanningError::NotFound);
     }
