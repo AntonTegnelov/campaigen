@@ -165,19 +165,23 @@ async fn phases_get_dates_once_the_campaign_has_one(db: PgPool) {
     assert_eq!(after.body["phases"][0]["ends_on"], "2027-03-14");
 }
 
-#[sqlx::test]
-async fn a_phase_is_edited_and_deleted(db: PgPool) {
-    let (member, parabel, _, campaign_path) = campaign(&db, json!({ "kind": "undated" })).await;
+async fn phase_path(member: &Member, parabel: &str, campaign_path: &str) -> String {
     let detail = add_phase(
-        &member,
-        &campaign_path,
+        member,
+        campaign_path,
         json!({ "name": "Outreach", "start_day": null, "length_days": null }),
     )
     .await;
-    let phase_path = format!(
+    format!(
         "{parabel}/phases/{}",
         detail["phases"][0]["id"].as_str().unwrap()
-    );
+    )
+}
+
+#[sqlx::test]
+async fn a_phase_is_edited(db: PgPool) {
+    let (member, parabel, _, campaign_path) = campaign(&db, json!({ "kind": "undated" })).await;
+    let phase_path = phase_path(&member, &parabel, &campaign_path).await;
 
     let edited = member
         .call(
@@ -186,64 +190,151 @@ async fn a_phase_is_edited_and_deleted(db: PgPool) {
             Some(json!({ "name": "Creator outreach", "start_day": 1, "length_days": 14 })),
         )
         .await;
-    let deleted = member.call("DELETE", &phase_path, None).await;
 
+    assert_eq!(edited.status, StatusCode::OK);
     assert_eq!(edited.body["phases"][0]["name"], "Creator outreach");
     assert_eq!(edited.body["phases"][0]["length_days"], 14);
+}
+
+#[sqlx::test]
+async fn a_phase_is_deleted(db: PgPool) {
+    let (member, parabel, _, campaign_path) = campaign(&db, json!({ "kind": "undated" })).await;
+    let phase_path = phase_path(&member, &parabel, &campaign_path).await;
+
+    let deleted = member.call("DELETE", &phase_path, None).await;
+
     assert_eq!(deleted.status, StatusCode::OK);
     assert_eq!(deleted.body["phases"], json!([]));
 }
 
 #[sqlx::test]
-async fn groups_are_listed_by_name_and_unique_within_a_campaign(db: PgPool) {
-    let (member, parabel, _, campaign_path) = campaign(&db, json!({ "kind": "undated" })).await;
-    let groups_path = format!("{campaign_path}/groups");
-    member
-        .call(
+async fn phases_added_at_the_same_moment_are_all_kept(db: PgPool) {
+    let (member, _, _, campaign_path) = campaign(&db, json!({ "kind": "undated" })).await;
+    let phases_path = format!("{campaign_path}/phases");
+    let add = |name: &'static str| {
+        member.call(
             "POST",
-            &groups_path,
-            Some(json!({ "name": "Small streamers", "criteria": "50 to 500 viewers, roguelikes" })),
+            &phases_path,
+            Some(json!({ "name": name, "start_day": null, "length_days": null })),
         )
-        .await;
-    let detail = member
-        .call(
-            "POST",
-            &groups_path,
-            Some(json!({ "name": "Headliner", "criteria": "" })),
-        )
-        .await;
-    let duplicate = member
-        .call(
-            "POST",
-            &groups_path,
-            Some(json!({ "name": "Headliner", "criteria": "" })),
-        )
-        .await;
-    let group_path = format!(
-        "{parabel}/groups/{}",
-        detail.body["groups"][0]["id"].as_str().unwrap()
-    );
-    let renamed_onto = member
-        .call(
-            "PUT",
-            &group_path,
-            Some(json!({ "name": "Small streamers", "criteria": "" })),
-        )
-        .await;
+    };
 
-    let names: Vec<&str> = detail.body["groups"]
+    let responses = tokio::join!(add("One"), add("Two"), add("Three"), add("Four"));
+
+    for response in [responses.0, responses.1, responses.2, responses.3] {
+        assert_eq!(response.status, StatusCode::CREATED, "{}", response.body);
+    }
+    let detail = member.call("GET", &campaign_path, None).await;
+    assert_eq!(phase_ids(&detail.body).len(), 4);
+}
+
+async fn add_group(member: &Member, campaign_path: &str, name: &str, criteria: &str) -> Value {
+    let response = member
+        .call(
+            "POST",
+            &format!("{campaign_path}/groups"),
+            Some(json!({ "name": name, "criteria": criteria })),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::CREATED, "{}", response.body);
+    response.body
+}
+
+fn group_names(detail: &Value) -> Vec<&str> {
+    detail["groups"]
         .as_array()
         .unwrap()
         .iter()
         .map(|group| group["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(names, ["Headliner", "Small streamers"]);
-    assert_eq!(
-        detail.body["groups"][1]["criteria"],
-        "50 to 500 viewers, roguelikes"
-    );
+        .collect()
+}
+
+fn first_group_path(parabel: &str, detail: &Value) -> String {
+    format!(
+        "{parabel}/groups/{}",
+        detail["groups"][0]["id"].as_str().unwrap()
+    )
+}
+
+#[sqlx::test]
+async fn groups_are_listed_by_name(db: PgPool) {
+    let (member, _, _, campaign_path) = campaign(&db, json!({ "kind": "undated" })).await;
+    add_group(
+        &member,
+        &campaign_path,
+        "Small streamers",
+        "50 to 500 viewers",
+    )
+    .await;
+
+    let detail = add_group(&member, &campaign_path, "Headliner", "").await;
+
+    assert_eq!(group_names(&detail), ["Headliner", "Small streamers"]);
+    assert_eq!(detail["groups"][1]["criteria"], "50 to 500 viewers");
+}
+
+#[sqlx::test]
+async fn a_second_group_with_the_same_name_is_refused(db: PgPool) {
+    let (member, _, _, campaign_path) = campaign(&db, json!({ "kind": "undated" })).await;
+    add_group(&member, &campaign_path, "Headliner", "").await;
+
+    let duplicate = member
+        .call(
+            "POST",
+            &format!("{campaign_path}/groups"),
+            Some(json!({ "name": "Headliner", "criteria": "" })),
+        )
+        .await;
+
     assert_eq!(duplicate.status, StatusCode::CONFLICT);
+}
+
+#[sqlx::test]
+async fn a_group_cannot_be_renamed_onto_another(db: PgPool) {
+    let (member, parabel, _, campaign_path) = campaign(&db, json!({ "kind": "undated" })).await;
+    add_group(&member, &campaign_path, "Small streamers", "").await;
+    let detail = add_group(&member, &campaign_path, "Headliner", "").await;
+
+    let renamed_onto = member
+        .call(
+            "PUT",
+            &first_group_path(&parabel, &detail),
+            Some(json!({ "name": "Small streamers", "criteria": "" })),
+        )
+        .await;
+
     assert_eq!(renamed_onto.status, StatusCode::CONFLICT);
+}
+
+#[sqlx::test]
+async fn a_group_is_edited(db: PgPool) {
+    let (member, parabel, _, campaign_path) = campaign(&db, json!({ "kind": "undated" })).await;
+    let detail = add_group(&member, &campaign_path, "Headliner", "").await;
+
+    let edited = member
+        .call(
+            "PUT",
+            &first_group_path(&parabel, &detail),
+            Some(json!({ "name": "Main act", "criteria": " One big streamer " })),
+        )
+        .await;
+
+    assert_eq!(edited.status, StatusCode::OK);
+    assert_eq!(edited.body["groups"][0]["name"], "Main act");
+    assert_eq!(edited.body["groups"][0]["criteria"], "One big streamer");
+}
+
+#[sqlx::test]
+async fn a_group_is_deleted(db: PgPool) {
+    let (member, parabel, _, campaign_path) = campaign(&db, json!({ "kind": "undated" })).await;
+    let detail = add_group(&member, &campaign_path, "Headliner", "").await;
+
+    let deleted = member
+        .call("DELETE", &first_group_path(&parabel, &detail), None)
+        .await;
+
+    assert_eq!(deleted.status, StatusCode::OK);
+    assert_eq!(deleted.body["groups"], json!([]));
 }
 
 #[sqlx::test]
@@ -284,7 +375,7 @@ async fn another_organisation_cannot_read_or_change_a_campaigns_phases_and_group
             .call(
                 "PUT",
                 &format!("{as_norclin}/phase-order"),
-                Some(json!({ "phase_ids": [] })),
+                Some(json!({ "phase_ids": [phase_id] })),
             )
             .await,
         member

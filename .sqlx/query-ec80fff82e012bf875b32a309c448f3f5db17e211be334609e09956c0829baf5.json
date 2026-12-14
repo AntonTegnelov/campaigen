@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id from phases where organisation_id = $1 and campaign_id = $2 for update",
+  "query": "select id from phases where organisation_id = $1 and campaign_id = $2",
   "describe": {
     "columns": [
       {
@@ -25,5 +25,5 @@
       false
     ]
   },
-  "hash": "005c11fe1e9ef669867fbcd6450df83db0b65645349772563ed459e6a131471e"
+  "hash": "ec80fff82e012bf875b32a309c448f3f5db17e211be334609e09956c0829baf5"
 }

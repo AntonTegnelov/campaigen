@@ -1,15 +1,14 @@
 //! Phases: the time axis inside a campaign.
 
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
-use sqlx::error::ErrorKind;
+use sqlx::{PgPool, Postgres, Transaction};
 use time::Date;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::PlanningError;
 use super::campaigns::Timing;
 use super::days::{Days, days_column, last_day, stored_days};
-use super::{PlanningError, violates};
 use crate::text::Name;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -100,6 +99,8 @@ pub async fn create(
     campaign_id: Uuid,
     input: &PhaseInput,
 ) -> Result<(), PlanningError> {
+    let mut tx = db.begin().await?;
+    lock_campaign(&mut tx, organisation_id, campaign_id).await?;
     sqlx::query!(
         "insert into phases
              (organisation_id, campaign_id, name, position, start_day, length_days)
@@ -111,15 +112,27 @@ pub async fn create(
         input.start_day.map(days_column),
         input.length_days.map(days_column)
     )
-    .execute(db)
-    .await
-    .map_err(|error| {
-        if violates(&error, &ErrorKind::ForeignKeyViolation) {
-            PlanningError::NotFound
-        } else {
-            PlanningError::Database(error)
-        }
-    })?;
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Locks a campaign's row for the rest of the transaction, so changes to
+/// the order of its phases happen one at a time.
+async fn lock_campaign(
+    tx: &mut Transaction<'_, Postgres>,
+    organisation_id: Uuid,
+    campaign_id: Uuid,
+) -> Result<(), PlanningError> {
+    sqlx::query_scalar!(
+        "select id from campaigns where organisation_id = $1 and id = $2 for update",
+        organisation_id,
+        campaign_id
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(PlanningError::NotFound)?;
     Ok(())
 }
 
@@ -166,8 +179,9 @@ pub async fn reorder(
     order: &PhaseOrder,
 ) -> Result<(), PlanningError> {
     let mut tx = db.begin().await?;
+    lock_campaign(&mut tx, organisation_id, campaign_id).await?;
     let current = sqlx::query_scalar!(
-        "select id from phases where organisation_id = $1 and campaign_id = $2 for update",
+        "select id from phases where organisation_id = $1 and campaign_id = $2",
         organisation_id,
         campaign_id
     )
