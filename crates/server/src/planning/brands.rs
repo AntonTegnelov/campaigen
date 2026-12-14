@@ -2,8 +2,8 @@
 //! that campaigns sit under.
 
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
 use sqlx::error::ErrorKind;
+use sqlx::{PgExecutor, PgPool};
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -25,7 +25,10 @@ pub struct BrandInput {
 }
 
 /// The organisation's brands, ordered by name.
-pub async fn list(db: &PgPool, organisation_id: Uuid) -> Result<Vec<Brand>, sqlx::Error> {
+pub async fn list(
+    db: impl PgExecutor<'_>,
+    organisation_id: Uuid,
+) -> Result<Vec<Brand>, sqlx::Error> {
     sqlx::query_as!(
         Brand,
         "select id, name from brands where organisation_id = $1 order by name",
@@ -81,7 +84,7 @@ pub async fn delete(db: &PgPool, organisation_id: Uuid, id: Uuid) -> Result<(), 
     .await
     .map_err(|error| {
         if violates(&error, &ErrorKind::ForeignKeyViolation) {
-            PlanningError::BrandHasCampaigns
+            PlanningError::InUse
         } else {
             PlanningError::Database(error)
         }

@@ -1,0 +1,178 @@
+//! Money: budget lines that plan it, the ledger that records it, and the
+//! overview that adds both up through the planning hierarchy.
+
+pub mod budget_lines;
+pub mod ledger;
+pub mod overview;
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use sqlx::error::ErrorKind;
+use ts_rs::TS;
+use uuid::Uuid;
+
+/// The largest amount accepted, in minor units (ten billion in a currency
+/// with two decimals). The bound keeps every sum the overview computes far
+/// inside `i64`.
+pub const MAX_AMOUNT_MINOR: i64 = 1_000_000_000_000;
+
+/// An ISO 4217 currency code such as `SEK`: three upper-case letters.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Currency(String);
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[error("a currency is three upper-case letters, such as SEK")]
+pub struct InvalidCurrency;
+
+impl Currency {
+    pub fn parse(raw: &str) -> Result<Self, InvalidCurrency> {
+        if raw.len() == 3 && raw.bytes().all(|byte| byte.is_ascii_uppercase()) {
+            Ok(Self(raw.to_owned()))
+        } else {
+            Err(InvalidCurrency)
+        }
+    }
+
+    /// A code read back from the database, where a check constraint keeps
+    /// it valid.
+    fn stored(raw: &str) -> Self {
+        Self::parse(raw).expect("the currency check constraint keeps stored codes valid")
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for Currency {
+    type Error = InvalidCurrency;
+
+    fn try_from(raw: String) -> Result<Self, Self::Error> {
+        Self::parse(&raw)
+    }
+}
+
+/// An amount of one currency, in its minor units (öre, cents).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Money {
+    pub amount_minor: i64,
+    #[ts(as = "String")]
+    pub currency: Currency,
+}
+
+/// Amounts in several currencies, kept apart because nothing converts
+/// between them. Listed by currency code; currencies that add up to zero
+/// are left out.
+fn totals_by_currency<'a>(amounts: impl IntoIterator<Item = &'a Money>) -> Vec<Money> {
+    let mut sums: BTreeMap<&Currency, i64> = BTreeMap::new();
+    for money in amounts {
+        *sums.entry(&money.currency).or_insert(0) += money.amount_minor;
+    }
+    sums.into_iter()
+        .filter(|(_, amount_minor)| *amount_minor != 0)
+        .map(|(currency, amount_minor)| Money {
+            amount_minor,
+            currency: currency.clone(),
+        })
+        .collect()
+}
+
+/// What a budget line or a ledger entry is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", content = "id", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Target {
+    Brand(Uuid),
+    Campaign(Uuid),
+    Group(Uuid),
+}
+
+impl Target {
+    fn from_columns(
+        brand_id: Option<Uuid>,
+        campaign_id: Option<Uuid>,
+        group_id: Option<Uuid>,
+    ) -> Self {
+        match (brand_id, campaign_id, group_id) {
+            (Some(id), None, None) => Self::Brand(id),
+            (None, Some(id), None) => Self::Campaign(id),
+            (None, None, Some(id)) => Self::Group(id),
+            _ => unreachable!("a check constraint keeps exactly one target column set"),
+        }
+    }
+
+    /// The brand, campaign and group columns, exactly one of them set.
+    fn columns(self) -> (Option<Uuid>, Option<Uuid>, Option<Uuid>) {
+        match self {
+            Self::Brand(id) => (Some(id), None, None),
+            Self::Campaign(id) => (None, Some(id), None),
+            Self::Group(id) => (None, None, Some(id)),
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum MoneyError {
+    #[error("not found")]
+    NotFound,
+    #[error("{0}")]
+    InvalidAmount(&'static str),
+    #[error("an entry can only correct an entry in the same currency")]
+    CorrectionInAnotherCurrency,
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+}
+
+/// Maps a failed write that names a brand, campaign, group or entry: a
+/// foreign key violation means one of them is not in this organisation.
+fn unknown_reference_or_database(error: sqlx::Error) -> MoneyError {
+    let is_foreign_key_violation = error
+        .as_database_error()
+        .is_some_and(|database_error| database_error.kind() == ErrorKind::ForeignKeyViolation);
+    if is_foreign_key_violation {
+        MoneyError::NotFound
+    } else {
+        MoneyError::Database(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn money(amount_minor: i64, currency: &str) -> Money {
+        Money {
+            amount_minor,
+            currency: Currency::parse(currency).unwrap(),
+        }
+    }
+
+    #[test]
+    fn currencies_are_three_upper_case_letters() {
+        assert!(Currency::parse("SEK").is_ok());
+        for raw in ["sek", "SE", "SEKK", "S3K", "ÅÄÖ"] {
+            assert_eq!(Currency::parse(raw), Err(InvalidCurrency), "{raw}");
+        }
+    }
+
+    #[test]
+    fn totals_are_kept_per_currency() {
+        let amounts = [money(500, "SEK"), money(300, "USD"), money(250, "SEK")];
+
+        assert_eq!(
+            totals_by_currency(&amounts),
+            [money(750, "SEK"), money(300, "USD")]
+        );
+    }
+
+    #[test]
+    fn a_currency_that_adds_up_to_zero_is_left_out() {
+        let amounts = [money(500, "SEK"), money(-500, "SEK"), money(1, "USD")];
+
+        assert_eq!(totals_by_currency(&amounts), [money(1, "USD")]);
+    }
+}

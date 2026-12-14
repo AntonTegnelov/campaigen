@@ -1,6 +1,7 @@
 //! The versioned JSON API under `/api/v1`, used by the web app and open to
 //! other systems.
 
+mod money;
 mod planning;
 
 use axum::extract::{FromRequest, FromRequestParts, RawPathParams, Request, State};
@@ -27,7 +28,7 @@ pub fn router() -> Router<AppState> {
         )
         .nest(
             "/api/v1/organisations/{organisation_id}",
-            planning::router(),
+            planning::router().merge(money::router()),
         )
 }
 

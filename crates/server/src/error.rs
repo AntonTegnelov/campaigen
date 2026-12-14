@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
+use crate::money::MoneyError;
 use crate::planning::PlanningError;
 
 /// Errors a request handler can end with. Internal details are logged here
@@ -52,14 +53,26 @@ impl From<PlanningError> for AppError {
             PlanningError::BrandNameTaken => {
                 Self::Conflict("A brand with that name already exists.")
             }
-            PlanningError::BrandHasCampaigns => {
-                Self::Conflict("The brand still has campaigns. Move or delete them first.")
-            }
+            PlanningError::InUse => Self::Conflict(
+                "This cannot be deleted while it has campaigns under it or recorded spend.",
+            ),
             PlanningError::GroupNameTaken => {
                 Self::Conflict("A group with that name already exists in the campaign.")
             }
             PlanningError::NotEveryPhaseOnce => Self::Invalid(error.to_string()),
             PlanningError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<MoneyError> for AppError {
+    fn from(error: MoneyError) -> Self {
+        match error {
+            MoneyError::NotFound => Self::NotFound,
+            MoneyError::InvalidAmount(_) | MoneyError::CorrectionInAnotherCurrency => {
+                Self::Invalid(error.to_string())
+            }
+            MoneyError::Database(error) => Self::Database(error),
         }
     }
 }
