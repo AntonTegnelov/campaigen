@@ -116,22 +116,23 @@ pub async fn move_campaign(
     id: Uuid,
     starts_on: PlanDate,
 ) -> Result<Uuid, PlanningError> {
-    let moved = sqlx::query_scalar!(
-        "update campaigns set starts_on = $3
-         where organisation_id = $1 and id = $2 and not pinned
-         returning brand_id",
+    let mut tx = db.begin().await?;
+    let campaign = campaigns::lock(&mut tx, organisation_id, id).await?;
+    if campaign.pinned {
+        return Err(PlanningError::Pinned);
+    }
+    campaigns::keep_pinned_task_dates(&mut tx, organisation_id, id, Some(starts_on.date())).await?;
+    sqlx::query!(
+        "update campaigns set starts_on = $3, lane_position = null
+         where organisation_id = $1 and id = $2",
         organisation_id,
         id,
         starts_on.date()
     )
-    .fetch_optional(db)
+    .execute(&mut *tx)
     .await?;
-    if let Some(brand_id) = moved {
-        return Ok(brand_id);
-    }
-    // Nothing moved: the campaign is either missing or pinned.
-    campaigns::get(db, organisation_id, id).await?;
-    Err(PlanningError::Pinned)
+    tx.commit().await?;
+    Ok(campaign.brand_id)
 }
 
 /// Returns the campaign's brand.
@@ -163,8 +164,29 @@ pub async fn move_task(
     on: PlanDate,
 ) -> Result<Uuid, PlanningError> {
     let mut tx = db.begin().await?;
+    // Lock the campaign before the task, as campaign moves do, so its start
+    // cannot change while the campaign day is worked out from it.
+    let campaign_id = sqlx::query_scalar!(
+        "select campaign_id from tasks where organisation_id = $1 and id = $2",
+        organisation_id,
+        id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(PlanningError::NotFound)?;
+    let campaign_starts_on = match campaign_id {
+        Some(campaign_id) => {
+            sqlx::query_scalar!(
+                "select starts_on from campaigns where id = $1 for share",
+                campaign_id
+            )
+            .fetch_one(&mut *tx)
+            .await?
+        }
+        None => None,
+    };
     let task = sqlx::query!(
-        r#"select t.pinned, t.due_day, c.starts_on as "campaign_starts_on?",
+        r#"select t.pinned, t.due_day, t.campaign_id,
                   coalesce(t.brand_id, c.brand_id) as "brand_id!"
            from tasks t left join campaigns c on c.id = t.campaign_id
            where t.organisation_id = $1 and t.id = $2
@@ -175,10 +197,13 @@ pub async fn move_task(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(PlanningError::NotFound)?;
+    if task.campaign_id != campaign_id {
+        return Err(PlanningError::ChangedMeanwhile);
+    }
     if task.pinned {
         return Err(PlanningError::Pinned);
     }
-    let (due_on, due_day) = match (task.due_day, task.campaign_starts_on) {
+    let (due_on, due_day) = match (task.due_day, campaign_starts_on) {
         (Some(_), Some(campaign_start)) => (None, Some(campaign_day(campaign_start, on)?)),
         _ => (Some(on.date()), None),
     };

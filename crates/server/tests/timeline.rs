@@ -342,3 +342,51 @@ async fn another_organisations_brand_has_no_timeline_here(db: PgPool) {
 
     assert_eq!(response.status, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test]
+async fn moving_a_campaign_leaves_its_pinned_tasks_on_their_dates(db: PgPool) {
+    let plan = plan(&db).await;
+    let task = plan
+        .launch_task(json!({ "kind": "campaign_day", "day": 5 }))
+        .await;
+    plan.put(&format!("/tasks/{task}/pinned"), json!({ "pinned": true }))
+        .await;
+
+    let moved = plan
+        .put(
+            &format!("/campaigns/{}/start", plan.launch),
+            json!({ "starts_on": "2027-04-05" }),
+        )
+        .await;
+
+    assert_eq!(moved.status, StatusCode::OK, "{}", moved.body);
+    assert_eq!(moved.body["tasks"][0]["due_on"], "2027-03-05");
+}
+
+#[sqlx::test]
+async fn a_campaign_back_in_the_lane_follows_the_campaigns_placed_there(db: PgPool) {
+    let plan = plan(&db).await;
+    plan.put(
+        &format!("/brands/{}/lane-order", plan.brand),
+        json!({ "campaign_ids": [plan.demo, plan.tour] }),
+    )
+    .await;
+    plan.put(
+        &format!("/campaigns/{}/start", plan.demo),
+        json!({ "starts_on": "2027-06-01" }),
+    )
+    .await;
+
+    plan.put(
+        &format!("/campaigns/{}", plan.demo),
+        json!({
+            "brand_id": plan.brand,
+            "name": "Demo",
+            "goal": "",
+            "timing": { "kind": "duration_only", "duration_days": 14 }
+        }),
+    )
+    .await;
+
+    assert_eq!(names(&plan.timeline().await["lane"]), ["Tour", "Demo"]);
+}

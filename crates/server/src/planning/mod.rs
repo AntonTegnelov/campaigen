@@ -39,6 +39,9 @@ pub enum PlanningError {
     CampaignDayWithoutCampaign,
     #[error("it is pinned")]
     Pinned,
+    /// A task was moved to another campaign while it was being moved in time.
+    #[error("it changed while it was being moved")]
+    ChangedMeanwhile,
     #[error("a task due on a campaign day moves only to days 1 to 65535 of its campaign")]
     OutsideCampaignDays,
     #[error("the order must list each of the brand's duration-only campaigns once")]

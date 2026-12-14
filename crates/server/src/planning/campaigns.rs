@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use sqlx::error::ErrorKind;
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use time::Date;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -207,10 +207,18 @@ pub async fn update(
     id: Uuid,
     input: &CampaignInput,
 ) -> Result<Campaign, PlanningError> {
+    let mut tx = db.begin().await?;
+    lock(&mut tx, organisation_id, id).await?;
+    let starts_on = input.timing.starts_on().map(PlanDate::date);
+    keep_pinned_task_dates(&mut tx, organisation_id, id, starts_on).await?;
+    // A campaign that changes brand or gets a date leaves its lane, so it
+    // re-enters a lane after the campaigns placed there.
     let row = sqlx::query_as!(
         CampaignRow,
         "update campaigns
-         set brand_id = $3, name = $4, goal = $5, starts_on = $6, duration_days = $7
+         set brand_id = $3, name = $4, goal = $5, starts_on = $6, duration_days = $7,
+             lane_position = case when brand_id <> $3 or $6::date is not null then null
+                                  else lane_position end
          where organisation_id = $1 and id = $2
          returning id, brand_id, name, goal, starts_on, duration_days, pinned",
         organisation_id,
@@ -218,14 +226,64 @@ pub async fn update(
         input.brand_id,
         input.name.as_str(),
         input.goal.as_str(),
-        input.timing.starts_on().map(PlanDate::date),
+        starts_on,
         input.timing.duration_days().map(days_column)
     )
-    .fetch_optional(db)
+    .fetch_one(&mut *tx)
     .await
-    .map_err(unknown_brand_or_database)?
-    .ok_or(PlanningError::NotFound)?;
+    .map_err(unknown_brand_or_database)?;
+    tx.commit().await?;
     Ok(row.into())
+}
+
+/// Locks a campaign row for a change, and returns its brand and whether it
+/// is pinned. Changes that touch a campaign and its tasks lock the campaign
+/// first.
+pub(super) async fn lock(
+    tx: &mut Transaction<'_, Postgres>,
+    organisation_id: Uuid,
+    id: Uuid,
+) -> Result<LockedCampaign, PlanningError> {
+    sqlx::query_as!(
+        LockedCampaign,
+        "select brand_id, pinned from campaigns
+         where organisation_id = $1 and id = $2
+         for update",
+        organisation_id,
+        id
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(PlanningError::NotFound)
+}
+
+pub(super) struct LockedCampaign {
+    pub brand_id: Uuid,
+    pub pinned: bool,
+}
+
+/// Before a campaign's first day changes to `new_start`, turns each of its
+/// pinned tasks due on a campaign day into a task due on the date that day
+/// fell on, so the move leaves them where they are.
+pub(super) async fn keep_pinned_task_dates(
+    tx: &mut Transaction<'_, Postgres>,
+    organisation_id: Uuid,
+    id: Uuid,
+    new_start: Option<Date>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "update tasks t set due_on = c.starts_on + (t.due_day - 1), due_day = null
+         from campaigns c
+         where c.organisation_id = $1 and c.id = $2 and t.campaign_id = c.id
+           and t.pinned and t.due_day is not null
+           and c.starts_on is not null and c.starts_on is distinct from $3",
+        organisation_id,
+        id,
+        new_start
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 pub async fn delete(db: &PgPool, organisation_id: Uuid, id: Uuid) -> Result<(), PlanningError> {

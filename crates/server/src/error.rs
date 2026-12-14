@@ -60,6 +60,9 @@ impl From<PlanningError> for AppError {
                 Self::Conflict("A group with that name already exists in the campaign.")
             }
             PlanningError::Pinned => Self::Conflict("It is pinned; unpin it to move it."),
+            PlanningError::ChangedMeanwhile => {
+                Self::Conflict("It changed while you moved it. Try again.")
+            }
             PlanningError::NotEveryPhaseOnce
             | PlanningError::CampaignDayWithoutCampaign
             | PlanningError::OutsideCampaignDays

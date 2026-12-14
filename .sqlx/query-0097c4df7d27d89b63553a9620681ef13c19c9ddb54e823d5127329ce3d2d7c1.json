@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update tasks t set due_on = c.starts_on + (t.due_day - 1), due_day = null\n         from campaigns c\n         where c.organisation_id = $1 and c.id = $2 and t.campaign_id = c.id\n           and t.pinned and t.due_day is not null\n           and c.starts_on is not null and c.starts_on is distinct from $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0097c4df7d27d89b63553a9620681ef13c19c9ddb54e823d5127329ce3d2d7c1"
+}
