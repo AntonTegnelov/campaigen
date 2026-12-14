@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into tasks\n             (organisation_id, brand_id, campaign_id, phase_id, group_id, title, notes,\n              due_on, due_day, assignee_id)\n         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Date",
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9f7bde27411c3dd8b2eb63ff1fb69dd51ccda5fe6c1a4d1f8ff4afcfaf09c8e4"
+}

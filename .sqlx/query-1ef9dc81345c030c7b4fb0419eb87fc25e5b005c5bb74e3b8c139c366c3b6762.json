@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update tasks\n         set brand_id = $3, campaign_id = $4, phase_id = $5, group_id = $6, title = $7,\n             notes = $8, due_on = $9, due_day = $10, assignee_id = $11\n         where organisation_id = $1 and id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Date",
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1ef9dc81345c030c7b4fb0419eb87fc25e5b005c5bb74e3b8c139c366c3b6762"
+}

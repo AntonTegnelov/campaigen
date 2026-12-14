@@ -1,0 +1,227 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select t.id, t.title, t.notes, t.brand_id, t.campaign_id, t.phase_id, t.group_id,\n                  b.name as brand_name, c.name as \"campaign_name?\",\n                  c.starts_on as \"campaign_starts_on?\", p.name as \"phase_name?\",\n                  g.name as \"group_name?\", t.due_on, t.due_day, t.assignee_id,\n                  u.email as \"assignee_email?\", t.done_at is not null as \"done!\", t.created_at\n           from tasks t\n           left join campaigns c on c.id = t.campaign_id\n           join brands b on b.id = coalesce(t.brand_id, c.brand_id)\n           left join phases p on p.id = t.phase_id\n           left join campaign_groups g on g.id = t.group_id\n           left join users u on u.id = t.assignee_id\n           where t.organisation_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "brand_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "brand_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "campaign_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "campaign_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "phase_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "phase_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "group_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "brand_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "brands",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "campaign_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "campaigns",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "campaign_starts_on?",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "campaigns",
+            "name": "starts_on"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "phase_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "phases",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "group_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "campaign_groups",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "due_on",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "due_on"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "due_day",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "due_day"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "assignee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "assignee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "assignee_email?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "done!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      false
+    ]
+  },
+  "hash": "52d508f2a534e3a351ca8a882990f5d25d3ef3b0ccd1d814eb7ea2552b92d296"
+}

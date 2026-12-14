@@ -2,10 +2,9 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use serde::Deserialize;
 use uuid::Uuid;
 
-use super::{JsonBody, MemberOf};
+use super::{ItemPath, JsonBody, MemberOf};
 use crate::app::AppState;
 use crate::error::AppError;
 use crate::planning::brands::{self, Brand, BrandInput};
@@ -34,11 +33,6 @@ pub fn router() -> Router<AppState> {
 }
 
 /// The id of the item a route acts on, beside the organisation's.
-#[derive(Deserialize)]
-struct ItemPath {
-    id: Uuid,
-}
-
 async fn list_brands(
     State(state): State<AppState>,
     MemberOf(organisation_id): MemberOf,

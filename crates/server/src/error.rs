@@ -59,7 +59,9 @@ impl From<PlanningError> for AppError {
             PlanningError::GroupNameTaken => {
                 Self::Conflict("A group with that name already exists in the campaign.")
             }
-            PlanningError::NotEveryPhaseOnce => Self::Invalid(error.to_string()),
+            PlanningError::NotEveryPhaseOnce | PlanningError::CampaignDayWithoutCampaign => {
+                Self::Invalid(error.to_string())
+            }
             PlanningError::Database(error) => Self::Database(error),
         }
     }
