@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "with pinned as (\n               update tasks set pinned = $3 where organisation_id = $1 and id = $2\n               returning brand_id, campaign_id\n           )\n           select coalesce(p.brand_id, c.brand_id) as \"brand_id!\"\n           from pinned p left join campaigns c on c.id = p.campaign_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "brand_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8f33873e35c70f5cdcfa9ce20211827d690fe712accf14ffa3aa4488362d5fb0"
+}

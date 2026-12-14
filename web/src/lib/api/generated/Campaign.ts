@@ -5,4 +5,8 @@ export type Campaign = { id: string, brand_id: string, name: string, goal: strin
 /**
  * The last day, derived from the timing when it is fully dated.
  */
-ends_on: string | null, };
+ends_on: string | null, 
+/**
+ * Whether the timeline keeps it where it is.
+ */
+pinned: boolean, };

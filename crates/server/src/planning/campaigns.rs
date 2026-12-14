@@ -84,6 +84,8 @@ pub struct Campaign {
     /// The last day, derived from the timing when it is fully dated.
     #[ts(type = "string | null")]
     pub ends_on: Option<Date>,
+    /// Whether the timeline keeps it where it is.
+    pub pinned: bool,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -104,6 +106,7 @@ struct CampaignRow {
     goal: String,
     starts_on: Option<Date>,
     duration_days: Option<i32>,
+    pinned: bool,
 }
 
 impl From<CampaignRow> for Campaign {
@@ -116,6 +119,7 @@ impl From<CampaignRow> for Campaign {
             goal: row.goal,
             timing,
             ends_on: timing.ends_on(),
+            pinned: row.pinned,
         }
     }
 }
@@ -128,7 +132,7 @@ pub async fn list(
 ) -> Result<Vec<Campaign>, sqlx::Error> {
     let rows = sqlx::query_as!(
         CampaignRow,
-        "select id, brand_id, name, goal, starts_on, duration_days from campaigns
+        "select id, brand_id, name, goal, starts_on, duration_days, pinned from campaigns
          where organisation_id = $1
          order by starts_on nulls last, name",
         organisation_id
@@ -138,10 +142,30 @@ pub async fn list(
     Ok(rows.into_iter().map(Campaign::from).collect())
 }
 
+/// A brand's campaigns: dated ones by date, then duration-only ones in
+/// their lane order, then the rest by name.
+pub(super) async fn list_for_brand(
+    db: &PgPool,
+    organisation_id: Uuid,
+    brand_id: Uuid,
+) -> Result<Vec<Campaign>, sqlx::Error> {
+    let rows = sqlx::query_as!(
+        CampaignRow,
+        "select id, brand_id, name, goal, starts_on, duration_days, pinned from campaigns
+         where organisation_id = $1 and brand_id = $2
+         order by starts_on nulls last, lane_position nulls last, name",
+        organisation_id,
+        brand_id
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(Campaign::from).collect())
+}
+
 pub async fn get(db: &PgPool, organisation_id: Uuid, id: Uuid) -> Result<Campaign, PlanningError> {
     let row = sqlx::query_as!(
         CampaignRow,
-        "select id, brand_id, name, goal, starts_on, duration_days from campaigns
+        "select id, brand_id, name, goal, starts_on, duration_days, pinned from campaigns
          where organisation_id = $1 and id = $2",
         organisation_id,
         id
@@ -161,7 +185,7 @@ pub async fn create(
         CampaignRow,
         "insert into campaigns (organisation_id, brand_id, name, goal, starts_on, duration_days)
          values ($1, $2, $3, $4, $5, $6)
-         returning id, brand_id, name, goal, starts_on, duration_days",
+         returning id, brand_id, name, goal, starts_on, duration_days, pinned",
         organisation_id,
         input.brand_id,
         input.name.as_str(),
@@ -188,7 +212,7 @@ pub async fn update(
         "update campaigns
          set brand_id = $3, name = $4, goal = $5, starts_on = $6, duration_days = $7
          where organisation_id = $1 and id = $2
-         returning id, brand_id, name, goal, starts_on, duration_days",
+         returning id, brand_id, name, goal, starts_on, duration_days, pinned",
         organisation_id,
         id,
         input.brand_id,

@@ -63,6 +63,8 @@ pub struct Task {
     pub due_on: Option<Date>,
     pub assignee: Option<Member>,
     pub done: bool,
+    /// Whether the timeline keeps it where it is.
+    pub pinned: bool,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -111,6 +113,7 @@ struct TaskRow {
     assignee_id: Option<Uuid>,
     assignee_email: Option<String>,
     done: bool,
+    pinned: bool,
     created_at: OffsetDateTime,
 }
 
@@ -159,6 +162,7 @@ impl TaskRow {
             due_on,
             assignee,
             done: self.done,
+            pinned: self.pinned,
         };
         (task, self.created_at)
     }
@@ -171,14 +175,14 @@ pub async fn board(db: &PgPool, organisation_id: Uuid) -> Result<TaskBoard, sqlx
     })
 }
 
-async fn list(db: &PgPool, organisation_id: Uuid) -> Result<Vec<Task>, sqlx::Error> {
+pub(super) async fn list(db: &PgPool, organisation_id: Uuid) -> Result<Vec<Task>, sqlx::Error> {
     let rows = sqlx::query_as!(
         TaskRow,
         r#"select t.id, t.title, t.notes, t.brand_id, t.campaign_id, t.phase_id, t.group_id,
                   b.name as brand_name, c.name as "campaign_name?",
                   c.starts_on as "campaign_starts_on?", p.name as "phase_name?",
                   g.name as "group_name?", t.due_on, t.due_day, t.assignee_id,
-                  u.email as "assignee_email?", t.done_at is not null as "done!", t.created_at
+                  u.email as "assignee_email?", t.done_at is not null as "done!", t.pinned, t.created_at
            from tasks t
            left join campaigns c on c.id = t.campaign_id
            join brands b on b.id = coalesce(t.brand_id, c.brand_id)

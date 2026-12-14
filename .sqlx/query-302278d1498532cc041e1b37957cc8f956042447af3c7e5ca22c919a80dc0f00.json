@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update campaigns set lane_position = new_order.position::integer\n         from unnest($3::uuid[]) with ordinality as new_order (id, position)\n         where campaigns.organisation_id = $1 and campaigns.brand_id = $2\n           and campaigns.id = new_order.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "302278d1498532cc041e1b37957cc8f956042447af3c7e5ca22c919a80dc0f00"
+}
