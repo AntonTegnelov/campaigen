@@ -5,9 +5,17 @@ on:
     branches: [develop, main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   server:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17
@@ -22,26 +30,32 @@ jobs:
       DATABASE_URL: postgres://campaigen:campaigen@localhost/campaigen
       RUSTFLAGS: -D warnings
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo fmt --all --check
       - run: sqlx migrate run --source crates/server/migrations
-      - run: cargo clippy --all-targets
-      - run: cargo test
-      - name: Query cache is current
-        run: cargo sqlx prepare --workspace --check -- --all-targets
-      - name: Generated API types are current
-        run: git diff --exit-code -- web/src/lib/api/generated
+      - run: cargo clippy --locked --all-targets
+      # The tests regenerate the API types; starting from an empty folder
+      # also catches files of types that no longer exist.
+      - run: rm -rf web/src/lib/api/generated
+      - run: cargo test --locked
+      - name: Generated API types are committed and current
+        run: test -z "$(git status --porcelain -- web/src/lib/api/generated)"
+      - name: Query cache is committed and current
+        run: |
+          cargo sqlx prepare --workspace -- --locked --all-targets
+          test -z "$(git status --porcelain -- .sqlx)"
 
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
           install_args: node pnpm
       - run: pnpm install --frozen-lockfile
