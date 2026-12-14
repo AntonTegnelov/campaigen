@@ -7,6 +7,8 @@ import type { CampaignDetail } from './generated/CampaignDetail';
 import type { CampaignInput } from './generated/CampaignInput';
 import type { GroupInput } from './generated/GroupInput';
 import type { LedgerEntryInput } from './generated/LedgerEntryInput';
+import type { TaskBoard } from './generated/TaskBoard';
+import type { TaskInput } from './generated/TaskInput';
 import type { Me } from './generated/Me';
 import type { PhaseInput } from './generated/PhaseInput';
 import type { PhaseOrder } from './generated/PhaseOrder';
@@ -206,4 +208,28 @@ export function recordLedgerEntry(
 	input: LedgerEntryInput
 ): Promise<BudgetOverview> {
 	return sendJson('POST', organisationPath(organisationId, '/ledger'), input);
+}
+
+export function getTasks(organisationId: string): Promise<TaskBoard> {
+	return sendJson('GET', organisationPath(organisationId, '/tasks'));
+}
+
+export function createTask(organisationId: string, input: TaskInput): Promise<TaskBoard> {
+	return sendJson('POST', organisationPath(organisationId, '/tasks'), input);
+}
+
+export function updateTask(
+	organisationId: string,
+	id: string,
+	input: TaskInput
+): Promise<TaskBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/tasks/${id}`), input);
+}
+
+export function setTaskDone(organisationId: string, id: string, done: boolean): Promise<TaskBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/tasks/${id}/done`), { done });
+}
+
+export function deleteTask(organisationId: string, id: string): Promise<TaskBoard> {
+	return sendJson('DELETE', organisationPath(organisationId, `/tasks/${id}`));
 }

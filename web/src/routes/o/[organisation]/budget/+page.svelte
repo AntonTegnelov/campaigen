@@ -105,10 +105,16 @@
 		}
 	}
 
-	/** Saves through a form, which shows the error if saving fails. */
+	/**
+	 * Saves through a form, which shows the error if saving fails. Closes the
+	 * form only if no other form was opened while saving.
+	 */
 	async function saveFromForm(action: (organisationId: string) => Promise<BudgetOverview>) {
+		const savingFrom = editing;
 		await request(action);
-		editing = null;
+		if (editing === savingFrom) {
+			editing = null;
+		}
 	}
 
 	function removeLine(line: BudgetLine) {

@@ -38,6 +38,14 @@ pub struct Organisation {
     pub name: String,
 }
 
+/// A user taking part in an organisation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Member {
+    pub user_id: Uuid,
+    pub email: String,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum AccountsError {
     #[error("no organisation named {0:?}")]
@@ -104,6 +112,20 @@ pub async fn organisations_of(
          where m.user_id = $1
          order by o.name",
         user_id
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// The members of an organisation, ordered by email.
+pub async fn members(db: &PgPool, organisation_id: Uuid) -> Result<Vec<Member>, sqlx::Error> {
+    sqlx::query_as!(
+        Member,
+        "select u.id as user_id, u.email from users u
+         join memberships m on m.user_id = u.id
+         where m.organisation_id = $1
+         order by u.email",
+        organisation_id
     )
     .fetch_all(db)
     .await

@@ -8,6 +8,7 @@ pub mod campaigns;
 pub mod days;
 pub mod groups;
 pub mod phases;
+pub mod tasks;
 
 use serde::Serialize;
 use sqlx::PgPool;
@@ -33,6 +34,8 @@ pub enum PlanningError {
     GroupNameTaken,
     #[error("the order must list each of the campaign's phases once")]
     NotEveryPhaseOnce,
+    #[error("only a campaign task can be due on a campaign day")]
+    CampaignDayWithoutCampaign,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -42,6 +45,16 @@ pub enum PlanningError {
 fn in_use_or_database(error: sqlx::Error) -> PlanningError {
     if violates(&error, &ErrorKind::ForeignKeyViolation) {
         PlanningError::InUse
+    } else {
+        PlanningError::Database(error)
+    }
+}
+
+/// Maps a failed write that names other rows: a foreign key violation means
+/// one of them does not exist in this organisation (or campaign).
+fn missing_reference_or_database(error: sqlx::Error) -> PlanningError {
+    if violates(&error, &ErrorKind::ForeignKeyViolation) {
+        PlanningError::NotFound
     } else {
         PlanningError::Database(error)
     }

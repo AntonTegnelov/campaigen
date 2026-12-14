@@ -3,6 +3,7 @@
 
 mod money;
 mod planning;
+mod tasks;
 
 use axum::extract::{FromRequest, FromRequestParts, RawPathParams, Request, State};
 use axum::http::request::Parts;
@@ -28,7 +29,9 @@ pub fn router() -> Router<AppState> {
         )
         .nest(
             "/api/v1/organisations/{organisation_id}",
-            planning::router().merge(money::router()),
+            planning::router()
+                .merge(money::router())
+                .merge(tasks::router()),
         )
 }
 
@@ -117,4 +120,10 @@ async fn switch_organisation(
     }
     let me = load_me(&state, current.user_id, Some(body.organisation_id)).await?;
     Ok(Json(me))
+}
+
+/// The path of a single item, such as `/phases/{id}`.
+#[derive(Deserialize)]
+struct ItemPath {
+    id: Uuid,
 }

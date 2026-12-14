@@ -2,10 +2,9 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use serde::Deserialize;
 use uuid::Uuid;
 
-use super::{JsonBody, MemberOf};
+use super::{ItemPath, JsonBody, MemberOf};
 use crate::app::AppState;
 use crate::auth::CurrentSession;
 use crate::error::AppError;
@@ -21,11 +20,6 @@ pub fn router() -> Router<AppState> {
         .route("/budget-lines", post(create_line))
         .route("/budget-lines/{id}", put(update_line).delete(delete_line))
         .route("/ledger", post(record_entry))
-}
-
-#[derive(Deserialize)]
-struct ItemPath {
-    id: Uuid,
 }
 
 async fn fresh_overview(
