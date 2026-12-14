@@ -69,7 +69,10 @@ impl From<MoneyError> for AppError {
     fn from(error: MoneyError) -> Self {
         match error {
             MoneyError::NotFound => Self::NotFound,
-            MoneyError::InvalidAmount(_) | MoneyError::CorrectionInAnotherCurrency => {
+            MoneyError::AlreadyCorrected => {
+                Self::Conflict("This entry has already been corrected.")
+            }
+            MoneyError::InvalidAmount(_) | MoneyError::InvalidCorrection(_) => {
                 Self::Invalid(error.to_string())
             }
             MoneyError::Database(error) => Self::Database(error),

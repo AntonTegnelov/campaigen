@@ -232,6 +232,55 @@ async fn a_correction_in_another_currency_is_rejected(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn an_entry_is_corrected_only_once(db: PgPool) {
+    let plan = plan(&db).await;
+    let recorded = plan
+        .record("campaign", &plan.campaign, money(40_000, "SEK"), None)
+        .await;
+    let entry_id = recorded.body["entries"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    plan.record(
+        "campaign",
+        &plan.campaign,
+        money(-40_000, "SEK"),
+        Some(&entry_id),
+    )
+    .await;
+
+    let second = plan
+        .record(
+            "campaign",
+            &plan.campaign,
+            money(-40_000, "SEK"),
+            Some(&entry_id),
+        )
+        .await;
+
+    assert_eq!(second.status, StatusCode::CONFLICT);
+    assert_eq!(plan.overview().await["totals"]["spent"], json!([]));
+}
+
+#[sqlx::test]
+async fn a_correction_is_charged_to_what_it_corrects(db: PgPool) {
+    let plan = plan(&db).await;
+    let recorded = plan
+        .record("campaign", &plan.campaign, money(40_000, "SEK"), None)
+        .await;
+    let entry_id = recorded.body["entries"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let response = plan
+        .record("brand", &plan.brand, money(-40_000, "SEK"), Some(&entry_id))
+        .await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[sqlx::test]
 async fn ledger_entries_cannot_be_changed_or_deleted(db: PgPool) {
     let plan = plan(&db).await;
     plan.record("campaign", &plan.campaign, money(40_000, "SEK"), None)
@@ -354,11 +403,20 @@ async fn invalid_amounts_are_rejected(db: PgPool) {
             None,
         )
         .await;
+    let lowest_entry = plan
+        .record("campaign", &plan.campaign, money(i64::MIN, "SEK"), None)
+        .await;
     let bad_currency = plan
         .add_line("campaign", &plan.campaign, money(1, "sek"))
         .await;
 
-    for response in [negative_plan, zero_entry, huge_entry, bad_currency] {
+    for response in [
+        negative_plan,
+        zero_entry,
+        huge_entry,
+        lowest_entry,
+        bad_currency,
+    ] {
         assert_eq!(
             response.status,
             StatusCode::UNPROCESSABLE_ENTITY,

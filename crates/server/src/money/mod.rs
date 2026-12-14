@@ -124,8 +124,11 @@ pub enum MoneyError {
     NotFound,
     #[error("{0}")]
     InvalidAmount(&'static str),
-    #[error("an entry can only correct an entry in the same currency")]
-    CorrectionInAnotherCurrency,
+    /// A correction must use the corrected entry's currency and target.
+    #[error("{0}")]
+    InvalidCorrection(&'static str),
+    #[error("the entry has already been corrected")]
+    AlreadyCorrected,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }

@@ -3,6 +3,7 @@
 //! corrects.
 
 use serde::{Deserialize, Serialize};
+use sqlx::error::ErrorKind;
 use sqlx::{PgExecutor, PgPool};
 use time::{Date, OffsetDateTime};
 use ts_rs::TS;
@@ -163,22 +164,36 @@ pub async fn record(
     user_id: Uuid,
     input: &LedgerEntryInput,
 ) -> Result<Uuid, MoneyError> {
-    if input.amount.amount_minor == 0 || input.amount.amount_minor.abs() > MAX_AMOUNT_MINOR {
+    let amount = input.amount.amount_minor;
+    if amount == 0 || !(-MAX_AMOUNT_MINOR..=MAX_AMOUNT_MINOR).contains(&amount) {
         return Err(MoneyError::InvalidAmount(
             "an entry's amount is not zero, and at most ten billion either way",
         ));
     }
     if let Some(corrected_id) = input.corrects_entry_id {
-        let corrected_currency = sqlx::query_scalar!(
-            "select currency from ledger_entries where organisation_id = $1 and id = $2",
+        let corrected = sqlx::query!(
+            "select currency, brand_id, campaign_id, group_id from ledger_entries
+             where organisation_id = $1 and id = $2",
             organisation_id,
             corrected_id
         )
         .fetch_optional(db)
         .await?
         .ok_or(MoneyError::NotFound)?;
-        if corrected_currency != input.amount.currency.as_str() {
-            return Err(MoneyError::CorrectionInAnotherCurrency);
+        if corrected.currency != input.amount.currency.as_str() {
+            return Err(MoneyError::InvalidCorrection(
+                "a correction uses the currency of the entry it corrects",
+            ));
+        }
+        let corrected_target = Target::from_columns(
+            corrected.brand_id,
+            corrected.campaign_id,
+            corrected.group_id,
+        );
+        if corrected_target != input.target {
+            return Err(MoneyError::InvalidCorrection(
+                "a correction is charged to what the entry it corrects was charged to",
+            ));
         }
     }
     let (brand_id, campaign_id, group_id) = input.target.columns();
@@ -203,7 +218,16 @@ pub async fn record(
     )
     .fetch_one(db)
     .await
-    .map_err(unknown_reference_or_database)
+    .map_err(|error| {
+        let is_second_correction = error
+            .as_database_error()
+            .is_some_and(|database_error| database_error.kind() == ErrorKind::UniqueViolation);
+        if is_second_correction {
+            MoneyError::AlreadyCorrected
+        } else {
+            unknown_reference_or_database(error)
+        }
+    })
 }
 
 #[cfg(test)]
