@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
+use crate::contacts::ContactsError;
 use crate::money::MoneyError;
 use crate::planning::PlanningError;
 
@@ -83,6 +84,18 @@ impl From<MoneyError> for AppError {
                 Self::Invalid(error.to_string())
             }
             MoneyError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<ContactsError> for AppError {
+    fn from(error: ContactsError) -> Self {
+        match error {
+            ContactsError::NotFound => Self::NotFound,
+            ContactsError::IdentityTaken => {
+                Self::Conflict("That address or handle is already on a contact.")
+            }
+            ContactsError::Database(error) => Self::Database(error),
         }
     }
 }

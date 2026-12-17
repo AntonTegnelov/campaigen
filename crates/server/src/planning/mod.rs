@@ -17,6 +17,7 @@ use sqlx::error::ErrorKind;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::db::violates;
 use campaigns::Campaign;
 use groups::Group;
 use phases::Phase;
@@ -77,12 +78,6 @@ fn is_permutation(current: &[Uuid], proposed: &[Uuid]) -> bool {
     current.sort_unstable();
     proposed.sort_unstable();
     current == proposed
-}
-
-fn violates(error: &sqlx::Error, kind: &ErrorKind) -> bool {
-    error
-        .as_database_error()
-        .is_some_and(|database_error| database_error.kind() == *kind)
 }
 
 /// A campaign with everything planned inside it.

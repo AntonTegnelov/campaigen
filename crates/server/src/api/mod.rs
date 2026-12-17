@@ -1,6 +1,7 @@
 //! The versioned JSON API under `/api/v1`, used by the web app and open to
 //! other systems.
 
+mod contacts;
 mod money;
 mod planning;
 mod tasks;
@@ -31,6 +32,7 @@ pub fn router() -> Router<AppState> {
         .nest(
             "/api/v1/organisations/{organisation_id}",
             planning::router()
+                .merge(contacts::router())
                 .merge(money::router())
                 .merge(tasks::router())
                 .merge(timeline::router()),
