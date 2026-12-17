@@ -246,7 +246,7 @@
 	.board {
 		display: grid;
 		grid-auto-flow: column;
-		grid-auto-columns: minmax(11rem, 1fr);
+		grid-auto-columns: minmax(8.5rem, 1fr);
 		gap: 0.75rem;
 		overflow-x: auto;
 	}
