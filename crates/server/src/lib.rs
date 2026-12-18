@@ -6,6 +6,7 @@ pub mod accounts;
 pub mod api;
 pub mod app;
 pub mod auth;
+pub mod channels;
 pub mod contacts;
 pub mod contracts;
 mod db;

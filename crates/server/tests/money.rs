@@ -477,3 +477,129 @@ async fn money_cannot_target_or_correct_another_organisations_plan(db: PgPool) {
     assert_eq!(foreign_correction.status, StatusCode::NOT_FOUND);
     assert_eq!(norclin_overview.body["entries"], json!([]));
 }
+
+async fn add_party(plan: &Plan, organisation: &str, name: &str) -> String {
+    let input = json!({
+        "kind": "person", "name": name, "notes": "", "pipeline_stage": null, "identities": []
+    });
+    let created = plan
+        .member
+        .call("POST", &format!("{organisation}/parties"), Some(input))
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    created.body["id"].as_str().unwrap().to_owned()
+}
+
+impl Plan {
+    async fn record_paid_to(&self, party: &str) -> Response {
+        self.member
+            .call(
+                "POST",
+                &format!("{}/ledger", self.parabel),
+                Some(json!({
+                    "target": { "kind": "group", "id": self.group },
+                    "occurred_on": "2027-03-02",
+                    "amount": money(5_000, "SEK"),
+                    "counterparty": "Yara",
+                    "party_id": party,
+                    "category": "creator_fees",
+                    "description": "",
+                    "corrects_entry_id": null
+                })),
+            )
+            .await
+    }
+}
+
+#[sqlx::test]
+async fn an_entry_can_name_the_party_it_was_paid_to(db: PgPool) {
+    let plan = plan(&db).await;
+    let yara = add_party(&plan, &plan.parabel, "Yara").await;
+    plan.record("group", &plan.group, money(100, "SEK"), None)
+        .await;
+
+    let recorded = plan.record_paid_to(&yara).await;
+
+    assert_eq!(recorded.status, StatusCode::CREATED, "{}", recorded.body);
+    let party_ids: Vec<&Value> = recorded.body["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| &entry["party_id"])
+        .collect();
+    assert!(party_ids.contains(&&json!(yara)), "{party_ids:?}");
+    assert!(party_ids.contains(&&Value::Null), "{party_ids:?}");
+}
+
+#[sqlx::test]
+async fn an_entry_cannot_name_a_party_of_another_organisation(db: PgPool) {
+    let plan = plan(&db).await;
+    let outsider = add_party(&plan, &plan.norclin, "Outsider").await;
+
+    let recorded = plan.record_paid_to(&outsider).await;
+
+    assert_eq!(recorded.status, StatusCode::NOT_FOUND);
+    assert_eq!(plan.overview().await["entries"], json!([]));
+}
+
+#[sqlx::test]
+async fn a_party_with_recorded_spend_cannot_be_deleted(db: PgPool) {
+    let plan = plan(&db).await;
+    let yara = add_party(&plan, &plan.parabel, "Yara").await;
+    plan.record_paid_to(&yara).await;
+
+    let deleted = plan
+        .member
+        .call("DELETE", &format!("{}/parties/{yara}", plan.parabel), None)
+        .await;
+
+    assert_eq!(deleted.status, StatusCode::CONFLICT);
+    assert_eq!(
+        plan.overview().await["entries"][0]["party_id"],
+        yara.as_str()
+    );
+}
+
+#[sqlx::test]
+async fn a_correction_names_the_party_of_the_entry_it_corrects(db: PgPool) {
+    let plan = plan(&db).await;
+    let yara = add_party(&plan, &plan.parabel, "Yara").await;
+    let alva = add_party(&plan, &plan.parabel, "Alva").await;
+    let recorded = plan.record_paid_to(&yara).await;
+    let entry = recorded.body["entries"][0]["id"].as_str().unwrap();
+    let correction = |party: Value| {
+        json!({
+            "target": { "kind": "group", "id": plan.group },
+            "occurred_on": "2027-03-02",
+            "amount": money(-5_000, "SEK"),
+            "counterparty": "Yara",
+            "party_id": party,
+            "category": "creator_fees",
+            "description": "",
+            "corrects_entry_id": entry
+        })
+    };
+    let uri = format!("{}/ledger", plan.parabel);
+
+    let to_another = plan
+        .member
+        .call("POST", &uri, Some(correction(json!(alva))))
+        .await;
+    let to_nobody = plan
+        .member
+        .call("POST", &uri, Some(correction(Value::Null)))
+        .await;
+    let to_the_same = plan
+        .member
+        .call("POST", &uri, Some(correction(json!(yara))))
+        .await;
+
+    assert_eq!(to_another.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(to_nobody.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        to_the_same.status,
+        StatusCode::CREATED,
+        "{}",
+        to_the_same.body
+    );
+}

@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
+use crate::channels::ChannelsError;
 use crate::contacts::ContactsError;
 use crate::contracts::ContractsError;
 use crate::money::MoneyError;
@@ -89,6 +90,15 @@ impl From<MoneyError> for AppError {
     }
 }
 
+impl From<ChannelsError> for AppError {
+    fn from(error: ChannelsError) -> Self {
+        match error {
+            ChannelsError::NotFound => Self::NotFound,
+            ChannelsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
 impl From<ContactsError> for AppError {
     fn from(error: ContactsError) -> Self {
         match error {
@@ -96,9 +106,9 @@ impl From<ContactsError> for AppError {
             ContactsError::IdentityTaken => {
                 Self::Conflict("That address or handle is already on a contact.")
             }
-            ContactsError::InUse => {
-                Self::Conflict("This contact cannot be deleted while it has contracts.")
-            }
+            ContactsError::InUse => Self::Conflict(
+                "This contact cannot be deleted while it has contracts or recorded spend.",
+            ),
             ContactsError::Database(error) => Self::Database(error),
         }
     }

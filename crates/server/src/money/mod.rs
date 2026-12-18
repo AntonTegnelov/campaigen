@@ -124,7 +124,8 @@ pub enum MoneyError {
     NotFound,
     #[error("{0}")]
     InvalidAmount(&'static str),
-    /// A correction must use the corrected entry's currency and target.
+    /// A correction must use the corrected entry's currency, target and
+    /// party.
     #[error("{0}")]
     InvalidCorrection(&'static str),
     #[error("the entry has already been corrected")]
@@ -133,7 +134,7 @@ pub enum MoneyError {
     Database(#[from] sqlx::Error),
 }
 
-/// Maps a failed write that names a brand, campaign, group or entry: a
+/// Maps a failed write that names a brand, campaign, group, party or entry: a
 /// foreign key violation means one of them is not in this organisation.
 fn unknown_reference_or_database(error: sqlx::Error) -> MoneyError {
     let is_foreign_key_violation = error

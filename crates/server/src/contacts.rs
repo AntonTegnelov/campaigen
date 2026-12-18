@@ -107,7 +107,7 @@ impl Channel {
     ];
 
     /// The value stored in the database, matching the serialized name.
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Email => "email",
             Self::Twitch => "twitch",
@@ -117,7 +117,7 @@ impl Channel {
         }
     }
 
-    fn stored(raw: &str) -> Self {
+    pub(crate) fn stored(raw: &str) -> Self {
         Self::ALL
             .into_iter()
             .find(|channel| channel.as_str() == raw)
@@ -182,7 +182,7 @@ pub enum ContactsError {
     /// `other`.
     #[error("the address or handle already belongs to a party")]
     IdentityTaken,
-    /// Contracts still refer to the party.
+    /// Contracts or ledger entries still refer to the party.
     #[error("still in use")]
     InUse,
     #[error(transparent)]

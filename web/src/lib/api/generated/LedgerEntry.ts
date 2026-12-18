@@ -8,7 +8,12 @@ export type LedgerEntry = { id: string, target: Target, occurred_on: string,
  * Positive for money spent, negative for money returned or a
  * correction.
  */
-amount: Money, counterparty: string, category: CostCategory, description: string, 
+amount: Money, counterparty: string, 
+/**
+ * The party the counterparty is, when it is one of the organisation's
+ * contacts.
+ */
+party_id: string | null, category: CostCategory, description: string, 
 /**
  * The entry this one corrects, if it is a correction.
  */

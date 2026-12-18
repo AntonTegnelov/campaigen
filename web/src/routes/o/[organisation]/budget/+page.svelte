@@ -1,8 +1,10 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import {
 		createBudgetLine,
 		deleteBudgetLine,
 		getBudget,
+		listParties,
 		recordLedgerEntry,
 		updateBudgetLine
 	} from '#lib/api/client.ts';
@@ -12,6 +14,7 @@
 	import type { LedgerEntry } from '#lib/api/generated/LedgerEntry.ts';
 	import type { LedgerEntryInput } from '#lib/api/generated/LedgerEntryInput.ts';
 	import type { Money } from '#lib/api/generated/Money.ts';
+	import type { Party } from '#lib/api/generated/Party.ts';
 	import type { Totals } from '#lib/api/generated/Totals.ts';
 	import { categoryLabel, formatMoney, targetKey, targetOptions } from '#lib/money.ts';
 	import BudgetLineForm from '#lib/money/BudgetLineForm.svelte';
@@ -25,6 +28,8 @@
 	type Editing = { kind: 'new-line' } | { kind: 'line'; id: string } | { kind: 'new-entry' } | null;
 
 	let overview: BudgetOverview | null = $state(null);
+	/** The contacts a ledger entry can name. */
+	let parties: Party[] = $state([]);
 	let editing: Editing = $state(null);
 	let busy = $state(false);
 	let error: string | null = $state(null);
@@ -84,10 +89,21 @@
 
 	$effect(() => {
 		if (organisation) {
+			const organisationId = organisation.id;
 			overview = null;
+			parties = [];
 			editing = null;
 			error = null;
 			refresh();
+			listParties(organisationId)
+				.then((loaded) => {
+					if (organisationId === params.organisation) {
+						parties = loaded;
+					}
+				})
+				.catch((cause: unknown) => {
+					error = message(cause);
+				});
 		}
 	});
 
@@ -132,6 +148,7 @@
 					occurred_on: entry.occurred_on,
 					amount: { amount_minor: -entry.amount.amount_minor, currency: entry.amount.currency },
 					counterparty: entry.counterparty,
+					party_id: entry.party_id,
 					category: entry.category,
 					description: `Correction of the entry from ${formatDate(entry.occurred_on)}`,
 					corrects_entry_id: entry.id
@@ -276,7 +293,18 @@
 						<li>
 							<div class="row">
 								<div>
-									<strong>{entry.counterparty}</strong>
+									{#if entry.party_id !== null}
+										<strong
+											><a
+												href={resolve('/o/[organisation]/contacts/[party]', {
+													organisation: params.organisation,
+													party: entry.party_id
+												})}>{entry.counterparty}</a
+											></strong
+										>
+									{:else}
+										<strong>{entry.counterparty}</strong>
+									{/if}
 									<span class="amount">{formatMoney(entry.amount)}</span>
 									<div class="muted">
 										{formatDate(entry.occurred_on)}, {categoryLabel(entry.category)}, {targetLabels.get(
@@ -312,6 +340,7 @@
 			{#if editing?.kind === 'new-entry'}
 				<LedgerEntryForm
 					{targets}
+					{parties}
 					onsave={(input: LedgerEntryInput) =>
 						saveFromForm((organisationId) => recordLedgerEntry(organisationId, input))}
 					oncancel={stopEditing}

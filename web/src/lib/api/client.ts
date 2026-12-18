@@ -15,6 +15,8 @@ import type { LedgerEntryInput } from './generated/LedgerEntryInput';
 import type { TaskBoard } from './generated/TaskBoard';
 import type { TaskInput } from './generated/TaskInput';
 import type { Me } from './generated/Me';
+import type { Message } from './generated/Message';
+import type { MessageInput } from './generated/MessageInput';
 import type { Party } from './generated/Party';
 import type { PartyInput } from './generated/PartyInput';
 import type { PartyStage } from './generated/PartyStage';
@@ -363,4 +365,20 @@ export function updateDeliverable(
 
 export function deleteDeliverable(organisationId: string, id: string): Promise<ContractBoard> {
 	return sendJson('DELETE', organisationPath(organisationId, `/deliverables/${id}`));
+}
+
+export function getMessages(organisationId: string, partyId: string): Promise<Message[]> {
+	return sendJson('GET', organisationPath(organisationId, `/parties/${partyId}/messages`));
+}
+
+export function logMessage(
+	organisationId: string,
+	partyId: string,
+	input: MessageInput
+): Promise<Message[]> {
+	return sendJson('POST', organisationPath(organisationId, `/parties/${partyId}/messages`), input);
+}
+
+export function deleteMessage(organisationId: string, id: string): Promise<Message[]> {
+	return sendJson('DELETE', organisationPath(organisationId, `/messages/${id}`));
 }

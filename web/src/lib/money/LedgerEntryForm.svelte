@@ -1,16 +1,19 @@
 <script lang="ts">
 	import type { CostCategory } from '#lib/api/generated/CostCategory.ts';
 	import type { LedgerEntryInput } from '#lib/api/generated/LedgerEntryInput.ts';
+	import type { Party } from '#lib/api/generated/Party.ts';
 	import { type TargetOption, costCategories, toMinorUnits } from '#lib/money.ts';
 	import { nonBlank } from '#lib/text.ts';
 
 	interface Props {
 		targets: TargetOption[];
+		/** The contacts the money can have gone to. */
+		parties: Party[];
 		onsave: (input: LedgerEntryInput) => Promise<void>;
 		oncancel: () => void;
 	}
 
-	let { targets, onsave, oncancel }: Props = $props();
+	let { targets, parties, onsave, oncancel }: Props = $props();
 
 	let targetChoice = $state('');
 	/** Today in the user's own time zone, as an ISO date. */
@@ -24,6 +27,7 @@
 	let amount = $state('');
 	let currency = $state('SEK');
 	let counterparty = $state('');
+	let partyId = $state('');
 	let category: CostCategory = $state('creator_fees');
 	let description = $state('');
 	let error: string | null = $state(null);
@@ -49,6 +53,7 @@
 				occurred_on: occurredOn,
 				amount: { amount_minor: amountMinor, currency },
 				counterparty,
+				party_id: partyId === '' ? null : partyId,
 				category,
 				description,
 				corrects_entry_id: null
@@ -95,10 +100,40 @@
 			<input bind:value={currency} required pattern={'[A-Z]{3}'} maxlength="3" />
 		</label>
 	</div>
-	<label>
-		Paid to or received from
-		<input bind:value={counterparty} required maxlength="200" pattern={nonBlank} />
-	</label>
+	<div class="pair">
+		{#if parties.length > 0}
+			<label>
+				Contact (optional)
+				<select
+					bind:value={partyId}
+					onchange={() => {
+						const chosen = parties.find((party) => party.id === partyId);
+						if (chosen) {
+							counterparty = chosen.name;
+						}
+					}}
+				>
+					<option value="">Not one of the contacts</option>
+					{#each parties as party (party.id)}
+						<option value={party.id}>{party.name}</option>
+					{/each}
+				</select>
+			</label>
+		{/if}
+		<label>
+			Paid to or received from
+			<input
+				bind:value={counterparty}
+				required
+				maxlength="200"
+				pattern={nonBlank}
+				oninput={() => {
+					// A name typed by hand is no longer the chosen contact's.
+					partyId = '';
+				}}
+			/>
+		</label>
+	</div>
 	<label>
 		Description
 		<input bind:value={description} maxlength="2000" />

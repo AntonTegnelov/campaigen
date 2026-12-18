@@ -3,4 +3,4 @@ import type { CostCategory } from "./CostCategory";
 import type { Money } from "./Money";
 import type { Target } from "./Target";
 
-export type LedgerEntryInput = { target: Target, occurred_on: string, amount: Money, counterparty: string, category: CostCategory, description: string, corrects_entry_id: string | null, };
+export type LedgerEntryInput = { target: Target, occurred_on: string, amount: Money, counterparty: string, party_id: string | null, category: CostCategory, description: string, corrects_entry_id: string | null, };
