@@ -164,7 +164,8 @@
 
 	{#if overview}
 		<section>
-			<h2>Planned and spent</h2>
+			<h2>Planned, committed and spent</h2>
+			<p class="muted">Committed money is the fees of signed contracts.</p>
 			{#if rows.length === 0}
 				<p class="muted">
 					Add a brand on the plan first; money is planned for brands, campaigns and groups.
@@ -172,13 +173,14 @@
 			{:else}
 				<table>
 					<thead>
-						<tr><th></th><th>Planned</th><th>Spent</th></tr>
+						<tr><th></th><th>Planned</th><th>Committed</th><th>Spent</th></tr>
 					</thead>
 					<tbody>
 						{#each rows as row (row.key)}
 							<tr class={`depth-${String(row.depth)}`}>
 								<th scope="row">{row.label}</th>
 								<td>{@render amounts(row.totals.planned)}</td>
+								<td>{@render amounts(row.totals.committed)}</td>
 								<td>{@render amounts(row.totals.spent)}</td>
 							</tr>
 						{/each}
@@ -187,6 +189,7 @@
 						<tr>
 							<th scope="row">{organisation.name}</th>
 							<td>{@render amounts(overview.totals.planned)}</td>
+							<td>{@render amounts(overview.totals.committed)}</td>
 							<td>{@render amounts(overview.totals.spent)}</td>
 						</tr>
 					</tfoot>

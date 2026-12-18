@@ -6,6 +6,10 @@ import type { BrandInput } from './generated/BrandInput';
 import type { Campaign } from './generated/Campaign';
 import type { CampaignDetail } from './generated/CampaignDetail';
 import type { CampaignInput } from './generated/CampaignInput';
+import type { Contract } from './generated/Contract';
+import type { ContractBoard } from './generated/ContractBoard';
+import type { ContractInput } from './generated/ContractInput';
+import type { DeliverableInput } from './generated/DeliverableInput';
 import type { GroupInput } from './generated/GroupInput';
 import type { LedgerEntryInput } from './generated/LedgerEntryInput';
 import type { TaskBoard } from './generated/TaskBoard';
@@ -308,4 +312,55 @@ export function setPartyStage(
 
 export async function deleteParty(organisationId: string, id: string): Promise<void> {
 	await send(organisationPath(organisationId, `/parties/${id}`), { method: 'DELETE' });
+}
+
+export function getContracts(organisationId: string): Promise<ContractBoard> {
+	return sendJson('GET', organisationPath(organisationId, '/contracts'));
+}
+
+export function getContractsOfParty(organisationId: string, partyId: string): Promise<Contract[]> {
+	return sendJson('GET', organisationPath(organisationId, `/parties/${partyId}/contracts`));
+}
+
+export function createContract(
+	organisationId: string,
+	input: ContractInput
+): Promise<ContractBoard> {
+	return sendJson('POST', organisationPath(organisationId, '/contracts'), input);
+}
+
+export function updateContract(
+	organisationId: string,
+	id: string,
+	input: ContractInput
+): Promise<ContractBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/contracts/${id}`), input);
+}
+
+export function deleteContract(organisationId: string, id: string): Promise<ContractBoard> {
+	return sendJson('DELETE', organisationPath(organisationId, `/contracts/${id}`));
+}
+
+export function addDeliverable(
+	organisationId: string,
+	contractId: string,
+	input: DeliverableInput
+): Promise<ContractBoard> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/contracts/${contractId}/deliverables`),
+		input
+	);
+}
+
+export function updateDeliverable(
+	organisationId: string,
+	id: string,
+	input: DeliverableInput
+): Promise<ContractBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/deliverables/${id}`), input);
+}
+
+export function deleteDeliverable(organisationId: string, id: string): Promise<ContractBoard> {
+	return sendJson('DELETE', organisationPath(organisationId, `/deliverables/${id}`));
 }
