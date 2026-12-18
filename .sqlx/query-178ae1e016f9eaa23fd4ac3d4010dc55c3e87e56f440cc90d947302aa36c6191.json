@@ -1,0 +1,106 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update campaigns\n         set brand_id = $3, name = $4, goal = $5, starts_on = $6, duration_days = $7,\n             lane_position = case when brand_id <> $3 or $6::date is not null then null\n                                  else lane_position end\n         where organisation_id = $1 and id = $2\n         returning id, brand_id, name, goal, starts_on, duration_days, pinned",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "campaigns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "brand_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "campaigns",
+            "name": "brand_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "campaigns",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "goal",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "campaigns",
+            "name": "goal"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "starts_on",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "campaigns",
+            "name": "starts_on"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "duration_days",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "campaigns",
+            "name": "duration_days"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "pinned",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "campaigns",
+            "name": "pinned"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Date",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "178ae1e016f9eaa23fd4ac3d4010dc55c3e87e56f440cc90d947302aa36c6191"
+}

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into phases\n             (organisation_id, campaign_id, name, position, start_day, length_days)\n         select $1, $2, $3, coalesce(max(position), 0) + 1, $4, $5\n         from phases where campaign_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "415904a870d3b93743409914d52132df38263529870c3b277fea807b584fac30"
+}

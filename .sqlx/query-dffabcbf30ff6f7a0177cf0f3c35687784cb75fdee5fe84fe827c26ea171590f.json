@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into memberships (organisation_id, user_id) values ($1, $2)\n         on conflict do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dffabcbf30ff6f7a0177cf0f3c35687784cb75fdee5fe84fe827c26ea171590f"
+}

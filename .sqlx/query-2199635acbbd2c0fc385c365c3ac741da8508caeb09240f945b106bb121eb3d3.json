@@ -1,0 +1,60 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select t.pinned, t.due_day, t.campaign_id,\n                  coalesce(t.brand_id, c.brand_id) as \"brand_id!\"\n           from tasks t left join campaigns c on c.id = t.campaign_id\n           where t.organisation_id = $1 and t.id = $2\n           for update of t",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pinned",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "pinned"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "due_day",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "due_day"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "campaign_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tasks",
+            "name": "campaign_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "brand_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "2199635acbbd2c0fc385c365c3ac741da8508caeb09240f945b106bb121eb3d3"
+}

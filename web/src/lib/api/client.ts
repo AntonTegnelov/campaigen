@@ -1,0 +1,384 @@
+import type { Brand } from './generated/Brand';
+import type { BrandTimeline } from './generated/BrandTimeline';
+import type { BudgetLineInput } from './generated/BudgetLineInput';
+import type { BudgetOverview } from './generated/BudgetOverview';
+import type { BrandInput } from './generated/BrandInput';
+import type { Campaign } from './generated/Campaign';
+import type { CampaignDetail } from './generated/CampaignDetail';
+import type { CampaignInput } from './generated/CampaignInput';
+import type { Contract } from './generated/Contract';
+import type { ContractBoard } from './generated/ContractBoard';
+import type { ContractInput } from './generated/ContractInput';
+import type { DeliverableInput } from './generated/DeliverableInput';
+import type { GroupInput } from './generated/GroupInput';
+import type { LedgerEntryInput } from './generated/LedgerEntryInput';
+import type { TaskBoard } from './generated/TaskBoard';
+import type { TaskInput } from './generated/TaskInput';
+import type { Me } from './generated/Me';
+import type { Message } from './generated/Message';
+import type { MessageInput } from './generated/MessageInput';
+import type { Party } from './generated/Party';
+import type { PartyInput } from './generated/PartyInput';
+import type { PartyStage } from './generated/PartyStage';
+import type { PhaseInput } from './generated/PhaseInput';
+import type { PhaseOrder } from './generated/PhaseOrder';
+import type { SwitchOrganisation } from './generated/SwitchOrganisation';
+
+export class ApiError extends Error {
+	constructor(
+		readonly status: number,
+		message: string
+	) {
+		super(message);
+	}
+}
+
+/** The server's own explanation of a failed request, or the status line. */
+async function failureMessage(response: Response): Promise<string> {
+	const text = await response.text();
+	try {
+		const parsed: unknown = JSON.parse(text);
+		if (typeof parsed === 'object' && parsed !== null && 'error' in parsed) {
+			return String(parsed.error);
+		}
+	} catch {
+		// Not JSON: the server's request parser answers in plain text.
+	}
+	return text || `${String(response.status)} ${response.statusText}`;
+}
+
+async function send(path: string, init?: RequestInit): Promise<Response> {
+	const response = await fetch(path, init);
+	if (!response.ok) {
+		throw new ApiError(response.status, await failureMessage(response));
+	}
+	return response;
+}
+
+async function sendJson<T>(method: string, path: string, body?: unknown): Promise<T> {
+	const response = await send(path, {
+		method,
+		headers: { 'content-type': 'application/json' },
+		body: body === undefined ? undefined : JSON.stringify(body)
+	});
+	return (await response.json()) as T;
+}
+
+/** The signed-in user, or `null` when nobody is signed in. */
+export async function fetchMe(): Promise<Me | null> {
+	try {
+		return await sendJson<Me>('GET', '/api/v1/me');
+	} catch (error) {
+		if (error instanceof ApiError && error.status === 401) {
+			return null;
+		}
+		throw error;
+	}
+}
+
+export function switchOrganisation(organisationId: string): Promise<Me> {
+	const body: SwitchOrganisation = { organisation_id: organisationId };
+	return sendJson('PUT', '/api/v1/session/active-organisation', body);
+}
+
+export async function signOut(): Promise<void> {
+	await send('/auth/sign-out', { method: 'POST' });
+}
+
+function organisationPath(organisationId: string, path: string): string {
+	return `/api/v1/organisations/${organisationId}${path}`;
+}
+
+export function listBrands(organisationId: string): Promise<Brand[]> {
+	return sendJson('GET', organisationPath(organisationId, '/brands'));
+}
+
+export function createBrand(organisationId: string, input: BrandInput): Promise<Brand> {
+	return sendJson('POST', organisationPath(organisationId, '/brands'), input);
+}
+
+export function updateBrand(organisationId: string, id: string, input: BrandInput): Promise<Brand> {
+	return sendJson('PUT', organisationPath(organisationId, `/brands/${id}`), input);
+}
+
+export async function deleteBrand(organisationId: string, id: string): Promise<void> {
+	await send(organisationPath(organisationId, `/brands/${id}`), { method: 'DELETE' });
+}
+
+export function listCampaigns(organisationId: string): Promise<Campaign[]> {
+	return sendJson('GET', organisationPath(organisationId, '/campaigns'));
+}
+
+export function createCampaign(organisationId: string, input: CampaignInput): Promise<Campaign> {
+	return sendJson('POST', organisationPath(organisationId, '/campaigns'), input);
+}
+
+export function updateCampaign(
+	organisationId: string,
+	id: string,
+	input: CampaignInput
+): Promise<Campaign> {
+	return sendJson('PUT', organisationPath(organisationId, `/campaigns/${id}`), input);
+}
+
+export async function deleteCampaign(organisationId: string, id: string): Promise<void> {
+	await send(organisationPath(organisationId, `/campaigns/${id}`), { method: 'DELETE' });
+}
+
+export function getCampaign(organisationId: string, id: string): Promise<CampaignDetail> {
+	return sendJson('GET', organisationPath(organisationId, `/campaigns/${id}`));
+}
+
+export function createPhase(
+	organisationId: string,
+	campaignId: string,
+	input: PhaseInput
+): Promise<CampaignDetail> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/campaigns/${campaignId}/phases`),
+		input
+	);
+}
+
+export function updatePhase(
+	organisationId: string,
+	id: string,
+	input: PhaseInput
+): Promise<CampaignDetail> {
+	return sendJson('PUT', organisationPath(organisationId, `/phases/${id}`), input);
+}
+
+export function deletePhase(organisationId: string, id: string): Promise<CampaignDetail> {
+	return sendJson('DELETE', organisationPath(organisationId, `/phases/${id}`));
+}
+
+export function reorderPhases(
+	organisationId: string,
+	campaignId: string,
+	phaseIds: string[]
+): Promise<CampaignDetail> {
+	const order: PhaseOrder = { phase_ids: phaseIds };
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/campaigns/${campaignId}/phase-order`),
+		order
+	);
+}
+
+export function createGroup(
+	organisationId: string,
+	campaignId: string,
+	input: GroupInput
+): Promise<CampaignDetail> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/campaigns/${campaignId}/groups`),
+		input
+	);
+}
+
+export function updateGroup(
+	organisationId: string,
+	id: string,
+	input: GroupInput
+): Promise<CampaignDetail> {
+	return sendJson('PUT', organisationPath(organisationId, `/groups/${id}`), input);
+}
+
+export function deleteGroup(organisationId: string, id: string): Promise<CampaignDetail> {
+	return sendJson('DELETE', organisationPath(organisationId, `/groups/${id}`));
+}
+
+export function getBudget(organisationId: string): Promise<BudgetOverview> {
+	return sendJson('GET', organisationPath(organisationId, '/budget'));
+}
+
+export function createBudgetLine(
+	organisationId: string,
+	input: BudgetLineInput
+): Promise<BudgetOverview> {
+	return sendJson('POST', organisationPath(organisationId, '/budget-lines'), input);
+}
+
+export function updateBudgetLine(
+	organisationId: string,
+	id: string,
+	input: BudgetLineInput
+): Promise<BudgetOverview> {
+	return sendJson('PUT', organisationPath(organisationId, `/budget-lines/${id}`), input);
+}
+
+export function deleteBudgetLine(organisationId: string, id: string): Promise<BudgetOverview> {
+	return sendJson('DELETE', organisationPath(organisationId, `/budget-lines/${id}`));
+}
+
+export function recordLedgerEntry(
+	organisationId: string,
+	input: LedgerEntryInput
+): Promise<BudgetOverview> {
+	return sendJson('POST', organisationPath(organisationId, '/ledger'), input);
+}
+
+export function getTasks(organisationId: string): Promise<TaskBoard> {
+	return sendJson('GET', organisationPath(organisationId, '/tasks'));
+}
+
+export function createTask(organisationId: string, input: TaskInput): Promise<TaskBoard> {
+	return sendJson('POST', organisationPath(organisationId, '/tasks'), input);
+}
+
+export function updateTask(
+	organisationId: string,
+	id: string,
+	input: TaskInput
+): Promise<TaskBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/tasks/${id}`), input);
+}
+
+export function setTaskDone(organisationId: string, id: string, done: boolean): Promise<TaskBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/tasks/${id}/done`), { done });
+}
+
+export function deleteTask(organisationId: string, id: string): Promise<TaskBoard> {
+	return sendJson('DELETE', organisationPath(organisationId, `/tasks/${id}`));
+}
+
+export function getTimeline(organisationId: string, brandId: string): Promise<BrandTimeline> {
+	return sendJson('GET', organisationPath(organisationId, `/brands/${brandId}/timeline`));
+}
+
+export function orderLane(
+	organisationId: string,
+	brandId: string,
+	campaignIds: string[]
+): Promise<BrandTimeline> {
+	return sendJson('PUT', organisationPath(organisationId, `/brands/${brandId}/lane-order`), {
+		campaign_ids: campaignIds
+	});
+}
+
+export function moveCampaign(
+	organisationId: string,
+	id: string,
+	startsOn: string
+): Promise<BrandTimeline> {
+	return sendJson('PUT', organisationPath(organisationId, `/campaigns/${id}/start`), {
+		starts_on: startsOn
+	});
+}
+
+export function pinCampaign(
+	organisationId: string,
+	id: string,
+	pinned: boolean
+): Promise<BrandTimeline> {
+	return sendJson('PUT', organisationPath(organisationId, `/campaigns/${id}/pinned`), { pinned });
+}
+
+export function moveTask(organisationId: string, id: string, on: string): Promise<BrandTimeline> {
+	return sendJson('PUT', organisationPath(organisationId, `/tasks/${id}/due-on`), { on });
+}
+
+export function pinTask(
+	organisationId: string,
+	id: string,
+	pinned: boolean
+): Promise<BrandTimeline> {
+	return sendJson('PUT', organisationPath(organisationId, `/tasks/${id}/pinned`), { pinned });
+}
+
+export function listParties(organisationId: string): Promise<Party[]> {
+	return sendJson('GET', organisationPath(organisationId, '/parties'));
+}
+
+export function getParty(organisationId: string, id: string): Promise<Party> {
+	return sendJson('GET', organisationPath(organisationId, `/parties/${id}`));
+}
+
+export function createParty(organisationId: string, input: PartyInput): Promise<Party> {
+	return sendJson('POST', organisationPath(organisationId, '/parties'), input);
+}
+
+export function updateParty(organisationId: string, id: string, input: PartyInput): Promise<Party> {
+	return sendJson('PUT', organisationPath(organisationId, `/parties/${id}`), input);
+}
+
+export function setPartyStage(
+	organisationId: string,
+	id: string,
+	stage: PartyStage
+): Promise<Party[]> {
+	return sendJson('PUT', organisationPath(organisationId, `/parties/${id}/pipeline-stage`), stage);
+}
+
+export async function deleteParty(organisationId: string, id: string): Promise<void> {
+	await send(organisationPath(organisationId, `/parties/${id}`), { method: 'DELETE' });
+}
+
+export function getContracts(organisationId: string): Promise<ContractBoard> {
+	return sendJson('GET', organisationPath(organisationId, '/contracts'));
+}
+
+export function getContractsOfParty(organisationId: string, partyId: string): Promise<Contract[]> {
+	return sendJson('GET', organisationPath(organisationId, `/parties/${partyId}/contracts`));
+}
+
+export function createContract(
+	organisationId: string,
+	input: ContractInput
+): Promise<ContractBoard> {
+	return sendJson('POST', organisationPath(organisationId, '/contracts'), input);
+}
+
+export function updateContract(
+	organisationId: string,
+	id: string,
+	input: ContractInput
+): Promise<ContractBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/contracts/${id}`), input);
+}
+
+export function deleteContract(organisationId: string, id: string): Promise<ContractBoard> {
+	return sendJson('DELETE', organisationPath(organisationId, `/contracts/${id}`));
+}
+
+export function addDeliverable(
+	organisationId: string,
+	contractId: string,
+	input: DeliverableInput
+): Promise<ContractBoard> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/contracts/${contractId}/deliverables`),
+		input
+	);
+}
+
+export function updateDeliverable(
+	organisationId: string,
+	id: string,
+	input: DeliverableInput
+): Promise<ContractBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/deliverables/${id}`), input);
+}
+
+export function deleteDeliverable(organisationId: string, id: string): Promise<ContractBoard> {
+	return sendJson('DELETE', organisationPath(organisationId, `/deliverables/${id}`));
+}
+
+export function getMessages(organisationId: string, partyId: string): Promise<Message[]> {
+	return sendJson('GET', organisationPath(organisationId, `/parties/${partyId}/messages`));
+}
+
+export function logMessage(
+	organisationId: string,
+	partyId: string,
+	input: MessageInput
+): Promise<Message[]> {
+	return sendJson('POST', organisationPath(organisationId, `/parties/${partyId}/messages`), input);
+}
+
+export function deleteMessage(organisationId: string, id: string): Promise<Message[]> {
+	return sendJson('DELETE', organisationPath(organisationId, `/messages/${id}`));
+}

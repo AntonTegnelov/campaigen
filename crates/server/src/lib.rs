@@ -1,0 +1,16 @@
+//! Campaigen server: the HTTP API, the host for the web app, and later the
+//! background jobs. `main.rs` is the composition root that wires these
+//! modules to real external systems.
+
+pub mod accounts;
+pub mod api;
+pub mod app;
+pub mod auth;
+pub mod channels;
+pub mod contacts;
+pub mod contracts;
+mod db;
+pub mod error;
+pub mod money;
+pub mod planning;
+pub mod text;

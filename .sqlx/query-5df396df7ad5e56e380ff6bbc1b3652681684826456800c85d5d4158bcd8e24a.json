@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "with bound as (select id from users where google_subject = $1),\n              newly_bound as (\n                  update users set google_subject = $1\n                  where email = $2 and google_subject is null\n                    and not exists (select 1 from bound)\n                  returning id)\n         select id as \"id!\" from bound union all select id from newly_bound",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5df396df7ad5e56e380ff6bbc1b3652681684826456800c85d5d4158bcd8e24a"
+}

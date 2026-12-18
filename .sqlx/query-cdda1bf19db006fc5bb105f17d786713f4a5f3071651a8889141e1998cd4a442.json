@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into ledger_entries\n             (organisation_id, brand_id, campaign_id, group_id, occurred_on, amount_minor,\n              currency, counterparty, party_id, category, description, corrects_entry_id,\n              recorded_by)\n         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)\n         returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger_entries",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Date",
+        "Int8",
+        "Text",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cdda1bf19db006fc5bb105f17d786713f4a5f3071651a8889141e1998cd4a442"
+}

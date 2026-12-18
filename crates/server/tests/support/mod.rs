@@ -1,0 +1,215 @@
+//! Drives the whole HTTP surface in-process, with a fake identity provider
+//! standing in for Google.
+
+#![allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
+
+use std::path::Path;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use campaigen_server::accounts::{self, Email};
+use campaigen_server::app::{self, AppState};
+use campaigen_server::auth::session::random_token;
+use campaigen_server::auth::{
+    IdentityProvider, SignInError, SignInFuture, SignInStart, VerifiedIdentity,
+};
+use http_body_util::BodyExt;
+use serde_json::Value;
+use sqlx::PgPool;
+use tower::ServiceExt;
+use url::Url;
+
+/// Treats the authorization code as `subject|email`, so a test chooses who
+/// the provider says signed in.
+struct FakeIdentityProvider;
+
+impl IdentityProvider for FakeIdentityProvider {
+    fn start_sign_in(&self) -> SignInStart {
+        let csrf_state = random_token();
+        SignInStart {
+            redirect_url: Url::parse(&format!("https://idp.test/authorize?state={csrf_state}"))
+                .unwrap(),
+            csrf_state,
+            secret: "fake".to_owned(),
+        }
+    }
+
+    fn finish_sign_in(&self, code: String, secret: String) -> SignInFuture<'_> {
+        Box::pin(async move {
+            assert_eq!(secret, "fake");
+            let (subject, email) = code.split_once('|').unwrap();
+            Ok::<_, SignInError>(VerifiedIdentity {
+                subject: subject.to_owned(),
+                email: Email::parse(email).unwrap(),
+            })
+        })
+    }
+}
+
+pub struct TestApp {
+    router: Router,
+}
+
+pub struct Response {
+    pub status: StatusCode,
+    pub location: Option<String>,
+    pub set_cookies: Vec<String>,
+    pub body: Value,
+}
+
+impl TestApp {
+    pub fn new(db: PgPool) -> Self {
+        let state = AppState {
+            db,
+            identity: Arc::new(FakeIdentityProvider),
+            secure_cookies: true,
+        };
+        Self {
+            router: app::router(state, Path::new("tests/fixtures/web")),
+        }
+    }
+
+    pub async fn request(
+        &self,
+        method: &str,
+        uri: &str,
+        cookies: &[(&str, &str)],
+        json: Option<Value>,
+    ) -> Response {
+        let mut request = Request::builder().method(method).uri(uri);
+        if !cookies.is_empty() {
+            let cookie_header: Vec<String> = cookies
+                .iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect();
+            request = request.header(header::COOKIE, cookie_header.join("; "));
+        }
+        let body = match json {
+            Some(json) => {
+                request = request.header(header::CONTENT_TYPE, "application/json");
+                Body::from(json.to_string())
+            }
+            None => Body::empty(),
+        };
+        let response = self
+            .router
+            .clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let location = response
+            .headers()
+            .get(header::LOCATION)
+            .map(|value| value.to_str().unwrap().to_owned());
+        let set_cookies = response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .map(|value| value.to_str().unwrap().to_owned())
+            .collect();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes)
+                .unwrap_or(Value::String(String::from_utf8_lossy(&bytes).into_owned()))
+        };
+        Response {
+            status,
+            location,
+            set_cookies,
+            body,
+        }
+    }
+
+    /// Runs the sign-in flow in one browser for the identity `subject|email`
+    /// and returns the callback's response.
+    pub async fn sign_in(&self, subject: &str, email: &str) -> Response {
+        let start = self.request("GET", "/auth/sign-in", &[], None).await;
+        let state = cookie_value(&start, "campaigen_sign_in").unwrap();
+        let uri = format!("/auth/callback?state={state}&code={subject}%7C{email}");
+        self.request("GET", &uri, &[("campaigen_sign_in", &state)], None)
+            .await
+    }
+
+    /// Signs in and returns the session token; panics if sign-in fails.
+    pub async fn session_for(&self, subject: &str, email: &str) -> String {
+        let response = self.sign_in(subject, email).await;
+        assert_eq!(response.location.as_deref(), Some("/"));
+        cookie_value(&response, "campaigen_session").unwrap()
+    }
+}
+
+/// The value a response sets for cookie `name`, ignoring removals.
+pub fn cookie_value(response: &Response, name: &str) -> Option<String> {
+    response.set_cookies.iter().find_map(|cookie| {
+        let (pair, _) = cookie.split_once(';').unwrap_or((cookie, ""));
+        let (cookie_name, value) = pair.split_once('=')?;
+        (cookie_name == name && !value.is_empty()).then(|| value.to_owned())
+    })
+}
+
+/// A signed-in member of one or more organisations, calling the API with
+/// their session.
+pub struct Member {
+    app: TestApp,
+    session: String,
+}
+
+impl Member {
+    /// Creates the named organisations, makes one person a member of all of
+    /// them and signs them in. The first organisation by name is active.
+    pub async fn of(db: &PgPool, organisations: &[&str]) -> Self {
+        let email = Email::parse("member@example.com").unwrap();
+        for name in organisations {
+            accounts::create_organisation(db, name).await.unwrap();
+            accounts::add_member(db, name, &email).await.unwrap();
+        }
+        let app = TestApp::new(db.clone());
+        let session = app.session_for("google-member", email.as_str()).await;
+        Self { app, session }
+    }
+
+    pub async fn call(&self, method: &str, uri: &str, json: Option<Value>) -> Response {
+        self.app
+            .request(method, uri, &[("campaigen_session", &self.session)], json)
+            .await
+    }
+
+    /// The API path prefix of one of the member's organisations, such as
+    /// `/api/v1/organisations/<id>`.
+    pub async fn organisation(&self, name: &str) -> String {
+        let id = self.organisation_id(name).await;
+        format!("/api/v1/organisations/{}", id.as_str().unwrap())
+    }
+
+    async fn organisation_id(&self, name: &str) -> Value {
+        let me = self.call("GET", "/api/v1/me", None).await;
+        me.body["organisations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|candidate| candidate["name"] == name)
+            .unwrap()["id"]
+            .clone()
+    }
+
+    /// Makes the named organisation the session's active one.
+    pub async fn switch_to(&self, organisation: &str) {
+        let id = self.organisation_id(organisation).await;
+        let switched = self
+            .call(
+                "PUT",
+                "/api/v1/session/active-organisation",
+                Some(serde_json::json!({ "organisation_id": id })),
+            )
+            .await;
+        assert_eq!(switched.status, StatusCode::OK);
+    }
+}

@@ -1,0 +1,207 @@
+# Campaigen plan
+
+How Campaigen gets built from scratch to the product in [vision.md](vision.md). The earlier .NET CLI was an experiment; it is kept only on the `backup/old-main` and `backup/old-develop` branches, and nothing carries over except the name and the repository.
+
+Decisions taken and decisions still open are listed at the end.
+
+## Shape of the system
+
+```
+ phone / laptop browsers ──► web app (SPA, installable as a PWA)
+                                   │ HTTPS, JSON
+                                   ▼
+                      ┌──────── server (Rust) ────────┐
+                      │ API         auth (2 accounts)  │
+                      │ jobs: channel sync, Twitch     │
+                      │ polling, agents, schedulers    │
+                      └───┬──────────────┬─────────────┘
+                          │              │
+                    Postgres         object store (videos, VOD clips,
+                                         contract PDFs, thumbnails)
+                          ▲
+                          │ HTTPS: claim job, report progress, upload result
+              local video worker (Rust, on a team machine; ffmpeg, whisper)
+```
+
+- **One server binary.** It serves the API and the built web app, and runs the background jobs (mail sync, Twitch polling, agent runs). Two users do not justify separate services.
+- **Local video worker.** A second binary from the same workspace, run on a team member's machine. It claims video jobs from the server, reads the raw footage from local disk, renders locally, and uploads only the finished video and its metadata. Raw footage never leaves the machine.
+- **Every external system behind a trait** owned by the domain: LLM, email, Twitch, Discord, Google Ads, object store, TTS, transcription. Tests use in-memory fakes through the same constructor; nothing in the suite talks to a live service.
+
+### Stack
+
+| Part | Choice | Why |
+|---|---|---|
+| Server | Rust, axum, sqlx, tokio | Long-running jobs and polling loops benefit from Rust's reliability; sqlx checks queries against the schema at compile time. |
+| Database | Postgres | Relational data (campaigns, groups, contracts, ledger) with real constraints; `jsonb` for message payloads; full-text search for the contact knowledge record. |
+| Web app | TypeScript, SvelteKit built as a static SPA | The bulk of the product is UI: tables, a drag-to-reschedule timeline, an approval inbox. The TypeScript ecosystem is far stronger there than Rust's web UI frameworks. API types are generated from the Rust types (`ts-rs`) so there is one source of truth. |
+| Phone | The same web app installed as a PWA | Covers "work from the phone" without a second client. A native app only if a PWA proves insufficient. |
+| Video worker | Rust, driving `ffmpeg` and `whisper.cpp` as subprocesses | Same workspace and domain types as the server. |
+| LLM | Claude API | Agents use tool calls into the domain; prompts live in the adapter, not the domain. |
+
+Rust for the server is the fitting choice. Rust for the web UI is not recommended: it would make the most UI-heavy part of the product the slowest to build.
+
+### Hosting
+
+- Server on one small always-on Fly.io machine: background jobs such as Twitch polling and mail sync need it awake, which rules out scale-to-zero platforms like Vercel for the backend.
+- Postgres managed by Neon.
+- Object store: Cloudflare R2 (no egress fees, which matters for video).
+- Expected cost: a few euros a month plus LLM usage. Prices are checked when the account is created, not assumed here.
+
+### Accounts and organisations
+
+- A `User` is a person, identified by their Google sign-in. Signing in proves who someone is; it grants nothing by itself.
+- An `Organisation` is a company whose marketing Campaigen runs (Parabel Game Studio, the company that will own Athenus, Norclin). A `Membership` links a user to an organisation. Only users with at least one membership can sign in.
+- A session has one active organisation, and the user switches between their organisations from the web app. Every request is checked against the active organisation's membership before any data is read.
+- Every table of organisation data carries the organisation id, and every query is scoped by it. Data never crosses organisations.
+- Members of an organisation see everything in it; there are no roles yet. Memberships are managed from the server's command line until there is a reason for a screen.
+
+## Scope rule
+
+Build only what [vision.md](vision.md) describes. Design so that any other part of marketing can be added later as a new module without reshaping the existing ones. The list under "Kept in mind, not built" exists to test the design against, not as a backlog.
+
+## Modules
+
+The server is one binary, but its code is split into modules with one job each. A module owns its tables and exposes a Rust API; other modules use that API or react to its events, never its tables.
+
+| Module | Owns |
+|---|---|
+| `accounts` | Organisations, users, memberships, sign-in and sessions |
+| `planning` | Brands, campaigns, phases and groups, tasks, proposals and approvals, audit trail, domain events |
+| `money` | Budgets, the spend ledger, typed money amounts |
+| `contacts` | People and companies, their channel identities, pipeline stage, knowledge record |
+| `channels` | Message sync and sending per channel (email, Twitch, Discord) |
+| `contracts` | Contracts, deliverables, verification evidence |
+| `discovery` | Search criteria, candidate creators, viewer sampling |
+| `ads` | Ad platform accounts and their spend |
+| `video` | Video sources, scripts, timings, renders |
+| `schedule` | Placing anything (posts, outreach, ad flights, tasks) on a brand or campaign timeline |
+| `agents` | Agent runs: they read through module APIs and write only proposals |
+
+Adding a marketing area later means adding a module that owns its own tables, attaches to brands, campaigns, parties and the ledger, and listens to events. No existing module changes shape.
+
+## Planning structure
+
+The planning hierarchy uses typed levels, not one generic "project" nested to any depth. Each level has its own rules (an indefinite umbrella has no end date, a campaign has a window, a phase only exists inside a campaign), and a uniform tree would either ignore those rules or re-create them as checks on a "kind" field.
+
+- **`Organisation`**: one company, such as Parabel Game Studio. Owns its brands, its parties (creators, agencies, platforms) and its ledger. Users take part through memberships (see Accounts and organisations).
+- **`Brand`**: an indefinite subject of marketing with no end date, such as Aeriasong or the studio itself. It is the category that campaigns sit in, and it holds the always-on work that belongs to no campaign (evergreen shorts, a standing relationship with a creator who covers every update). Its timeline lays its campaigns out chronologically.
+- **`Campaign`**: a time-bound push under one brand, with a goal, a budget and a window. Campaigns under a brand may overlap.
+- **`Phase`**: the time axis inside a campaign. Ordered segments (for example outreach, announcement, launch weeks, tail), each defined by an offset and a length from the campaign start, so phases exist before the date does.
+- **`Group`**: the "who" axis inside a campaign. A set of creators or channels with its own criteria and budget, for example forty small streamers at a small fee each, or one large streamer on separate terms.
+
+Phases and groups are independent of each other: a group's deliverables fall in particular phases, and a phase involves several groups. A single tree would force one of these axes under the other, which is the main reason the structure is not one.
+
+Where things attach:
+
+- **Budget lines** attach to a brand (always-on spend), a campaign or a group. Totals roll up group, campaign, brand, organisation, and are computed, never stored.
+- **Scheduled items** (posts, outreach, ad flights, tasks) attach to a brand or a campaign, optionally tagged with a phase and a group.
+- **Contracts** attach to a campaign group. Parties belong to the organisation, since a relationship with a creator outlasts any one campaign.
+
+### Timing with three levels of certainty
+
+A campaign has an optional start date and an optional duration.
+
+- **Date known:** phases and items resolve to calendar dates.
+- **Duration known, no date:** phases and items keep their position relative to the campaign start (day 7, 14:00). The scheduler plans on an assumed typical week; when the date is set, it proposes a regenerated schedule that accounts for real weekends and holidays.
+- **Nothing known:** phases are an ordered list without lengths, and items have no time position. Budgets, discovery and contacts work as usual.
+
+On the brand timeline, dated campaigns sit on the calendar, duration-only campaigns are bars of known length in an unscheduled lane that can be ordered by hand, and campaigns with neither are listed beside it.
+
+### Room to grow
+
+If nesting turns out to be needed (say a festival appearance as a campaign inside the launch campaign), a campaign gains an optional parent campaign: one nullable column and a change to the rollup. A new kind of level gets its own type with its own rules. Turning a generic tree into typed levels later would be the expensive direction; this one is cheap.
+
+## Domain model (first cut)
+
+- **Human edits survive regeneration.** Every generated value records whether a human has edited or pinned it. A regenerated schedule or budget split arrives as a proposal showing what changes, and never moves a pinned item.
+- **Money.** Amounts are integer minor units with a currency, never floats. Each amount carries its own currency (ad platforms may bill in another currency than the studio's), and totals are kept per currency; nothing is converted. The ledger is append-only (corrections are new entries that point at the entry they correct) and every entry names a counterparty, the brand, campaign or group it is charged to, and a cost category. Cost categories are a fixed list in code (creator fees, advertising, production, tools and services, events, other), so each can later map onto an account in a chart of accounts. Budget lines hold planned amounts; committed and spent are derived from contracts and ledger entries.
+- **Counterparties.** An influencer, an agency or an ad platform is a `Party` in `contacts`. The same party is who gets paid, so a future invoicing or bookkeeping module attaches to it instead of duplicating it. A ledger entry records its counterparty by name and, when the counterparty is one of the contacts, a reference to that party beside the name.
+- **Parties and the pipeline.** A party is a person or a company and holds its addresses and handles per channel (email, Twitch, Discord, YouTube, other). An address or handle leads to one party only, so that a synced message can be filed under its sender without asking; the channel "other" is exempt, since it stands for many services. The pipeline is a fixed list of stages in code (lead, contacted, negotiating, signed, delivered, declined) and a party sits at one stage or is kept off the pipeline, as an ad platform is. The stage belongs to the party, not to a campaign: with one campaign at a time that is the whole picture, and a stage per campaign group can be added beside it when two campaigns court the same creator at once.
+- **Contracts and deliverables as built.** A contract is a draft, signed or cancelled, and only a signed one commits its fee to its group's budget. A deliverable says what, optionally for how many minutes, and when it is due: on a date, on a campaign day, or not yet. It is pending, verified or missed, with the evidence as text until attachments exist. A party or a group with contracts cannot be deleted.
+- **Messages as built.** A message is logged by hand on a contact's page: who wrote it, on which channel, when, and its text. Messages go when their party is deleted; a party with contracts or recorded spend cannot be deleted at all.
+- **Tasks and proposals.** A `Task` has a due position (date or relative day), an assignee and links to any entity. A `Proposal` is an agent's prepared action (a drafted email, a schedule change, a budget split) awaiting approval.
+- **Messages.** One row per inbound or outbound message on any channel, linked to a party.
+- **Contracts.** Party, campaign group, fee, terms, and `Deliverable` rows (what, how long, by when) each with a verification status and evidence.
+- **Videos.** Source, script, timings, renders; placed on the timeline by `schedule` like anything else.
+- **Attachments.** Files (contract PDFs, invoices, renders) are stored in the object store and linked to any entity.
+
+## Integration seams
+
+Campaigen will likely be connected to other systems the studio builds or buys. Three seams keep that cheap without building any integration now:
+
+- **Domain events.** Each state change that matters (contract signed, ledger entry added, deliverable verified, video published) is written to an event table in the same database transaction as the change (an outbox). Today the agents and the UI consume it; a later bookkeeping sync or webhook is just another consumer.
+- **External references.** Any entity can carry references to the same thing in another system (a Fortnox supplier number, a Twitch user id, a Google Ads campaign id) through one shared table, instead of a column per system.
+- **A versioned HTTP API.** The web app uses the same documented API (`/api/v1`, OpenAPI generated from the Rust types) that another system would.
+
+## Kept in mind, not built
+
+Areas a marketing ERP may cover later. None are built now; each was checked against the design above, and the right column says what keeps it addable.
+
+| Area | What keeps it open |
+|---|---|
+| Bookkeeping sync (Fortnox or whichever system the studio picks) | Append-only ledger with typed money, cost categories that map onto a chart of accounts, parties as suppliers, attachments for receipts, events, external references |
+| Invoices from and payouts to creators | Parties, contracts, ledger, attachments |
+| VAT and tax handling | Ledger entries keep net amount, currency and party country; tax fields are added in the bookkeeping module |
+| Social media publishing and analytics (YouTube, TikTok, Instagram, X) | `schedule` places posts; publishing and metrics are a new channel module |
+| More ad platforms (Meta, TikTok, Reddit) | `ads` is built around a platform trait, with Google as the first implementation |
+| Store page and wishlist analytics (Steam) | New metrics module keyed to brands and campaigns |
+| Attribution (UTM links, creator-specific links or codes) | Links attach to parties and contracts |
+| Game key distribution to creators and press | New module attached to parties and contracts |
+| Press and PR outreach | Parties are not limited to creators; pipeline stages are per kind |
+| Email newsletters and mailing lists | New module; contacts already hold email identities |
+| Community management (the studio's own Discord and forums) | Channel adapters are reusable |
+| Events and festivals (e.g. Steam Next Fest) | A campaign, or a campaign inside the launch campaign using the optional parent |
+| Asset library and brand kit | Attachments and the object store |
+| Reporting dashboards across brands and campaigns | Rollups and events already exist |
+| More users, roles and permissions | Users are records from the start, and every write is audited with its author |
+| Budget pacing per phase | Budget lines gain an optional phase |
+| Contract templates and e-signing | Contracts hold structured terms and attachments |
+
+## Personal data
+
+Contacts are real people, so their data falls under GDPR. Each party's data (messages, knowledge record, evidence) must be exportable and deletable as a whole, which the module ownership above makes straightforward. Real contact data never enters the repository or the test fixtures.
+
+## Agents and safety
+
+Agents read freely and act only through proposals. Sending a message, signing a contract, changing a budget or posting a video always goes through a human approval in the inbox.
+
+This is a security control, not a formality: inbound messages from creators are untrusted text that an agent reads, so a creator's email can contain instructions aimed at the agent. Agent tools therefore never send, pay or commit directly; the approval step is enforced in the server, not in the prompt.
+
+## Integration realities
+
+Found while planning; they shape the phases.
+
+- **Twitch.** The official API gives live streams (current viewers, game, title), past VODs and channel info, but no viewer history. The "50 to 500 average viewers over six months" criterion needs a third-party statistics source (TwitchTracker, SullyGnome, Streams Charts; paid API or scraping, terms to check) or Campaigen's own sampling, which only covers the period since sampling started. Start sampling early.
+- **Deliverable checks on Twitch are cheap without watching video.** Polling the creator's live stream during the contract window records which game they played and for how long. VOD review (transcript and sampled frames, checked by the LLM against the terms) is the second step, for terms like "showed the store page". Twitch deletes VODs after 7 to 60 days, so evidence is clipped and kept when checked.
+- **Discord.** A bot only sees servers it is in and DMs sent to the bot itself. Reading a person's own DMs needs a self-bot, which breaks Discord's terms and risks the account. Options: talk to creators through a studio bot, or forward and paste conversations in by hand.
+- **Email.** Gmail API for read and send. A Google OAuth app in "testing" status has refresh tokens that expire after 7 days; a Google Workspace domain (internal app) or app verification avoids that.
+- **Google Ads.** The Ads API needs a developer token approved by Google; reading spend comes before managing it.
+
+## Phases
+
+Each phase ends deployed and in use.
+
+0. **Foundation.** Rust workspace, SvelteKit app, Postgres migrations, CI (format, clippy with warnings as errors, tests, type check), deploy pipeline, Google sign-in, organisations, memberships and switching between organisations.
+1. **Planner and budgets.** Organisation, brands, campaigns, phases and groups; tasks; dated, duration-only and undated campaigns; budget lines and the ledger; a timeline view where items can be dragged and pinned.
+2. **Contacts and contracts.** Parties, pipeline board, contracts and deliverables, manual message logging.
+3. **Channels.** Gmail sync and send (with approval), Twitch messaging, the Discord approach chosen above. Per-contact knowledge record.
+4. **Agent inbox.** Daily planning run that turns the state of every campaign into tasks with prepared proposals: reply drafts, follow-ups, reminders.
+5. **Discovery.** Criteria search over Twitch (and later YouTube), own viewer sampling, ranked suggestions that turn into contacts.
+6. **Deliverable verification.** Live-stream tracking during contract windows, then VOD review with clipped evidence.
+7. **Ads.** Read Google Ads spend into the ledger, then budget changes as approved proposals.
+8. **Video, cut-downs.** Worker binary; transcribe the long development video, propose segments, render vertical shorts with subtitles, upload for review.
+9. **Video, narration.** Script, AI guide voice for timing, karaoke overlay, record human narration in the browser, mix.
+10. **Video, dev-day and art stories.** Footage plus prompt to an edit plan, highlight selection, compression of hours into seconds to minutes, explanatory graphics. The graphics approach is decided at the start of this phase.
+11. **Release scheduling.** Propose a posting schedule for a campaign window from the finished videos; editable on the timeline.
+
+## Decided
+
+- Stack: Rust server and video worker, SvelteKit web app as a PWA.
+- Hosting: Fly.io, Neon Postgres, Cloudflare R2.
+- No license file: the code is all rights reserved.
+- The campaign date is set inside Campaigen when known; development does not depend on it, so the phases keep the order above.
+
+## Open decisions
+
+1. Discord: studio bot or manual import (needed by phase 3).
+2. Whether the studio has a Google Workspace domain (affects Gmail integration in phase 3).

@@ -1,0 +1,125 @@
+use axum::Json;
+use axum::extract::rejection::JsonRejection;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use serde_json::json;
+
+use crate::channels::ChannelsError;
+use crate::contacts::ContactsError;
+use crate::contracts::ContractsError;
+use crate::money::MoneyError;
+use crate::planning::PlanningError;
+
+/// Errors a request handler can end with. Internal details are logged here
+/// and never sent to the client.
+#[derive(Debug, thiserror::Error)]
+pub enum AppError {
+    #[error("not signed in")]
+    Unauthenticated,
+    #[error("not found")]
+    NotFound,
+    #[error("{0}")]
+    Conflict(&'static str),
+    #[error("{0}")]
+    Invalid(String),
+    #[error(transparent)]
+    BadBody(#[from] JsonRejection),
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let body_text;
+        let (status, message) = match &self {
+            Self::Unauthenticated => (StatusCode::UNAUTHORIZED, "not signed in"),
+            Self::NotFound => (StatusCode::NOT_FOUND, "not found"),
+            Self::Conflict(message) => (StatusCode::CONFLICT, *message),
+            Self::Invalid(message) => (StatusCode::UNPROCESSABLE_ENTITY, message.as_str()),
+            Self::BadBody(rejection) => {
+                body_text = rejection.body_text();
+                (rejection.status(), body_text.as_str())
+            }
+            Self::Database(error) => {
+                tracing::error!(%error, "database error");
+                (StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+            }
+        };
+        (status, Json(json!({ "error": message }))).into_response()
+    }
+}
+
+impl From<PlanningError> for AppError {
+    fn from(error: PlanningError) -> Self {
+        match error {
+            PlanningError::NotFound => Self::NotFound,
+            PlanningError::BrandNameTaken => {
+                Self::Conflict("A brand with that name already exists.")
+            }
+            PlanningError::InUse => Self::Conflict(
+                "This cannot be deleted while it has campaigns under it, contracts or recorded spend.",
+            ),
+            PlanningError::GroupNameTaken => {
+                Self::Conflict("A group with that name already exists in the campaign.")
+            }
+            PlanningError::Pinned => Self::Conflict("It is pinned; unpin it to move it."),
+            PlanningError::ChangedMeanwhile => {
+                Self::Conflict("It changed while you moved it. Try again.")
+            }
+            PlanningError::NotEveryPhaseOnce
+            | PlanningError::CampaignDayWithoutCampaign
+            | PlanningError::OutsideCampaignDays
+            | PlanningError::NotEveryLaneCampaignOnce => Self::Invalid(error.to_string()),
+            PlanningError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<MoneyError> for AppError {
+    fn from(error: MoneyError) -> Self {
+        match error {
+            MoneyError::NotFound => Self::NotFound,
+            MoneyError::AlreadyCorrected => {
+                Self::Conflict("This entry has already been corrected.")
+            }
+            MoneyError::InvalidAmount(_) | MoneyError::InvalidCorrection(_) => {
+                Self::Invalid(error.to_string())
+            }
+            MoneyError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<ChannelsError> for AppError {
+    fn from(error: ChannelsError) -> Self {
+        match error {
+            ChannelsError::NotFound => Self::NotFound,
+            ChannelsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<ContactsError> for AppError {
+    fn from(error: ContactsError) -> Self {
+        match error {
+            ContactsError::NotFound => Self::NotFound,
+            ContactsError::IdentityTaken => {
+                Self::Conflict("That address or handle is already on a contact.")
+            }
+            ContactsError::InUse => Self::Conflict(
+                "This contact cannot be deleted while it has contracts or recorded spend.",
+            ),
+            ContactsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<ContractsError> for AppError {
+    fn from(error: ContractsError) -> Self {
+        match error {
+            ContractsError::NotFound => Self::NotFound,
+            ContractsError::InvalidFee => Self::Invalid(error.to_string()),
+            ContractsError::Database(error) => Self::Database(error),
+        }
+    }
+}
