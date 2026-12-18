@@ -3,16 +3,28 @@
 	import { resolve } from '$app/paths';
 	import {
 		ApiError,
+		deleteMessage,
 		deleteParty,
 		getContractsOfParty,
+		getMessages,
 		getParty,
+		logMessage,
 		updateParty
 	} from '#lib/api/client.ts';
 	import type { Contract } from '#lib/api/generated/Contract.ts';
+	import type { Message } from '#lib/api/generated/Message.ts';
+	import type { MessageInput } from '#lib/api/generated/MessageInput.ts';
 	import type { Party } from '#lib/api/generated/Party.ts';
 	import type { PartyInput } from '#lib/api/generated/PartyInput.ts';
+	import MessageForm from '#lib/contacts/MessageForm.svelte';
 	import PartyForm from '#lib/contacts/PartyForm.svelte';
-	import { describeIdentity, kindLabel, pipelineStages } from '#lib/contacts.ts';
+	import {
+		channelLabel,
+		describeIdentity,
+		formatDateTime,
+		kindLabel,
+		pipelineStages
+	} from '#lib/contacts.ts';
 	import {
 		contractStatusLabel,
 		deliverableStatusLabel,
@@ -26,6 +38,8 @@
 
 	let party = $state<Party | null>(null);
 	let contracts: Contract[] = $state([]);
+	let messages: Message[] = $state([]);
+	let logging = $state(false);
 	let missing = $state(false);
 	let editing = $state(false);
 	let busy = $state(false);
@@ -53,14 +67,21 @@
 			const partyId = params.party;
 			party = null;
 			contracts = [];
+			messages = [];
+			logging = false;
 			missing = false;
 			editing = false;
 			error = null;
-			Promise.all([getParty(organisationId, partyId), getContractsOfParty(organisationId, partyId)])
-				.then(([loadedParty, loadedContracts]) => {
+			Promise.all([
+				getParty(organisationId, partyId),
+				getContractsOfParty(organisationId, partyId),
+				getMessages(organisationId, partyId)
+			])
+				.then(([loadedParty, loadedContracts, loadedMessages]) => {
 					if (organisationId === params.organisation && partyId === params.party) {
 						party = loadedParty;
 						contracts = loadedContracts;
+						messages = loadedMessages;
 					}
 				})
 				.catch((cause: unknown) => {
@@ -87,8 +108,39 @@
 		}
 	}
 
+	/** Logs through the form, which shows the error if logging fails. */
+	async function log(input: MessageInput) {
+		const organisationId = params.organisation;
+		const partyId = params.party;
+		const logged = await logMessage(organisationId, partyId, input);
+		if (organisationId === params.organisation && partyId === params.party) {
+			messages = logged;
+			logging = false;
+		}
+	}
+
+	async function removeMessage(logged: Message) {
+		if (!confirm('Delete this logged message?')) {
+			return;
+		}
+		const organisationId = params.organisation;
+		const partyId = params.party;
+		busy = true;
+		error = null;
+		try {
+			const remaining = await deleteMessage(organisationId, logged.id);
+			if (organisationId === params.organisation && partyId === params.party) {
+				messages = remaining;
+			}
+		} catch (cause) {
+			error = message(cause);
+		} finally {
+			busy = false;
+		}
+	}
+
 	async function remove(shown: Party) {
-		if (!confirm(`Delete the contact "${shown.name}"?`)) {
+		if (!confirm(`Delete the contact "${shown.name}" and its logged messages?`)) {
 			return;
 		}
 		busy = true;
@@ -158,6 +210,49 @@
 		</section>
 
 		<section>
+			<h2>Conversation</h2>
+			{#if logging}
+				<MessageForm
+					channel={shown.identities[0]?.channel ?? 'email'}
+					onsave={log}
+					oncancel={() => {
+						logging = false;
+					}}
+				/>
+			{:else}
+				<button
+					type="button"
+					onclick={() => {
+						logging = true;
+					}}>Log a message</button
+				>
+			{/if}
+			{#each messages as logged (logged.id)}
+				<div class="message">
+					<div class="message-head">
+						<span class="muted">
+							{logged.direction === 'inbound' ? shown.name : 'We'} on {channelLabel(
+								logged.channel
+							)},
+							{formatDateTime(logged.sent_at)}
+						</span>
+						<button
+							type="button"
+							class="link"
+							disabled={busy}
+							onclick={() => {
+								void removeMessage(logged);
+							}}>Delete</button
+						>
+					</div>
+					<div class="notes">{logged.body}</div>
+				</div>
+			{:else}
+				<p class="muted">No messages logged yet.</p>
+			{/each}
+		</section>
+
+		<section>
 			<h2>Contracts</h2>
 			{#each contracts as contract (contract.id)}
 				<div class="contract">
@@ -213,6 +308,21 @@
 	.contract {
 		padding: 0.5rem 0;
 		border-bottom: 1px solid var(--border);
+	}
+
+	.message {
+		padding: 0.75rem 0;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.message:last-child {
+		border-bottom: none;
+	}
+
+	.message-head {
+		display: flex;
+		justify-content: space-between;
+		gap: 0.75rem;
 	}
 
 	ul {
