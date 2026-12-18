@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "insert into ledger_entries\n             (organisation_id, brand_id, campaign_id, group_id, occurred_on, amount_minor,\n              currency, counterparty, category, description, corrects_entry_id, recorded_by)\n         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)\n         returning id",
+  "query": "insert into ledger_entries\n             (organisation_id, brand_id, campaign_id, group_id, occurred_on, amount_minor,\n              currency, counterparty, party_id, category, description, corrects_entry_id,\n              recorded_by)\n         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)\n         returning id",
   "describe": {
     "columns": [
       {
@@ -25,6 +25,7 @@
         "Int8",
         "Text",
         "Text",
+        "Uuid",
         "Text",
         "Text",
         "Uuid",
@@ -35,5 +36,5 @@
       false
     ]
   },
-  "hash": "a5cf5206a45ed51d366fbc89331a487704363dd9d812fd6f4256f25f0bd003d1"
+  "hash": "cdda1bf19db006fc5bb105f17d786713f4a5f3071651a8889141e1998cd4a442"
 }

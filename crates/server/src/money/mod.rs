@@ -133,7 +133,7 @@ pub enum MoneyError {
     Database(#[from] sqlx::Error),
 }
 
-/// Maps a failed write that names a brand, campaign, group or entry: a
+/// Maps a failed write that names a brand, campaign, group, party or entry: a
 /// foreign key violation means one of them is not in this organisation.
 fn unknown_reference_or_database(error: sqlx::Error) -> MoneyError {
     let is_foreign_key_violation = error
