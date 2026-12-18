@@ -5,6 +5,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 use crate::contacts::ContactsError;
+use crate::contracts::ContractsError;
 use crate::money::MoneyError;
 use crate::planning::PlanningError;
 
@@ -55,7 +56,7 @@ impl From<PlanningError> for AppError {
                 Self::Conflict("A brand with that name already exists.")
             }
             PlanningError::InUse => Self::Conflict(
-                "This cannot be deleted while it has campaigns under it or recorded spend.",
+                "This cannot be deleted while it has campaigns under it, contracts or recorded spend.",
             ),
             PlanningError::GroupNameTaken => {
                 Self::Conflict("A group with that name already exists in the campaign.")
@@ -95,7 +96,20 @@ impl From<ContactsError> for AppError {
             ContactsError::IdentityTaken => {
                 Self::Conflict("That address or handle is already on a contact.")
             }
+            ContactsError::InUse => {
+                Self::Conflict("This contact cannot be deleted while it has contracts.")
+            }
             ContactsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<ContractsError> for AppError {
+    fn from(error: ContractsError) -> Self {
+        match error {
+            ContractsError::NotFound => Self::NotFound,
+            ContractsError::InvalidFee => Self::Invalid(error.to_string()),
+            ContractsError::Database(error) => Self::Database(error),
         }
     }
 }

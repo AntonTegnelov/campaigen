@@ -182,6 +182,9 @@ pub enum ContactsError {
     /// `other`.
     #[error("the address or handle already belongs to a party")]
     IdentityTaken,
+    /// Contracts still refer to the party.
+    #[error("still in use")]
+    InUse,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -370,7 +373,14 @@ pub async fn delete(db: &PgPool, organisation_id: Uuid, id: Uuid) -> Result<(), 
         id
     )
     .execute(db)
-    .await?;
+    .await
+    .map_err(|error| {
+        if violates(&error, &ErrorKind::ForeignKeyViolation) {
+            ContactsError::InUse
+        } else {
+            ContactsError::Database(error)
+        }
+    })?;
     if deleted.rows_affected() == 0 {
         return Err(ContactsError::NotFound);
     }
