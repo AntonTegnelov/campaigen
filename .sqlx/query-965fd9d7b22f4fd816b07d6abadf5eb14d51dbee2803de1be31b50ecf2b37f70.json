@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select g.id, g.name, c.name as campaign_name, b.name as brand_name\n             from campaign_groups g\n             join campaigns c on c.id = g.campaign_id\n             join brands b on b.id = c.brand_id\n             where g.organisation_id = $1\n             order by lower(b.name), lower(c.name), lower(g.name), g.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "campaign_groups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "campaign_groups",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "campaign_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "campaigns",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "brand_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "brands",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "965fd9d7b22f4fd816b07d6abadf5eb14d51dbee2803de1be31b50ecf2b37f70"
+}

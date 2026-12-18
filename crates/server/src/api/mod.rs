@@ -2,6 +2,7 @@
 //! other systems.
 
 mod contacts;
+mod contracts;
 mod money;
 mod planning;
 mod tasks;
@@ -33,6 +34,7 @@ pub fn router() -> Router<AppState> {
             "/api/v1/organisations/{organisation_id}",
             planning::router()
                 .merge(contacts::router())
+                .merge(contracts::router())
                 .merge(money::router())
                 .merge(tasks::router())
                 .merge(timeline::router()),

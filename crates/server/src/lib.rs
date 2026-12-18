@@ -7,6 +7,7 @@ pub mod api;
 pub mod app;
 pub mod auth;
 pub mod contacts;
+pub mod contracts;
 mod db;
 pub mod error;
 pub mod money;

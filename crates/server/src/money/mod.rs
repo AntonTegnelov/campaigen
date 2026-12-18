@@ -37,7 +37,7 @@ impl Currency {
 
     /// A code read back from the database, where a check constraint keeps
     /// it valid.
-    fn stored(raw: &str) -> Self {
+    pub(crate) fn stored(raw: &str) -> Self {
         Self::parse(raw).expect("the currency check constraint keeps stored codes valid")
     }
 

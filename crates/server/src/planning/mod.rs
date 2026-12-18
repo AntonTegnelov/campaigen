@@ -28,8 +28,9 @@ pub enum PlanningError {
     NotFound,
     #[error("a brand with that name already exists")]
     BrandNameTaken,
-    /// Something else still refers to it: campaigns under a brand, or
-    /// recorded spend, which the append-only ledger keeps for good.
+    /// Something else still refers to it: campaigns under a brand,
+    /// contracts, or recorded spend, which the append-only ledger keeps for
+    /// good.
     #[error("still in use")]
     InUse,
     #[error("a group with that name already exists in the campaign")]

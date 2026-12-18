@@ -45,6 +45,42 @@ pub enum Due {
     },
 }
 
+impl Due {
+    /// The due date and due day columns, one of them set at most.
+    pub(crate) fn columns(self) -> (Option<Date>, Option<i32>) {
+        match self {
+            Self::Unscheduled => (None, None),
+            Self::Date { on } => (Some(on.date()), None),
+            Self::CampaignDay { day } => (None, Some(days_column(day))),
+        }
+    }
+
+    pub(crate) fn stored(due_on: Option<Date>, due_day: Option<i32>) -> Self {
+        match (due_on, due_day) {
+            (None, None) => Self::Unscheduled,
+            (Some(on), None) => Self::Date {
+                on: PlanDate::stored(on),
+            },
+            (None, Some(day)) => Self::CampaignDay {
+                day: stored_days(day),
+            },
+            (Some(_), Some(_)) => unreachable!("a check constraint keeps one due column at most"),
+        }
+    }
+
+    /// The date it falls on, which for a campaign day is known once the
+    /// campaign has a start date.
+    pub(crate) fn falls_on(self, campaign_starts_on: Option<Date>) -> Option<Date> {
+        match self {
+            Self::Unscheduled => None,
+            Self::Date { on } => Some(on.date()),
+            Self::CampaignDay { day } => {
+                campaign_starts_on.map(|starts_on| PlanDate::stored(starts_on).day(day))
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct Task {
@@ -128,23 +164,8 @@ impl TaskRow {
             },
             _ => unreachable!("a check constraint keeps exactly one of brand and campaign set"),
         };
-        let due = match (self.due_on, self.due_day) {
-            (None, None) => Due::Unscheduled,
-            (Some(on), None) => Due::Date {
-                on: PlanDate::stored(on),
-            },
-            (None, Some(day)) => Due::CampaignDay {
-                day: stored_days(day),
-            },
-            (Some(_), Some(_)) => unreachable!("a check constraint keeps one due column at most"),
-        };
-        let due_on = match due {
-            Due::Unscheduled => None,
-            Due::Date { on } => Some(on.date()),
-            Due::CampaignDay { day } => self
-                .campaign_starts_on
-                .map(|starts_on| PlanDate::stored(starts_on).day(day)),
-        };
+        let due = Due::stored(self.due_on, self.due_day);
+        let due_on = due.falls_on(self.campaign_starts_on);
         let assignee = self
             .assignee_id
             .zip(self.assignee_email)
@@ -225,12 +246,10 @@ fn columns(input: &TaskInput) -> Result<TaskColumns, PlanningError> {
             group_id,
         } => (None, Some(campaign_id), phase_id, group_id),
     };
-    let (due_on, due_day) = match input.due {
-        Due::Unscheduled => (None, None),
-        Due::Date { on } => (Some(on.date()), None),
-        Due::CampaignDay { day } if campaign_id.is_some() => (None, Some(days_column(day))),
-        Due::CampaignDay { .. } => return Err(PlanningError::CampaignDayWithoutCampaign),
-    };
+    if matches!(input.due, Due::CampaignDay { .. }) && campaign_id.is_none() {
+        return Err(PlanningError::CampaignDayWithoutCampaign);
+    }
+    let (due_on, due_day) = input.due.columns();
     Ok(TaskColumns {
         brand_id,
         campaign_id,

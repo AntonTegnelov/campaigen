@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update contracts\n         set party_id = $3, group_id = $4, fee_minor = $5, currency = $6, terms = $7, status = $8\n         where organisation_id = $1 and id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f054e8b2743444e3550f0d7105850592fd867dba5efd315e8910b849538f180f"
+}

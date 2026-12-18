@@ -1,0 +1,114 @@
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use uuid::Uuid;
+
+use super::{ItemPath, JsonBody, MemberOf};
+use crate::app::AppState;
+use crate::contracts::{self, Contract, ContractBoard, ContractInput, DeliverableInput};
+use crate::error::AppError;
+
+/// Routes relative to `/api/v1/organisations/{organisation_id}`. Every
+/// change answers with the refreshed contract board.
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/contracts", get(get_board).post(create_contract))
+        .route(
+            "/contracts/{id}",
+            put(update_contract).delete(delete_contract),
+        )
+        .route("/contracts/{id}/deliverables", post(add_deliverable))
+        .route(
+            "/deliverables/{id}",
+            put(update_deliverable).delete(delete_deliverable),
+        )
+        .route("/parties/{id}/contracts", get(contracts_of_party))
+}
+
+async fn fresh_board(
+    state: &AppState,
+    organisation_id: Uuid,
+) -> Result<Json<ContractBoard>, AppError> {
+    Ok(Json(contracts::board(&state.db, organisation_id).await?))
+}
+
+async fn get_board(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+) -> Result<Json<ContractBoard>, AppError> {
+    fresh_board(&state, organisation_id).await
+}
+
+async fn contracts_of_party(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Vec<Contract>>, AppError> {
+    Ok(Json(
+        contracts::of_party(&state.db, organisation_id, id).await?,
+    ))
+}
+
+async fn create_contract(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    JsonBody(input): JsonBody<ContractInput>,
+) -> Result<(StatusCode, Json<ContractBoard>), AppError> {
+    contracts::create(&state.db, organisation_id, &input).await?;
+    Ok((
+        StatusCode::CREATED,
+        fresh_board(&state, organisation_id).await?,
+    ))
+}
+
+async fn update_contract(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<ContractInput>,
+) -> Result<Json<ContractBoard>, AppError> {
+    contracts::update(&state.db, organisation_id, id, &input).await?;
+    fresh_board(&state, organisation_id).await
+}
+
+async fn delete_contract(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<ContractBoard>, AppError> {
+    contracts::delete(&state.db, organisation_id, id).await?;
+    fresh_board(&state, organisation_id).await
+}
+
+async fn add_deliverable(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id: contract_id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<DeliverableInput>,
+) -> Result<(StatusCode, Json<ContractBoard>), AppError> {
+    contracts::add_deliverable(&state.db, organisation_id, contract_id, &input).await?;
+    Ok((
+        StatusCode::CREATED,
+        fresh_board(&state, organisation_id).await?,
+    ))
+}
+
+async fn update_deliverable(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<DeliverableInput>,
+) -> Result<Json<ContractBoard>, AppError> {
+    contracts::update_deliverable(&state.db, organisation_id, id, &input).await?;
+    fresh_board(&state, organisation_id).await
+}
+
+async fn delete_deliverable(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<ContractBoard>, AppError> {
+    contracts::delete_deliverable(&state.db, organisation_id, id).await?;
+    fresh_board(&state, organisation_id).await
+}

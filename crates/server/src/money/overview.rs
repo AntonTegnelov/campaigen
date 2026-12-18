@@ -1,4 +1,4 @@
-//! The budget overview: planned and spent money added up through the
+//! The budget overview: planned, committed and spent money added up through the
 //! planning hierarchy (group, campaign, brand, organisation). Totals are
 //! computed on every request, never stored.
 
@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::budget_lines::{self, BudgetLine};
 use super::ledger::{self, LedgerEntry};
 use super::{Money, Target, totals_by_currency};
+use crate::contracts::{self, Commitment};
 use crate::planning::brands::{self, Brand};
 use crate::planning::campaigns::{self, Campaign};
 use crate::planning::groups::{self, GroupInCampaign};
@@ -20,6 +21,8 @@ use crate::planning::groups::{self, GroupInCampaign};
 #[ts(export)]
 pub struct Totals {
     pub planned: Vec<Money>,
+    /// The fees of signed contracts.
+    pub committed: Vec<Money>,
     pub spent: Vec<Money>,
 }
 
@@ -73,6 +76,7 @@ pub async fn overview(db: &PgPool, organisation_id: Uuid) -> Result<BudgetOvervi
         &campaigns::list(&mut *tx, organisation_id).await?,
         &groups::list_in_organisation(&mut *tx, organisation_id).await?,
         budget_lines::list(&mut *tx, organisation_id).await?,
+        &contracts::commitments(&mut *tx, organisation_id).await?,
         ledger::list(&mut *tx, organisation_id).await?,
     );
     tx.commit().await?;
@@ -90,6 +94,7 @@ fn summarise(
     campaigns: &[Campaign],
     groups: &[GroupInCampaign],
     lines: Vec<BudgetLine>,
+    commitments: &[Commitment],
     entries: Vec<LedgerEntry>,
 ) -> BudgetOverview {
     let brand_of_campaign: HashMap<Uuid, Uuid> = campaigns
@@ -121,6 +126,13 @@ fn summarise(
         .iter()
         .map(|line| (line, place(line.target)))
         .collect();
+    let placed_commitments: Vec<(&Commitment, Target, Placement)> = commitments
+        .iter()
+        .map(|commitment| {
+            let target = Target::Group(commitment.group_id);
+            (commitment, target, place(target))
+        })
+        .collect();
     let placed_entries: Vec<(&LedgerEntry, Placement)> = entries
         .iter()
         .map(|entry| (entry, place(entry.target)))
@@ -131,6 +143,12 @@ fn summarise(
                 .iter()
                 .filter(|(line, placement)| include(line.target, placement))
                 .map(|(line, _)| &line.amount),
+        ),
+        committed: totals_by_currency(
+            placed_commitments
+                .iter()
+                .filter(|(_, target, placement)| include(*target, placement))
+                .map(|(commitment, _, _)| &commitment.fee),
         ),
         spent: totals_by_currency(
             placed_entries
