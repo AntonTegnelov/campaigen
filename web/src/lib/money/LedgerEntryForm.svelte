@@ -122,7 +122,16 @@
 		{/if}
 		<label>
 			Paid to or received from
-			<input bind:value={counterparty} required maxlength="200" pattern={nonBlank} />
+			<input
+				bind:value={counterparty}
+				required
+				maxlength="200"
+				pattern={nonBlank}
+				oninput={() => {
+					// A name typed by hand is no longer the chosen contact's.
+					partyId = '';
+				}}
+			/>
 		</label>
 	</div>
 	<label>

@@ -179,7 +179,7 @@ pub async fn record(
     }
     if let Some(corrected_id) = input.corrects_entry_id {
         let corrected = sqlx::query!(
-            "select currency, brand_id, campaign_id, group_id from ledger_entries
+            "select currency, brand_id, campaign_id, group_id, party_id from ledger_entries
              where organisation_id = $1 and id = $2",
             organisation_id,
             corrected_id
@@ -200,6 +200,11 @@ pub async fn record(
         if corrected_target != input.target {
             return Err(MoneyError::InvalidCorrection(
                 "a correction is charged to what the entry it corrects was charged to",
+            ));
+        }
+        if corrected.party_id != input.party_id {
+            return Err(MoneyError::InvalidCorrection(
+                "a correction names the party of the entry it corrects",
             ));
         }
     }

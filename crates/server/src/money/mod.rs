@@ -124,7 +124,8 @@ pub enum MoneyError {
     NotFound,
     #[error("{0}")]
     InvalidAmount(&'static str),
-    /// A correction must use the corrected entry's currency and target.
+    /// A correction must use the corrected entry's currency, target and
+    /// party.
     #[error("{0}")]
     InvalidCorrection(&'static str),
     #[error("the entry has already been corrected")]

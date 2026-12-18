@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select currency, brand_id, campaign_id, group_id from ledger_entries\n             where organisation_id = $1 and id = $2",
+  "query": "select currency, brand_id, campaign_id, group_id, party_id from ledger_entries\n             where organisation_id = $1 and id = $2",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,17 @@
             "name": "group_id"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "party_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ledger_entries",
+            "name": "party_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -58,8 +69,9 @@
       false,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "4adbaca44bd7de181aa6b19a2a9e55a7605fff5a0ff1147ec89ef88f9b1e61b0"
+  "hash": "18f0e2ed2f462701b63667d054c57afdb6b33f44b0f157e30728225e645dd1fe"
 }

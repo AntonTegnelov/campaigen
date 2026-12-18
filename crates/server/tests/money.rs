@@ -559,3 +559,47 @@ async fn a_party_with_recorded_spend_cannot_be_deleted(db: PgPool) {
         yara.as_str()
     );
 }
+
+#[sqlx::test]
+async fn a_correction_names_the_party_of_the_entry_it_corrects(db: PgPool) {
+    let plan = plan(&db).await;
+    let yara = add_party(&plan, &plan.parabel, "Yara").await;
+    let alva = add_party(&plan, &plan.parabel, "Alva").await;
+    let recorded = plan.record_paid_to(&yara).await;
+    let entry = recorded.body["entries"][0]["id"].as_str().unwrap();
+    let correction = |party: Value| {
+        json!({
+            "target": { "kind": "group", "id": plan.group },
+            "occurred_on": "2027-03-02",
+            "amount": money(-5_000, "SEK"),
+            "counterparty": "Yara",
+            "party_id": party,
+            "category": "creator_fees",
+            "description": "",
+            "corrects_entry_id": entry
+        })
+    };
+    let uri = format!("{}/ledger", plan.parabel);
+
+    let to_another = plan
+        .member
+        .call("POST", &uri, Some(correction(json!(alva))))
+        .await;
+    let to_nobody = plan
+        .member
+        .call("POST", &uri, Some(correction(Value::Null)))
+        .await;
+    let to_the_same = plan
+        .member
+        .call("POST", &uri, Some(correction(json!(yara))))
+        .await;
+
+    assert_eq!(to_another.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(to_nobody.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        to_the_same.status,
+        StatusCode::CREATED,
+        "{}",
+        to_the_same.body
+    );
+}
