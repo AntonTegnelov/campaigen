@@ -11,6 +11,9 @@ import type { LedgerEntryInput } from './generated/LedgerEntryInput';
 import type { TaskBoard } from './generated/TaskBoard';
 import type { TaskInput } from './generated/TaskInput';
 import type { Me } from './generated/Me';
+import type { Party } from './generated/Party';
+import type { PartyInput } from './generated/PartyInput';
+import type { PartyStage } from './generated/PartyStage';
 import type { PhaseInput } from './generated/PhaseInput';
 import type { PhaseOrder } from './generated/PhaseOrder';
 import type { SwitchOrganisation } from './generated/SwitchOrganisation';
@@ -277,4 +280,32 @@ export function pinTask(
 	pinned: boolean
 ): Promise<BrandTimeline> {
 	return sendJson('PUT', organisationPath(organisationId, `/tasks/${id}/pinned`), { pinned });
+}
+
+export function listParties(organisationId: string): Promise<Party[]> {
+	return sendJson('GET', organisationPath(organisationId, '/parties'));
+}
+
+export function getParty(organisationId: string, id: string): Promise<Party> {
+	return sendJson('GET', organisationPath(organisationId, `/parties/${id}`));
+}
+
+export function createParty(organisationId: string, input: PartyInput): Promise<Party> {
+	return sendJson('POST', organisationPath(organisationId, '/parties'), input);
+}
+
+export function updateParty(organisationId: string, id: string, input: PartyInput): Promise<Party> {
+	return sendJson('PUT', organisationPath(organisationId, `/parties/${id}`), input);
+}
+
+export function setPartyStage(
+	organisationId: string,
+	id: string,
+	stage: PartyStage
+): Promise<Party[]> {
+	return sendJson('PUT', organisationPath(organisationId, `/parties/${id}/pipeline-stage`), stage);
+}
+
+export async function deleteParty(organisationId: string, id: string): Promise<void> {
+	await send(organisationPath(organisationId, `/parties/${id}`), { method: 'DELETE' });
 }

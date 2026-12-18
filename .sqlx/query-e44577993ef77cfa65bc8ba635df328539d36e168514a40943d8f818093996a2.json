@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update parties set kind = $3, name = $4, notes = $5, pipeline_stage = $6\n         where organisation_id = $1 and id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e44577993ef77cfa65bc8ba635df328539d36e168514a40943d8f818093996a2"
+}
