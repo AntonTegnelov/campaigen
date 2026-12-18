@@ -178,7 +178,8 @@ pub struct PartyStage {
 pub enum ContactsError {
     #[error("not found")]
     NotFound,
-    /// An address or handle leads to one party only.
+    /// An address or handle leads to one party only, except on the channel
+    /// `other`.
     #[error("the address or handle already belongs to a party")]
     IdentityTaken,
     #[error(transparent)]

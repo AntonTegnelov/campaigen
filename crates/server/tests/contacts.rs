@@ -167,6 +167,28 @@ async fn the_same_handle_on_another_channel_is_another_identity(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn parties_may_share_a_handle_on_the_other_channel(db: PgPool) {
+    let member = Member::of(&db, &[PARABEL]).await;
+    let parabel = member.organisation(PARABEL).await;
+    let on_some_service = json!([{ "channel": "other", "handle": "yara" }]);
+    created(
+        &member,
+        &parabel,
+        party("Yara", None, on_some_service.clone()),
+    )
+    .await;
+
+    let second = create(
+        &member,
+        &parabel,
+        party("Another Yara", None, on_some_service),
+    )
+    .await;
+
+    assert_eq!(second.status, StatusCode::CREATED);
+}
+
+#[sqlx::test]
 async fn a_party_moves_between_pipeline_stages_and_off_the_pipeline(db: PgPool) {
     let member = Member::of(&db, &[PARABEL]).await;
     let parabel = member.organisation(PARABEL).await;

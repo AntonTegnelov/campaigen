@@ -29,7 +29,9 @@ create table party_identities (
 );
 
 -- An address or handle leads to one party, so a message from it can be
--- filed without asking.
+-- filed without asking. The channel "other" stands for many services, where
+-- two parties may well share a handle.
 create unique index party_identities_one_party
-    on party_identities (organisation_id, channel, lower(handle));
+    on party_identities (organisation_id, channel, lower(handle))
+    where channel <> 'other';
 create index party_identities_party on party_identities (party_id);

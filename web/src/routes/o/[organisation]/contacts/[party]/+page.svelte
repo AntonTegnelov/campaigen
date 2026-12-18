@@ -48,6 +48,9 @@
 					}
 				})
 				.catch((cause: unknown) => {
+					if (organisationId !== params.organisation || partyId !== params.party) {
+						return;
+					}
 					if (cause instanceof ApiError && cause.status === 404) {
 						missing = true;
 					} else {
@@ -112,7 +115,7 @@
 				<p class="muted">{kindLabel(shown.kind)}, {stageLabel}</p>
 				{#if shown.identities.length > 0}
 					<ul>
-						{#each shown.identities as identity (`${identity.channel}:${identity.handle}`)}
+						{#each shown.identities as identity, index (index)}
 							<li>{describeIdentity(identity)}</li>
 						{/each}
 					</ul>
