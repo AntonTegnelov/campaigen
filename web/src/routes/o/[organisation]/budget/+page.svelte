@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { BoardRequests } from '#lib/board.ts';
 	import { resolve } from '$app/paths';
 	import {
 		createBudgetLine,
@@ -33,12 +34,26 @@
 	let editing: Editing = $state(null);
 	let busy = $state(false);
 	let error: string | null = $state(null);
-	let latestRequest = 0;
 
 	/** The organisation in the URL, if the user is a member of it. */
 	const organisation = $derived(
 		session.me?.organisations.find((candidate) => candidate.id === params.organisation)
 	);
+
+	const requests = new BoardRequests<BudgetOverview>({
+		read: getBudget,
+		organisation: () => params.organisation,
+		show: (next) => {
+			overview = next;
+		},
+		showError: (next) => {
+			error = next;
+		},
+		setBusy: (next) => {
+			busy = next;
+		}
+	});
+
 	const targets = $derived(overview ? targetOptions(overview) : []);
 	const targetLabels = $derived(new Map(targets.map((option) => [option.key, option.label])));
 
@@ -61,32 +76,6 @@
 		return cause instanceof Error ? cause.message : String(cause);
 	}
 
-	/** Sends a request answering with the overview; only the newest answer is shown. */
-	async function request(
-		action: (organisationId: string) => Promise<BudgetOverview>,
-		isChange = true
-	) {
-		const number = ++latestRequest;
-		const organisationId = params.organisation;
-		const next = await action(organisationId);
-		if (organisationId !== params.organisation) {
-			return;
-		}
-		if (number === latestRequest) {
-			overview = next;
-		} else if (isChange) {
-			// A newer request may have been answered from a snapshot taken before
-			// this change committed; read again so the page shows both.
-			refresh();
-		}
-	}
-
-	function refresh() {
-		request(getBudget, false).catch((cause: unknown) => {
-			error = message(cause);
-		});
-	}
-
 	$effect(() => {
 		if (organisation) {
 			const organisationId = organisation.id;
@@ -94,7 +83,7 @@
 			parties = [];
 			editing = null;
 			error = null;
-			refresh();
+			requests.refresh();
 			listParties(organisationId)
 				.then((loaded) => {
 					if (organisationId === params.organisation) {
@@ -107,27 +96,13 @@
 		}
 	});
 
-	/** Runs a change; when it fails, shows the error beside the current state. */
-	async function change(action: (organisationId: string) => Promise<BudgetOverview>) {
-		busy = true;
-		error = null;
-		try {
-			await request(action);
-		} catch (cause) {
-			error = message(cause);
-			refresh();
-		} finally {
-			busy = false;
-		}
-	}
-
 	/**
 	 * Saves through a form, which shows the error if saving fails. Closes the
 	 * form only if no other form was opened while saving.
 	 */
 	async function saveFromForm(action: (organisationId: string) => Promise<BudgetOverview>) {
 		const savingFrom = editing;
-		await request(action);
+		await requests.save(action);
 		if (editing === savingFrom) {
 			editing = null;
 		}
@@ -135,14 +110,14 @@
 
 	function removeLine(line: BudgetLine) {
 		if (confirm(`Delete the budget line "${line.name}"?`)) {
-			void change((organisationId) => deleteBudgetLine(organisationId, line.id));
+			void requests.change((organisationId) => deleteBudgetLine(organisationId, line.id));
 		}
 	}
 
 	function correct(entry: LedgerEntry) {
 		const amount = formatMoney(entry.amount);
 		if (confirm(`Record a correction that cancels ${amount} to ${entry.counterparty}?`)) {
-			void change((organisationId) =>
+			void requests.change((organisationId) =>
 				recordLedgerEntry(organisationId, {
 					target: entry.target,
 					occurred_on: entry.occurred_on,

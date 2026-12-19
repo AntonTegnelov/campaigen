@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { BoardRequests } from '#lib/board.ts';
 	import { resolve } from '$app/paths';
 	import { createParty, listParties, setPartyStage } from '#lib/api/client.ts';
 	import type { Party } from '#lib/api/generated/Party.ts';
@@ -17,47 +18,34 @@
 	let error: string | null = $state(null);
 	/** The id of the card being dragged to another stage. */
 	let draggedId: string | null = $state(null);
-	let latestRequest = 0;
 
 	/** The organisation in the URL, if the user is a member of it. */
 	const organisation = $derived(
 		session.me?.organisations.find((candidate) => candidate.id === params.organisation)
 	);
-	const offPipeline = $derived(parties?.filter((party) => party.pipeline_stage === null) ?? []);
 
-	function message(cause: unknown): string {
-		return cause instanceof Error ? cause.message : String(cause);
-	}
-
-	/** Sends a request answering with the parties; only the newest answer is shown. */
-	async function request(action: (organisationId: string) => Promise<Party[]>, isChange = true) {
-		const number = ++latestRequest;
-		const organisationId = params.organisation;
-		const next = await action(organisationId);
-		if (organisationId !== params.organisation) {
-			return;
-		}
-		if (number === latestRequest) {
+	const requests = new BoardRequests<Party[]>({
+		read: listParties,
+		organisation: () => params.organisation,
+		show: (next) => {
 			parties = next;
-		} else if (isChange) {
-			// A newer request may have been answered from a snapshot taken before
-			// this change committed; read again so the page shows both.
-			refresh();
+		},
+		showError: (next) => {
+			error = next;
+		},
+		setBusy: (next) => {
+			busy = next;
 		}
-	}
+	});
 
-	function refresh() {
-		request(listParties, false).catch((cause: unknown) => {
-			error = message(cause);
-		});
-	}
+	const offPipeline = $derived(parties?.filter((party) => party.pipeline_stage === null) ?? []);
 
 	$effect(() => {
 		if (organisation) {
 			parties = null;
 			adding = false;
 			error = null;
-			refresh();
+			requests.refresh();
 		}
 	});
 
@@ -70,18 +58,9 @@
 		if (party.pipeline_stage === stage) {
 			return;
 		}
-		busy = true;
-		error = null;
-		try {
-			await request((organisationId) =>
-				setPartyStage(organisationId, party.id, { pipeline_stage: stage })
-			);
-		} catch (cause) {
-			error = message(cause);
-			refresh();
-		} finally {
-			busy = false;
-		}
+		await requests.change((organisationId) =>
+			setPartyStage(organisationId, party.id, { pipeline_stage: stage })
+		);
 	}
 
 	function dropInto(stage: PipelineStage) {
@@ -98,7 +77,7 @@
 		await createParty(organisationId, input);
 		adding = false;
 		if (organisationId === params.organisation) {
-			refresh();
+			requests.refresh();
 		}
 	}
 </script>

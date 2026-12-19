@@ -32,7 +32,7 @@ You are done when the definition of done in docs/run.md holds. Then update the "
    - `cargo clippy --locked --all-targets`
    - `rm -rf web/src/lib/api/generated && cargo test --locked`, then `git status --porcelain -- web/src/lib/api/generated` is empty
    - `cargo sqlx prepare --workspace -- --locked --all-targets`, then `git status --porcelain -- .sqlx` is empty
-   - in `web`: `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm check`, `pnpm build`
+   - in `web`: `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm check`, `pnpm test`, `pnpm build`
 
    A change to the web app is also looked at in a headless browser, not only type-checked.
 4. **Review:** run `claude-review <number>` once, decide each finding once (fix, issue, or decline), reply to each.

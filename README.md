@@ -34,7 +34,7 @@ Web app:
 ```sh
 cd web
 pnpm install
-pnpm lint && pnpm check
+pnpm lint && pnpm check && pnpm test
 pnpm dev                       # proxies /api and /auth to the server on :8080
 ```
 
