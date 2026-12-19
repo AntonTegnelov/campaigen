@@ -219,28 +219,28 @@ pub async fn search(
     )
     .fetch_all(db)
     .await?;
+    let identities = contacts::email_identities(db, organisation_id).await?;
+    let contact_addresses: Vec<String> = identities
+        .iter()
+        .map(|(address, _)| address.clone())
+        .collect();
     let mail = sqlx::query!(
         r#"select ml.id, ml.participants, ml.sent_at,
                   ts_headline('simple', ml.subject || E'\n' || ml.body, q,
                               'StartSel="",StopSel="",MaxWords=30,MinWords=12') as "snippet!",
                   ts_rank(to_tsvector('simple', ml.subject || ' ' || ml.body), q) as "rank!"
            from mail ml, websearch_to_tsquery('simple', $2) q
-           where ml.organisation_id = $1
+           where ml.organisation_id = $1 and ml.participants && $4::text[]
              and to_tsvector('simple', ml.subject || ' ' || ml.body) @@ q
            order by 5 desc, ml.sent_at desc, ml.id
            limit $3"#,
         organisation_id,
         text,
-        limit
+        limit,
+        &contact_addresses
     )
     .fetch_all(db)
     .await?;
-
-    let addresses: Vec<String> = mail
-        .iter()
-        .flat_map(|row| row.participants.iter().cloned())
-        .collect();
-    let parties = contacts::parties_by_email(db, organisation_id, &addresses).await?;
 
     let mut matches: Vec<MessageMatch> = logged
         .into_iter()
@@ -254,7 +254,7 @@ pub async fn search(
         })
         .collect();
     for row in mail {
-        let mut on_mail: Vec<Uuid> = parties
+        let mut on_mail: Vec<Uuid> = identities
             .iter()
             .filter(|(address, _)| row.participants.contains(address))
             .map(|&(_, party_id)| party_id)

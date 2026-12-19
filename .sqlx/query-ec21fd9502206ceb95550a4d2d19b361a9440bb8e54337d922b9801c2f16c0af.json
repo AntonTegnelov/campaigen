@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select ml.id, ml.participants, ml.sent_at,\n                  ts_headline('simple', ml.subject || E'\\n' || ml.body, q,\n                              'StartSel=\"\",StopSel=\"\",MaxWords=30,MinWords=12') as \"snippet!\",\n                  ts_rank(to_tsvector('simple', ml.subject || ' ' || ml.body), q) as \"rank!\"\n           from mail ml, websearch_to_tsquery('simple', $2) q\n           where ml.organisation_id = $1\n             and to_tsvector('simple', ml.subject || ' ' || ml.body) @@ q\n           order by 5 desc, ml.sent_at desc, ml.id\n           limit $3",
+  "query": "select ml.id, ml.participants, ml.sent_at,\n                  ts_headline('simple', ml.subject || E'\\n' || ml.body, q,\n                              'StartSel=\"\",StopSel=\"\",MaxWords=30,MinWords=12') as \"snippet!\",\n                  ts_rank(to_tsvector('simple', ml.subject || ' ' || ml.body), q) as \"rank!\"\n           from mail ml, websearch_to_tsquery('simple', $2) q\n           where ml.organisation_id = $1 and ml.participants && $4::text[]\n             and to_tsvector('simple', ml.subject || ' ' || ml.body) @@ q\n           order by 5 desc, ml.sent_at desc, ml.id\n           limit $3",
   "describe": {
     "columns": [
       {
@@ -53,7 +53,8 @@
       "Left": [
         "Uuid",
         "Text",
-        "Int8"
+        "Int8",
+        "TextArray"
       ]
     },
     "nullable": [
@@ -64,5 +65,5 @@
       null
     ]
   },
-  "hash": "d3c4ca8489c3be97781f0db92e042369468535775902c70c008aeced83475058"
+  "hash": "ec21fd9502206ceb95550a4d2d19b361a9440bb8e54337d922b9801c2f16c0af"
 }

@@ -390,3 +390,32 @@ async fn mail_no_contact_was_on_is_not_found(db: PgPool) {
 
     assert_eq!(search(&studio, "strangers").await, Vec::<Value>::new());
 }
+
+#[sqlx::test]
+async fn mail_with_a_contact_on_it_is_found_however_much_other_mail_matches(db: PgPool) {
+    let studio = studio(&db).await;
+    let yara = studio.add_contact("Yara", &["yara@example.com"]).await;
+    let mut page: Vec<FetchedMail> = (0..60)
+        .map(|n| {
+            mail(
+                &format!("news{n}"),
+                "news@letter.test",
+                &[STUDIO],
+                "Friday! Friday! Friday!",
+            )
+        })
+        .collect();
+    page.push(mail("m1", "yara@example.com", &[STUDIO], "See you friday"));
+    studio
+        .sync(&db, &FakeMailbox::new(vec![page]))
+        .await
+        .unwrap();
+
+    let found = search(&studio, "friday").await;
+
+    let parties: Vec<&str> = found
+        .iter()
+        .map(|hit| hit["party_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(parties, [yara.as_str()]);
+}

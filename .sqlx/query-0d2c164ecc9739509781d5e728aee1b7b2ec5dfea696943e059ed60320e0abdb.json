@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select lower(handle) as \"address!\", party_id from party_identities\n           where organisation_id = $1 and channel = 'email' and lower(handle) = any($2)",
+  "query": "select lower(handle) as \"address!\", party_id from party_identities\n           where organisation_id = $1 and channel = 'email'",
   "describe": {
     "columns": [
       {
@@ -23,8 +23,7 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "TextArray"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -32,5 +31,5 @@
       false
     ]
   },
-  "hash": "428e8c1f45a23182b00a59cd278b61290cde61c9eaec9573cd4a68fb57a64277"
+  "hash": "0d2c164ecc9739509781d5e728aee1b7b2ec5dfea696943e059ed60320e0abdb"
 }
