@@ -10,8 +10,10 @@ axum = "0.8.9"
 axum-extra = { version = "0.12.6", features = ["cookie"] }
 base64 = "0.23.1"
 clap = { version = "4.6.10", features = ["derive", "env"] }
+mailparse = "0.19.0"
 openidconnect = "4.1.0"
 rand = "0.10.4"
+reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.3"

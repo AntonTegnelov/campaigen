@@ -2,6 +2,14 @@
 
 Choices taken during runs (see [run.md](run.md)), newest first. Each says what was chosen and why, so a later run does not reopen it without new evidence.
 
+## Gmail: raw messages parsed with mailparse, the last year imported
+
+The Gmail mailbox fetches each message in raw form and parses it with the `mailparse` crate (0BSD), so encoded headers, multipart bodies and character sets are read by one tested parser instead of by hand. A message's text is its plain-text part, or its HTML part with the markup removed. The first sync imports the last 365 days of mail without drafts, then follows Gmail's history from where the import started; when Gmail no longer keeps that history (about a week), the import starts again and mail already kept stays once. Older mail stays in Gmail; the window is one constant in `channels::gmail`.
+
+A send that Gmail refused (a 4xx answer, or no connection) is reported as not sent. A send that Gmail did not confirm (a 5xx answer, a timeout or a broken connection after the request went out) is reported as unconfirmed, so the draft says it may have gone out. A 401 means the connection was revoked.
+
+The adapter's tests run against a fake Gmail API on localhost that answers in the documented shapes, with hand-written mail in `tests/fixtures/gmail`. Nothing was captured from a live account: there is no access to one.
+
 ## Discord: conversations are pasted in by hand
 
 Discord gives a bot only the servers it is in and the messages sent to the bot itself; reading a person's own DMs needs a self-bot, which breaks Discord's terms and risks the account ([plan.md](plan.md), "Integration realities"). Creators talk to people, not to a studio bot, so a bot would see little of the real conversation. Campaigen therefore files a Discord conversation that a member pastes on the contact's page. A studio bot can be added beside it later without changing how messages are stored. Open decision 1 of `plan.md` is answered with this default; Anton can overrule it in [questions.md](questions.md).

@@ -16,6 +16,7 @@ use crate::db::violates;
 use crate::text::Body;
 
 pub mod drafts;
+pub mod gmail;
 pub mod mail;
 
 /// Which way a message went, seen from the organisation.
