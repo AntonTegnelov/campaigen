@@ -15,6 +15,10 @@ import type { LedgerEntryInput } from './generated/LedgerEntryInput';
 import type { TaskBoard } from './generated/TaskBoard';
 import type { TaskInput } from './generated/TaskInput';
 import type { Me } from './generated/Me';
+import type { DraftsAndConversation } from './generated/DraftsAndConversation';
+import type { MailboxSummary } from './generated/MailboxSummary';
+import type { MailDraft } from './generated/MailDraft';
+import type { MailDraftInput } from './generated/MailDraftInput';
 import type { Message } from './generated/Message';
 import type { MessageInput } from './generated/MessageInput';
 import type { Party } from './generated/Party';
@@ -388,4 +392,41 @@ export function logMessage(
 
 export function deleteMessage(organisationId: string, id: string): Promise<Message[]> {
 	return sendJson('DELETE', organisationPath(organisationId, `/messages/${id}`));
+}
+
+export function listMailboxes(organisationId: string): Promise<MailboxSummary[]> {
+	return sendJson('GET', organisationPath(organisationId, '/mailboxes'));
+}
+
+export function getMailDrafts(organisationId: string, partyId: string): Promise<MailDraft[]> {
+	return sendJson('GET', organisationPath(organisationId, `/parties/${partyId}/mail-drafts`));
+}
+
+export function createMailDraft(
+	organisationId: string,
+	partyId: string,
+	input: MailDraftInput
+): Promise<MailDraft[]> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/parties/${partyId}/mail-drafts`),
+		input
+	);
+}
+
+export function updateMailDraft(
+	organisationId: string,
+	id: string,
+	input: MailDraftInput
+): Promise<MailDraft[]> {
+	return sendJson('PUT', organisationPath(organisationId, `/mail-drafts/${id}`), input);
+}
+
+export function deleteMailDraft(organisationId: string, id: string): Promise<MailDraft[]> {
+	return sendJson('DELETE', organisationPath(organisationId, `/mail-drafts/${id}`));
+}
+
+/** Approves a draft, which sends it. */
+export function sendMailDraft(organisationId: string, id: string): Promise<DraftsAndConversation> {
+	return sendJson('POST', organisationPath(organisationId, `/mail-drafts/${id}/send`));
 }

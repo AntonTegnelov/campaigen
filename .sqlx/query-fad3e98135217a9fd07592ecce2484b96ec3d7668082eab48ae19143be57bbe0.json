@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into mail (organisation_id, mailbox_id, provider_id, direction, participants,\n                           subject, body, sent_at)\n         values ($1, $2, $3, 'outbound', array[$4], $5, $6, now())\n         on conflict (mailbox_id, provider_id) do update set provider_id = excluded.provider_id\n         returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fad3e98135217a9fd07592ecce2484b96ec3d7668082eab48ae19143be57bbe0"
+}

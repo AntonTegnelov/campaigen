@@ -1,0 +1,90 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update mail_drafts d set status = 'sending', approved_by = $3, failure = null\n         from mailboxes b\n         where d.organisation_id = $1 and d.id = $2 and b.id = d.mailbox_id\n           and d.status in ('awaiting_approval', 'failed')\n         returning d.party_id, d.mailbox_id, b.address, d.recipient, d.subject, d.body",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "party_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail_drafts",
+            "name": "party_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "mailbox_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail_drafts",
+            "name": "mailbox_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "address",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mailboxes",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "recipient",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail_drafts",
+            "name": "recipient"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "subject",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail_drafts",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "body",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail_drafts",
+            "name": "body"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "15531ad4d007c838e0c4709fef8784891e9194bf78bd8c848288929a5ec91ec5"
+}

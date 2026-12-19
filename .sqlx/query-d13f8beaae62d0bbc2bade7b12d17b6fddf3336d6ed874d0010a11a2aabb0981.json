@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update mail_drafts set status = 'failed', failure = $2 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d13f8beaae62d0bbc2bade7b12d17b6fddf3336d6ed874d0010a11a2aabb0981"
+}

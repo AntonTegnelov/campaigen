@@ -9,6 +9,7 @@ use std::sync::Arc;
 use campaigen_server::accounts::{self, Email};
 use campaigen_server::app::{self, AppState};
 use campaigen_server::auth::google::GoogleIdentityProvider;
+use campaigen_server::channels::mail::NoMailProvider;
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -111,6 +112,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
     let state = AppState {
         db,
         identity: Arc::new(identity),
+        mail: Arc::new(NoMailProvider),
         secure_cookies: args.public_url.scheme() == "https",
     };
     let listener = tokio::net::TcpListener::bind(args.bind).await?;

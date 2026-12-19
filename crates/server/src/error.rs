@@ -5,6 +5,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 use crate::channels::ChannelsError;
+use crate::channels::drafts::DraftsError;
 use crate::contacts::ContactsError;
 use crate::contracts::ContractsError;
 use crate::money::MoneyError;
@@ -22,6 +23,9 @@ pub enum AppError {
     Conflict(&'static str),
     #[error("{0}")]
     Invalid(String),
+    /// An external service the request depends on failed.
+    #[error("{0}")]
+    Unavailable(String),
     #[error(transparent)]
     BadBody(#[from] JsonRejection),
     #[error(transparent)]
@@ -36,6 +40,7 @@ impl IntoResponse for AppError {
             Self::NotFound => (StatusCode::NOT_FOUND, "not found"),
             Self::Conflict(message) => (StatusCode::CONFLICT, *message),
             Self::Invalid(message) => (StatusCode::UNPROCESSABLE_ENTITY, message.as_str()),
+            Self::Unavailable(message) => (StatusCode::BAD_GATEWAY, message.as_str()),
             Self::BadBody(rejection) => {
                 body_text = rejection.body_text();
                 (rejection.status(), body_text.as_str())
@@ -95,6 +100,25 @@ impl From<ChannelsError> for AppError {
         match error {
             ChannelsError::NotFound => Self::NotFound,
             ChannelsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<DraftsError> for AppError {
+    fn from(error: DraftsError) -> Self {
+        match error {
+            DraftsError::NotFound => Self::NotFound,
+            DraftsError::NotTheContactsAddress => {
+                Self::Invalid("Send to one of the contact's email addresses.".to_owned())
+            }
+            DraftsError::AlreadySent => {
+                Self::Conflict("This mail is being sent or was sent already.")
+            }
+            DraftsError::Mailbox(error) => {
+                tracing::warn!(%error, "sending mail failed");
+                Self::Unavailable(format!("The mail was not sent: {error}"))
+            }
+            DraftsError::Database(error) => Self::Database(error),
         }
     }
 }

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update mail_drafts d set mailbox_id = b.id, recipient = $4, subject = $5, body = $6\n         from mailboxes b\n         where d.organisation_id = $1 and d.id = $2 and b.organisation_id = $1 and b.id = $3\n           and d.status in ('awaiting_approval', 'failed')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2f64105614373561c37402c166eefb695281c0dae27bc3240a716291e6255707"
+}

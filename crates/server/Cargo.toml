@@ -30,5 +30,7 @@ uuid = { version = "1.29.3", features = ["v4", "serde"] }
 workspace = true
 
 [dev-dependencies]
+# Tests let a fake mail provider take its time, so two approvals overlap.
+tokio = { version = "1.54.1", features = ["time"] }
 http-body-util = "0.1.5"
 tower = { version = "0.5.3", features = ["util"] }

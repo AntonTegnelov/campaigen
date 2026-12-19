@@ -5,7 +5,8 @@ use std::sync::Mutex;
 use axum::http::StatusCode;
 use campaigen_server::accounts::Email;
 use campaigen_server::channels::mail::{
-    self, FetchedMail, MailPage, Mailbox, MailboxError, MailboxFuture, SyncError,
+    self, FetchedMail, MailPage, Mailbox, MailboxError, MailboxFuture, OutgoingMail, SendFuture,
+    SyncError,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -68,6 +69,10 @@ impl Mailbox for FakeMailbox {
             })
         };
         Box::pin(async move { page })
+    }
+
+    fn send(&self, _mail: OutgoingMail) -> SendFuture<'_> {
+        unreachable!("the sync tests send no mail")
     }
 }
 

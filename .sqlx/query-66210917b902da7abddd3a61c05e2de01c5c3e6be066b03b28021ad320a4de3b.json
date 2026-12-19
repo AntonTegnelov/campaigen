@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select party_id from mail_drafts where organisation_id = $1 and id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "party_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail_drafts",
+            "name": "party_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "66210917b902da7abddd3a61c05e2de01c5c3e6be066b03b28021ad320a4de3b"
+}

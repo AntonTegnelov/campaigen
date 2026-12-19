@@ -15,6 +15,7 @@ use crate::contacts::{self, Channel};
 use crate::db::violates;
 use crate::text::Body;
 
+pub mod drafts;
 pub mod mail;
 
 /// Which way a message went, seen from the organisation.

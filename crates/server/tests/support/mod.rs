@@ -18,6 +18,7 @@ use campaigen_server::auth::session::random_token;
 use campaigen_server::auth::{
     IdentityProvider, SignInError, SignInFuture, SignInStart, VerifiedIdentity,
 };
+use campaigen_server::channels::mail::{MailProvider, NoMailProvider};
 use http_body_util::BodyExt;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -64,9 +65,14 @@ pub struct Response {
 
 impl TestApp {
     pub fn new(db: PgPool) -> Self {
+        Self::with_mail(db, Arc::new(NoMailProvider))
+    }
+
+    pub fn with_mail(db: PgPool, mail: Arc<dyn MailProvider>) -> Self {
         let state = AppState {
             db,
             identity: Arc::new(FakeIdentityProvider),
+            mail,
             secure_cookies: true,
         };
         Self {
@@ -166,12 +172,21 @@ impl Member {
     /// Creates the named organisations, makes one person a member of all of
     /// them and signs them in. The first organisation by name is active.
     pub async fn of(db: &PgPool, organisations: &[&str]) -> Self {
+        Self::with_mail(db, organisations, Arc::new(NoMailProvider)).await
+    }
+
+    /// Like [`Member::of`], with the server sending mail through `mail`.
+    pub async fn with_mail(
+        db: &PgPool,
+        organisations: &[&str],
+        mail: Arc<dyn MailProvider>,
+    ) -> Self {
         let email = Email::parse("member@example.com").unwrap();
         for name in organisations {
             accounts::create_organisation(db, name).await.unwrap();
             accounts::add_member(db, name, &email).await.unwrap();
         }
-        let app = TestApp::new(db.clone());
+        let app = TestApp::with_mail(db.clone(), mail);
         let session = app.session_for("google-member", email.as_str()).await;
         Self { app, session }
     }

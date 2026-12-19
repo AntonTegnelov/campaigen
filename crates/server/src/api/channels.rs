@@ -1,11 +1,13 @@
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 
 use super::{ItemPath, JsonBody, MemberOf};
 use crate::app::AppState;
 use crate::auth::CurrentSession;
+use crate::channels::drafts::{self, MailDraft, MailDraftInput};
+use crate::channels::mail::{self, MailboxSummary};
 use crate::channels::{self, Message, MessageInput};
 use crate::error::AppError;
 
@@ -18,6 +20,101 @@ pub fn router() -> Router<AppState> {
             get(messages_of_party).post(log_message),
         )
         .route("/messages/{id}", delete(delete_message))
+        .route("/mailboxes", get(list_mailboxes))
+        .route(
+            "/parties/{id}/mail-drafts",
+            get(drafts_of_party).post(create_draft),
+        )
+        .route("/mail-drafts/{id}", put(update_draft).delete(delete_draft))
+        .route("/mail-drafts/{id}/send", post(send_draft))
+}
+
+async fn list_mailboxes(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+) -> Result<Json<Vec<MailboxSummary>>, AppError> {
+    Ok(Json(mail::mailboxes(&state.db, organisation_id).await?))
+}
+
+/// A party's unsent drafts and its conversation, which a sent draft joins.
+#[derive(Debug, serde::Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DraftsAndConversation {
+    pub drafts: Vec<MailDraft>,
+    pub messages: Vec<Message>,
+}
+
+async fn drafts_of_party(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id: party_id }): Path<ItemPath>,
+) -> Result<Json<Vec<MailDraft>>, AppError> {
+    Ok(Json(
+        drafts::of_party(&state.db, organisation_id, party_id).await?,
+    ))
+}
+
+async fn create_draft(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    session: CurrentSession,
+    Path(ItemPath { id: party_id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<MailDraftInput>,
+) -> Result<(StatusCode, Json<Vec<MailDraft>>), AppError> {
+    drafts::create(
+        &state.db,
+        organisation_id,
+        party_id,
+        session.user_id,
+        &input,
+    )
+    .await?;
+    let drafts = drafts::of_party(&state.db, organisation_id, party_id).await?;
+    Ok((StatusCode::CREATED, Json(drafts)))
+}
+
+async fn update_draft(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<MailDraftInput>,
+) -> Result<Json<Vec<MailDraft>>, AppError> {
+    let party_id = drafts::update(&state.db, organisation_id, id, &input).await?;
+    Ok(Json(
+        drafts::of_party(&state.db, organisation_id, party_id).await?,
+    ))
+}
+
+async fn delete_draft(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Vec<MailDraft>>, AppError> {
+    let party_id = drafts::delete(&state.db, organisation_id, id).await?;
+    Ok(Json(
+        drafts::of_party(&state.db, organisation_id, party_id).await?,
+    ))
+}
+
+/// Approves a draft and sends it.
+async fn send_draft(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    session: CurrentSession,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<DraftsAndConversation>, AppError> {
+    let party_id = drafts::approve(
+        &state.db,
+        state.mail.as_ref(),
+        organisation_id,
+        id,
+        session.user_id,
+    )
+    .await?;
+    Ok(Json(DraftsAndConversation {
+        drafts: drafts::of_party(&state.db, organisation_id, party_id).await?,
+        messages: channels::of_party(&state.db, organisation_id, party_id).await?,
+    }))
 }
 
 async fn messages_of_party(
