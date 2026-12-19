@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into mail_drafts (organisation_id, party_id, mailbox_id, recipient, subject,\n                                  body, created_by)\n         select $1, $2, b.id, $4, $5, $6, $7 from mailboxes b\n         where b.organisation_id = $1 and b.id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2fbc726777b89c6fddfe62420fe67044a42133b7d8245d9b91a99abe417843d6"
+}

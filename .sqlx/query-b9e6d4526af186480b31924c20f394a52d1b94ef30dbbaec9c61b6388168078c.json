@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from mail_drafts\n         where organisation_id = $1 and id = $2 and status <> 'sent'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b9e6d4526af186480b31924c20f394a52d1b94ef30dbbaec9c61b6388168078c"
+}

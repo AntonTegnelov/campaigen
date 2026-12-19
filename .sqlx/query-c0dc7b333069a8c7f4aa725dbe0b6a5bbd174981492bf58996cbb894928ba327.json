@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select party_id, recipient from mail_drafts where organisation_id = $1 and id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "party_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail_drafts",
+            "name": "party_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "recipient",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail_drafts",
+            "name": "recipient"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "c0dc7b333069a8c7f4aa725dbe0b6a5bbd174981492bf58996cbb894928ba327"
+}

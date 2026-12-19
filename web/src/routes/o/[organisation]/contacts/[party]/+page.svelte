@@ -3,19 +3,29 @@
 	import { resolve } from '$app/paths';
 	import {
 		ApiError,
+		createMailDraft,
+		deleteMailDraft,
 		deleteMessage,
 		deleteParty,
 		getContractsOfParty,
+		getMailDrafts,
 		getMessages,
 		getParty,
+		listMailboxes,
 		logMessage,
+		sendMailDraft,
+		updateMailDraft,
 		updateParty
 	} from '#lib/api/client.ts';
 	import type { Contract } from '#lib/api/generated/Contract.ts';
+	import type { MailboxSummary } from '#lib/api/generated/MailboxSummary.ts';
+	import type { MailDraft } from '#lib/api/generated/MailDraft.ts';
+	import type { MailDraftInput } from '#lib/api/generated/MailDraftInput.ts';
 	import type { Message } from '#lib/api/generated/Message.ts';
 	import type { MessageInput } from '#lib/api/generated/MessageInput.ts';
 	import type { Party } from '#lib/api/generated/Party.ts';
 	import type { PartyInput } from '#lib/api/generated/PartyInput.ts';
+	import MailDraftForm from '#lib/contacts/MailDraftForm.svelte';
 	import MessageForm from '#lib/contacts/MessageForm.svelte';
 	import PartyForm from '#lib/contacts/PartyForm.svelte';
 	import {
@@ -39,6 +49,10 @@
 	let party = $state<Party | null>(null);
 	let contracts: Contract[] = $state([]);
 	let messages: Message[] = $state([]);
+	let drafts: MailDraft[] = $state([]);
+	let mailboxes: MailboxSummary[] = $state([]);
+	/** The mail draft form that is open, if any. */
+	let writing: { kind: 'new' } | { kind: 'draft'; id: string } | null = $state(null);
 	let logging = $state(false);
 	let missing = $state(false);
 	let editing = $state(false);
@@ -53,8 +67,26 @@
 		pipelineStages.find((stage) => stage.value === party?.pipeline_stage)?.label ??
 			'Not in the pipeline'
 	);
+	const draftStatusLabels: Record<MailDraft['status'], string> = {
+		awaiting_approval: 'Awaiting approval',
+		sending: 'Sending',
+		failed: 'Not sent',
+		unconfirmed: 'May have been sent'
+	};
+	const sendLabels: Record<MailDraft['status'], string> = {
+		awaiting_approval: 'Approve and send',
+		sending: 'Sending',
+		failed: 'Send again',
+		unconfirmed: 'Send anyway'
+	};
 	const contactsPage = $derived(
 		resolve('/o/[organisation]/contacts', { organisation: params.organisation })
+	);
+
+	const emailAddresses = $derived(
+		party?.identities
+			.filter((identity) => identity.channel === 'email')
+			.map((identity) => identity.handle) ?? []
 	);
 
 	function message(cause: unknown): string {
@@ -68,6 +100,9 @@
 			party = null;
 			contracts = [];
 			messages = [];
+			drafts = [];
+			mailboxes = [];
+			writing = null;
 			logging = false;
 			missing = false;
 			editing = false;
@@ -75,13 +110,17 @@
 			Promise.all([
 				getParty(organisationId, partyId),
 				getContractsOfParty(organisationId, partyId),
-				getMessages(organisationId, partyId)
+				getMessages(organisationId, partyId),
+				getMailDrafts(organisationId, partyId),
+				listMailboxes(organisationId)
 			])
-				.then(([loadedParty, loadedContracts, loadedMessages]) => {
+				.then(([loadedParty, loadedContracts, loadedMessages, loadedDrafts, loadedMailboxes]) => {
 					if (organisationId === params.organisation && partyId === params.party) {
 						party = loadedParty;
 						contracts = loadedContracts;
 						messages = loadedMessages;
+						drafts = loadedDrafts;
+						mailboxes = loadedMailboxes;
 					}
 				})
 				.catch((cause: unknown) => {
@@ -105,6 +144,66 @@
 		if (organisationId === params.organisation && partyId === params.party) {
 			party = saved;
 			editing = false;
+		}
+	}
+
+	/** Saves a draft through the form, which shows the error if saving fails. */
+	async function saveDraft(input: MailDraftInput) {
+		const organisationId = params.organisation;
+		const partyId = params.party;
+		const saved =
+			writing?.kind === 'draft'
+				? await updateMailDraft(organisationId, writing.id, input)
+				: await createMailDraft(organisationId, partyId, input);
+		if (organisationId === params.organisation && partyId === params.party) {
+			drafts = saved;
+			writing = null;
+		}
+	}
+
+	/** Approves a draft, which sends it; a failed send shows its reason on the draft. */
+	async function sendDraft(draft: MailDraft) {
+		if (!confirm(`Send "${draft.subject}" to ${draft.to} now?`)) {
+			return;
+		}
+		const organisationId = params.organisation;
+		const partyId = params.party;
+		busy = true;
+		error = null;
+		try {
+			const sent = await sendMailDraft(organisationId, draft.id);
+			if (organisationId === params.organisation && partyId === params.party) {
+				drafts = sent.drafts;
+				messages = sent.messages;
+			}
+		} catch (cause) {
+			error = message(cause);
+			const reloaded = await getMailDrafts(organisationId, partyId);
+			if (organisationId === params.organisation && partyId === params.party) {
+				drafts = reloaded;
+			}
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function removeDraft(draft: MailDraft) {
+		if (!confirm(`Delete the draft "${draft.subject}"?`)) {
+			return;
+		}
+		const organisationId = params.organisation;
+		const partyId = params.party;
+		busy = true;
+		error = null;
+		try {
+			const remaining = await deleteMailDraft(organisationId, draft.id);
+			if (organisationId === params.organisation && partyId === params.party) {
+				drafts = remaining;
+			}
+		} catch (cause) {
+			error = message(cause);
+		} finally {
+			busy = false;
 		}
 	}
 
@@ -207,6 +306,84 @@
 					>
 				</div>
 			{/if}
+		</section>
+
+		<section>
+			<h2>Mail</h2>
+			{#if mailboxes.length === 0}
+				<p class="muted">No mailbox is connected, so mail cannot be written yet.</p>
+			{:else if emailAddresses.length === 0}
+				<p class="muted">Add an email address to this contact to write mail.</p>
+			{:else if writing?.kind === 'new'}
+				<MailDraftForm
+					{mailboxes}
+					addresses={emailAddresses}
+					onsave={saveDraft}
+					oncancel={() => {
+						writing = null;
+					}}
+				/>
+			{:else}
+				<button
+					type="button"
+					onclick={() => {
+						writing = { kind: 'new' };
+					}}>Write mail</button
+				>
+			{/if}
+			{#each drafts as draft (draft.id)}
+				{#if writing?.kind === 'draft' && writing.id === draft.id}
+					<MailDraftForm
+						{mailboxes}
+						addresses={emailAddresses}
+						{draft}
+						onsave={saveDraft}
+						oncancel={() => {
+							writing = null;
+						}}
+					/>
+				{:else}
+					<div class="message">
+						<div class="message-head">
+							<span class="muted">
+								{draftStatusLabels[draft.status]}: to {draft.to} from {draft.from}, written by
+								{draft.written_by}
+							</span>
+						</div>
+						<strong class="subject">{draft.subject}</strong>
+						<div class="notes">{draft.body}</div>
+						{#if draft.failure}
+							<p class="error">{draft.failure}</p>
+						{/if}
+						<div class="actions">
+							{#if draft.status !== 'sending'}
+								<button
+									type="button"
+									class="primary"
+									disabled={busy}
+									onclick={() => {
+										void sendDraft(draft);
+									}}>{sendLabels[draft.status]}</button
+								>
+								<button
+									type="button"
+									disabled={busy}
+									onclick={() => {
+										writing = { kind: 'draft', id: draft.id };
+									}}>Edit</button
+								>
+							{/if}
+							<button
+								type="button"
+								disabled={busy}
+								onclick={() => {
+									void removeDraft(draft);
+								}}>Delete</button
+							>
+						</div>
+					</div>
+				{/if}
+			{/each}
 		</section>
 
 		<section>

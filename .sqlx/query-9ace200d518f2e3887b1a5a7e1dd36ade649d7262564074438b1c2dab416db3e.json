@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.status,\n                  ($3::uuid is null or exists (select 1 from mailboxes b\n                                               where b.organisation_id = $1 and b.id = $3))\n                      as \"mailbox_exists!\"\n           from mail_drafts d where d.organisation_id = $1 and d.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail_drafts",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "mailbox_exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "9ace200d518f2e3887b1a5a7e1dd36ade649d7262564074438b1c2dab416db3e"
+}
