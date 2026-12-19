@@ -23,7 +23,7 @@ const STUDIO: &str = "studio@parabel.test";
 #[derive(Default)]
 struct RecordingProvider {
     sent: Mutex<Vec<OutgoingMail>>,
-    failing: Mutex<Option<String>>,
+    failing: Mutex<Option<MailboxError>>,
 }
 
 /// The provider as the server holds it, sharing the record with the test.
@@ -46,8 +46,8 @@ impl Mailbox for RecordingMailbox {
     fn send(&self, outgoing: OutgoingMail) -> SendFuture<'_> {
         Box::pin(async move {
             tokio::time::sleep(Duration::from_millis(50)).await;
-            if let Some(reason) = self.0.failing.lock().unwrap().clone() {
-                return Err(MailboxError::Provider(reason));
+            if let Some(error) = self.0.failing.lock().unwrap().take() {
+                return Err(error);
             }
             let mut sent = self.0.sent.lock().unwrap();
             sent.push(outgoing);
@@ -241,7 +241,8 @@ async fn a_draft_approved_twice_at_once_is_sent_once(db: PgPool) {
 async fn a_failed_send_keeps_the_draft_with_the_reason_until_it_is_sent_again(db: PgPool) {
     let studio = studio(&db).await;
     let draft = studio.written("Here is your key.").await;
-    *studio.provider.failing.lock().unwrap() = Some("quota exceeded".to_owned());
+    *studio.provider.failing.lock().unwrap() =
+        Some(MailboxError::Provider("quota exceeded".to_owned()));
 
     let failed = studio.send(&draft).await;
 
@@ -257,7 +258,6 @@ async fn a_failed_send_keeps_the_draft_with_the_reason_until_it_is_sent_again(db
     );
     assert_eq!(studio.conversation().await, Vec::<Value>::new());
 
-    *studio.provider.failing.lock().unwrap() = None;
     let retried = studio.send(&draft).await;
 
     assert_eq!(retried.status, StatusCode::OK, "{}", retried.body);
@@ -351,4 +351,72 @@ async fn a_draft_from_a_mailbox_of_another_organisation_is_not_found(db: PgPool)
         .await;
 
     assert_eq!(response.status, StatusCode::NOT_FOUND, "{}", response.body);
+}
+
+#[sqlx::test]
+async fn a_send_whose_outcome_is_unknown_is_not_offered_as_failed(db: PgPool) {
+    let studio = studio(&db).await;
+    let draft = studio.written("Here is your key.").await;
+    *studio.provider.failing.lock().unwrap() = Some(MailboxError::Unconfirmed(
+        "the provider did not answer".to_owned(),
+    ));
+
+    let response = studio.send(&draft).await;
+
+    assert_eq!(
+        response.status,
+        StatusCode::BAD_GATEWAY,
+        "{}",
+        response.body
+    );
+    let drafts = studio.drafts().await;
+    assert_eq!(drafts[0]["status"], "unconfirmed");
+    assert_eq!(studio.send(&draft).await.status, StatusCode::OK);
+}
+
+#[sqlx::test]
+async fn a_draft_is_not_sent_to_an_address_the_contact_no_longer_has(db: PgPool) {
+    let studio = studio(&db).await;
+    let draft = studio.written("Here is your key.").await;
+    let input = json!({
+        "kind": "person", "name": "Yara", "notes": "", "pipeline_stage": null,
+        "identities": [{ "channel": "email", "handle": "yara@new.example" }]
+    });
+    let edited = studio
+        .member
+        .call(
+            "PUT",
+            &format!("{}/parties/{}", studio.parabel, studio.yara),
+            Some(input),
+        )
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+
+    let response = studio.send(&draft).await;
+
+    assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(studio.sent(), Vec::<OutgoingMail>::new());
+    assert_eq!(studio.drafts().await[0]["status"], "awaiting_approval");
+}
+
+#[sqlx::test]
+async fn a_draft_left_sending_can_still_be_deleted(db: PgPool) {
+    let studio = studio(&db).await;
+    let draft = studio.written("Here is your key.").await;
+    sqlx::query("update mail_drafts set status = 'sending'")
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let response = studio
+        .member
+        .call(
+            "DELETE",
+            &format!("{}/mail-drafts/{draft}", studio.parabel),
+            None,
+        )
+        .await;
+
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    assert_eq!(studio.drafts().await, Vec::<Value>::new());
 }

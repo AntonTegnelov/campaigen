@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "update mail_drafts d set status = 'sending', approved_by = $3, failure = null\n         from mailboxes b\n         where d.organisation_id = $1 and d.id = $2 and b.id = d.mailbox_id\n           and d.status in ('awaiting_approval', 'failed')\n         returning d.party_id, d.mailbox_id, b.address, d.recipient, d.subject, d.body",
+  "query": "update mail_drafts d set status = 'sending', approved_by = $3, failure = null\n         from mailboxes b\n         where d.organisation_id = $1 and d.id = $2 and b.id = d.mailbox_id\n           and d.recipient = $4 and d.status in ('awaiting_approval', 'failed', 'unconfirmed')\n         returning d.party_id, d.mailbox_id, b.address, d.recipient, d.subject, d.body",
   "describe": {
     "columns": [
       {
@@ -74,7 +74,8 @@
       "Left": [
         "Uuid",
         "Uuid",
-        "Uuid"
+        "Uuid",
+        "Text"
       ]
     },
     "nullable": [
@@ -86,5 +87,5 @@
       false
     ]
   },
-  "hash": "15531ad4d007c838e0c4709fef8784891e9194bf78bd8c848288929a5ec91ec5"
+  "hash": "6ac940294ccb637d4a6414d1a718d9db5a47b9e1d9d3d6926b09bc2d525c5026"
 }

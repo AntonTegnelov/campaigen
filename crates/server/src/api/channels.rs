@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
@@ -103,14 +105,15 @@ async fn send_draft(
     session: CurrentSession,
     Path(ItemPath { id }): Path<ItemPath>,
 ) -> Result<Json<DraftsAndConversation>, AppError> {
-    let party_id = drafts::approve(
-        &state.db,
-        state.mail.as_ref(),
-        organisation_id,
-        id,
-        session.user_id,
-    )
-    .await?;
+    // Its own task, so a client that disconnects cannot cut the send short
+    // between handing the mail to the provider and recording the outcome.
+    let db = state.db.clone();
+    let provider = Arc::clone(&state.mail);
+    let party_id = tokio::spawn(async move {
+        drafts::approve(&db, provider.as_ref(), organisation_id, id, session.user_id).await
+    })
+    .await
+    .expect("sending a draft does not panic")?;
     Ok(Json(DraftsAndConversation {
         drafts: drafts::of_party(&state.db, organisation_id, party_id).await?,
         messages: channels::of_party(&state.db, organisation_id, party_id).await?,

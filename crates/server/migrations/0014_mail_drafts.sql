@@ -1,7 +1,8 @@
 -- A mail written to a contact that waits for a member's approval before it
 -- is sent. Approving moves it to "sending" before the provider is called,
--- in a single conditional update, so it is sent at most once however often
--- it is approved. A send that fails leaves it "failed", with the reason,
+-- in a single conditional update, so one approval sends it once however
+-- often it is approved. A send that fails leaves it "failed", with the
+-- reason, and a send the provider did not confirm leaves it "unconfirmed",
 -- until a member approves it again.
 create table mail_drafts (
     id uuid primary key default gen_random_uuid(),
@@ -12,7 +13,7 @@ create table mail_drafts (
     subject text not null,
     body text not null check (btrim(body) <> ''),
     status text not null default 'awaiting_approval'
-        check (status in ('awaiting_approval', 'sending', 'sent', 'failed')),
+        check (status in ('awaiting_approval', 'sending', 'sent', 'failed', 'unconfirmed')),
     failure text,
     created_by uuid not null references users,
     created_at timestamptz not null default now(),

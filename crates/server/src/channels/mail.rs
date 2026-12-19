@@ -42,8 +42,14 @@ pub enum MailboxError {
     /// The organisation has to connect the mailbox again.
     #[error("the connection to the mailbox was revoked")]
     Revoked,
+    /// The provider refused the request or could not be reached; nothing
+    /// was sent.
     #[error("the mail provider failed: {0}")]
     Provider(String),
+    /// A send was handed to the provider, but it did not confirm it, so the
+    /// mail may have been sent.
+    #[error("the mail provider did not confirm the send, so it may have gone out: {0}")]
+    Unconfirmed(String),
 }
 
 pub type MailboxFuture<'a> =

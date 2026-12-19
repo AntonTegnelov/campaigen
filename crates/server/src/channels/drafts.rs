@@ -21,6 +21,9 @@ pub enum DraftStatus {
     Sending,
     /// The provider refused or could not be reached; see `failure`.
     Failed,
+    /// The provider did not confirm the send, so the mail may have gone
+    /// out; see `failure`.
+    Unconfirmed,
 }
 
 impl DraftStatus {
@@ -29,6 +32,7 @@ impl DraftStatus {
             "awaiting_approval" => Self::AwaitingApproval,
             "sending" => Self::Sending,
             "failed" => Self::Failed,
+            "unconfirmed" => Self::Unconfirmed,
             other => unreachable!("unsent drafts are never in status {other:?}"),
         }
     }
@@ -191,7 +195,7 @@ pub async fn update(
         "update mail_drafts d set mailbox_id = b.id, recipient = $4, subject = $5, body = $6
          from mailboxes b
          where d.organisation_id = $1 and d.id = $2 and b.organisation_id = $1 and b.id = $3
-           and d.status in ('awaiting_approval', 'failed')",
+           and d.status in ('awaiting_approval', 'failed', 'unconfirmed')",
         organisation_id,
         id,
         input.mailbox_id,
@@ -207,12 +211,14 @@ pub async fn update(
     Ok(party_id)
 }
 
-/// Deletes a draft that is not being sent or sent; returns its party.
+/// Deletes a draft that is not sent; returns its party. A draft can be
+/// deleted while it is being sent, so one whose send was cut short is never
+/// stuck; deleting it never sends anything.
 pub async fn delete(db: &PgPool, organisation_id: Uuid, id: Uuid) -> Result<Uuid, DraftsError> {
     let party_id = party_of(db, organisation_id, id).await?;
     let deleted = sqlx::query!(
         "delete from mail_drafts
-         where organisation_id = $1 and id = $2 and status in ('awaiting_approval', 'failed')",
+         where organisation_id = $1 and id = $2 and status <> 'sent'",
         organisation_id,
         id
     )
@@ -250,10 +256,12 @@ async fn unchanged(
     })
 }
 
-/// Sends a draft, approved by `user_id`, and returns its party. The draft
-/// moves to "sending" before the provider is called, so of two approvals
-/// at once only one sends. When the provider fails, the draft is left
-/// "failed" with the reason, and the error is returned.
+/// Sends a draft, approved by `user_id`, and returns its party. The
+/// recipient must still be one of the party's addresses. The draft moves to
+/// "sending" before the provider is called, so of two approvals at once
+/// only one sends. When the provider fails, the draft is left "failed", or
+/// "unconfirmed" when the mail may have gone out, with the reason, and the
+/// error is returned.
 pub async fn approve(
     db: &PgPool,
     provider: &dyn MailProvider,
@@ -261,15 +269,29 @@ pub async fn approve(
     id: Uuid,
     user_id: Uuid,
 ) -> Result<Uuid, DraftsError> {
+    let current = sqlx::query!(
+        "select party_id, recipient from mail_drafts where organisation_id = $1 and id = $2",
+        organisation_id,
+        id
+    )
+    .fetch_optional(db)
+    .await?
+    .ok_or(DraftsError::NotFound)?;
+    let addresses = contacts::email_addresses(db, organisation_id, current.party_id).await?;
+    if !addresses.contains(&current.recipient) {
+        return Err(DraftsError::NotTheContactsAddress);
+    }
+
     let claimed = sqlx::query!(
         "update mail_drafts d set status = 'sending', approved_by = $3, failure = null
          from mailboxes b
          where d.organisation_id = $1 and d.id = $2 and b.id = d.mailbox_id
-           and d.status in ('awaiting_approval', 'failed')
+           and d.recipient = $4 and d.status in ('awaiting_approval', 'failed', 'unconfirmed')
          returning d.party_id, d.mailbox_id, b.address, d.recipient, d.subject, d.body",
         organisation_id,
         id,
-        user_id
+        user_id,
+        current.recipient
     )
     .fetch_optional(db)
     .await?;
@@ -307,9 +329,14 @@ pub async fn approve(
             Ok(draft.party_id)
         }
         Err(error) => {
+            let status = match error {
+                MailboxError::Unconfirmed(_) => "unconfirmed",
+                MailboxError::Revoked | MailboxError::Provider(_) => "failed",
+            };
             sqlx::query!(
-                "update mail_drafts set status = 'failed', failure = $2 where id = $1",
+                "update mail_drafts set status = $2, failure = $3 where id = $1",
                 id,
+                status,
                 error.to_string()
             )
             .execute(db)

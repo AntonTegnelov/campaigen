@@ -70,7 +70,14 @@
 	const draftStatusLabels: Record<MailDraft['status'], string> = {
 		awaiting_approval: 'Awaiting approval',
 		sending: 'Sending',
-		failed: 'Not sent'
+		failed: 'Not sent',
+		unconfirmed: 'May have been sent'
+	};
+	const sendLabels: Record<MailDraft['status'], string> = {
+		awaiting_approval: 'Approve and send',
+		sending: 'Sending',
+		failed: 'Send again',
+		unconfirmed: 'Send anyway'
 	};
 	const contactsPage = $derived(
 		resolve('/o/[organisation]/contacts', { organisation: params.organisation })
@@ -348,15 +355,15 @@
 						{#if draft.failure}
 							<p class="error">{draft.failure}</p>
 						{/if}
-						{#if draft.status !== 'sending'}
-							<div class="actions">
+						<div class="actions">
+							{#if draft.status !== 'sending'}
 								<button
 									type="button"
 									class="primary"
 									disabled={busy}
 									onclick={() => {
 										void sendDraft(draft);
-									}}>{draft.status === 'failed' ? 'Send again' : 'Approve and send'}</button
+									}}>{sendLabels[draft.status]}</button
 								>
 								<button
 									type="button"
@@ -365,15 +372,15 @@
 										writing = { kind: 'draft', id: draft.id };
 									}}>Edit</button
 								>
-								<button
-									type="button"
-									disabled={busy}
-									onclick={() => {
-										void removeDraft(draft);
-									}}>Delete</button
-								>
-							</div>
-						{/if}
+							{/if}
+							<button
+								type="button"
+								disabled={busy}
+								onclick={() => {
+									void removeDraft(draft);
+								}}>Delete</button
+							>
+						</div>
 					</div>
 				{/if}
 			{/each}
