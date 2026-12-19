@@ -252,6 +252,25 @@ pub async fn email_addresses(
     .await
 }
 
+/// Every email identity of the organisation's parties, as (lower-cased
+/// address, party id) pairs.
+pub async fn email_identities(
+    db: &PgPool,
+    organisation_id: Uuid,
+) -> Result<Vec<(String, Uuid)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"select lower(handle) as "address!", party_id from party_identities
+           where organisation_id = $1 and channel = 'email'"#,
+        organisation_id
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.address, row.party_id))
+        .collect())
+}
+
 /// The organisation's parties ordered by name, or only the party `only`.
 async fn load(
     db: &PgPool,

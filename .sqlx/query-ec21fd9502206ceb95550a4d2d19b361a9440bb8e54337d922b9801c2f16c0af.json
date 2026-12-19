@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select ml.id, ml.participants, ml.sent_at,\n                  ts_headline('simple', ml.subject || E'\\n' || ml.body, q,\n                              'StartSel=\"\",StopSel=\"\",MaxWords=30,MinWords=12') as \"snippet!\",\n                  ts_rank(to_tsvector('simple', ml.subject || ' ' || ml.body), q) as \"rank!\"\n           from mail ml, websearch_to_tsquery('simple', $2) q\n           where ml.organisation_id = $1 and ml.participants && $4::text[]\n             and to_tsvector('simple', ml.subject || ' ' || ml.body) @@ q\n           order by 5 desc, ml.sent_at desc, ml.id\n           limit $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "mail",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "participants",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "mail",
+            "name": "participants"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "sent_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail",
+            "name": "sent_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "snippet!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "rank!",
+        "type_info": "Float4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "ec21fd9502206ceb95550a4d2d19b361a9440bb8e54337d922b9801c2f16c0af"
+}

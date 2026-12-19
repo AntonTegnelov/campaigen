@@ -323,3 +323,99 @@ async fn accounts_join(db: &PgPool, organisation: &str) {
         .await
         .unwrap();
 }
+
+async fn search(studio: &Studio, text: &str) -> Vec<Value> {
+    let response = studio
+        .member
+        .call(
+            "POST",
+            &format!("{}/contacts/search", studio.parabel),
+            Some(json!({ "text": text })),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    response.body.as_array().unwrap().clone()
+}
+
+#[sqlx::test]
+async fn a_search_finds_mail_by_its_subject_or_text_for_each_contact_on_it(db: PgPool) {
+    let studio = studio(&db).await;
+    let yara = studio.add_contact("Yara", &["yara@example.com"]).await;
+    let alva = studio.add_contact("Alva", &["alva@example.com"]).await;
+    let mailbox = FakeMailbox::new(vec![vec![
+        mail(
+            "m1",
+            STUDIO,
+            &["yara@example.com", "alva@example.com"],
+            "Keys go out on Friday",
+        ),
+        mail("m2", "someone@else.test", &[STUDIO], "Keys for strangers"),
+    ]]);
+    studio.sync(&db, &mailbox).await.unwrap();
+
+    let by_text = search(&studio, "friday").await;
+    let by_subject = search(&studio, "about m1").await;
+
+    for found in [&by_text, &by_subject] {
+        let mut hits: Vec<(&str, &str, &str)> = found
+            .iter()
+            .map(|hit| {
+                (
+                    hit["party_id"].as_str().unwrap(),
+                    hit["found_in"]["kind"].as_str().unwrap(),
+                    hit["found_in"]["channel"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        hits.sort_unstable();
+        let mut expected = [
+            (yara.as_str(), "message", "email"),
+            (alva.as_str(), "message", "email"),
+        ];
+        expected.sort_unstable();
+        assert_eq!(hits, expected, "{found:?}");
+    }
+}
+
+#[sqlx::test]
+async fn mail_no_contact_was_on_is_not_found(db: PgPool) {
+    let studio = studio(&db).await;
+    let mailbox = FakeMailbox::new(vec![vec![mail(
+        "m1",
+        "someone@else.test",
+        &[STUDIO],
+        "Keys for strangers",
+    )]]);
+    studio.sync(&db, &mailbox).await.unwrap();
+
+    assert_eq!(search(&studio, "strangers").await, Vec::<Value>::new());
+}
+
+#[sqlx::test]
+async fn mail_with_a_contact_on_it_is_found_however_much_other_mail_matches(db: PgPool) {
+    let studio = studio(&db).await;
+    let yara = studio.add_contact("Yara", &["yara@example.com"]).await;
+    let mut page: Vec<FetchedMail> = (0..60)
+        .map(|n| {
+            mail(
+                &format!("news{n}"),
+                "news@letter.test",
+                &[STUDIO],
+                "Friday! Friday! Friday!",
+            )
+        })
+        .collect();
+    page.push(mail("m1", "yara@example.com", &[STUDIO], "See you friday"));
+    studio
+        .sync(&db, &FakeMailbox::new(vec![page]))
+        .await
+        .unwrap();
+
+    let found = search(&studio, "friday").await;
+
+    let parties: Vec<&str> = found
+        .iter()
+        .map(|hit| hit["party_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(parties, [yara.as_str()]);
+}
