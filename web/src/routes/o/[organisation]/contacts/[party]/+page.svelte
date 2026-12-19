@@ -236,19 +236,24 @@
 							)},
 							{formatDateTime(logged.sent_at)}
 						</span>
-						<button
-							type="button"
-							class="link"
-							disabled={busy}
-							onclick={() => {
-								void removeMessage(logged);
-							}}>Delete</button
-						>
+						{#if logged.source.kind === 'logged'}
+							<button
+								type="button"
+								class="link"
+								disabled={busy}
+								onclick={() => {
+									void removeMessage(logged);
+								}}>Delete</button
+							>
+						{/if}
 					</div>
+					{#if logged.source.kind === 'mail'}
+						<strong class="subject">{logged.source.subject}</strong>
+					{/if}
 					<div class="notes">{logged.body}</div>
 				</div>
 			{:else}
-				<p class="muted">No messages logged yet.</p>
+				<p class="muted">No messages yet.</p>
 			{/each}
 		</section>
 
@@ -332,6 +337,11 @@
 
 	.notes {
 		white-space: pre-wrap;
+	}
+
+	.subject {
+		display: block;
+		margin-bottom: 0.25rem;
 	}
 
 	.actions {

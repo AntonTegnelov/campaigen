@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update mailboxes set sync_cursor = $3 where organisation_id = $1 and id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f58de56165721c7873e6f033d9ddf5f9701e5cf0576e511fc862e61de8d0427d"
+}

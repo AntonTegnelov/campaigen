@@ -235,6 +235,23 @@ pub async fn get(db: &PgPool, organisation_id: Uuid, id: Uuid) -> Result<Party, 
         .ok_or(ContactsError::NotFound)
 }
 
+/// The party's email addresses, lower-cased; none for a party that does not
+/// exist.
+pub async fn email_addresses(
+    db: &PgPool,
+    organisation_id: Uuid,
+    party_id: Uuid,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"select lower(handle) as "address!" from party_identities
+           where organisation_id = $1 and party_id = $2 and channel = 'email'"#,
+        organisation_id,
+        party_id
+    )
+    .fetch_all(db)
+    .await
+}
+
 /// The organisation's parties ordered by name, or only the party `only`.
 async fn load(
     db: &PgPool,

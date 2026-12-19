@@ -1,6 +1,6 @@
 //! Channels: the messages exchanged with parties, on any channel. A
-//! party's messages are the record of the conversation with it. Messages
-//! are logged by hand until a channel is synchronised.
+//! party's messages are the record of the conversation with it: messages
+//! logged by hand, and mail synchronised from the organisation's mailboxes.
 //! Every function takes the organisation it works in, and an id from another
 //! organisation behaves exactly like an id that does not exist.
 
@@ -11,9 +11,11 @@ use time::OffsetDateTime;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::contacts::Channel;
+use crate::contacts::{self, Channel};
 use crate::db::violates;
 use crate::text::Body;
+
+pub mod mail;
 
 /// Which way a message went, seen from the organisation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -55,8 +57,21 @@ pub struct Message {
     #[ts(type = "string")]
     pub sent_at: OffsetDateTime,
     pub body: String,
-    /// The email of the person who logged the message.
-    pub logged_by: String,
+    pub source: MessageSource,
+}
+
+/// Where a message in a conversation comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum MessageSource {
+    /// Logged by hand; it can be deleted.
+    Logged {
+        /// The email of the person who logged it.
+        by: String,
+    },
+    /// Synchronised from one of the organisation's mailboxes.
+    Mail { subject: String },
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -79,41 +94,47 @@ pub enum ChannelsError {
     Database(#[from] sqlx::Error),
 }
 
-struct MessageRow {
-    id: Uuid,
-    channel: String,
-    direction: String,
-    sent_at: OffsetDateTime,
-    body: String,
-    logged_by: String,
-}
-
-/// The messages exchanged with a party, newest first.
+/// The messages exchanged with a party, newest first: those logged for it,
+/// and the mail exchanged with any of its email addresses.
 pub async fn of_party(
     db: &PgPool,
     organisation_id: Uuid,
     party_id: Uuid,
 ) -> Result<Vec<Message>, sqlx::Error> {
-    let rows = sqlx::query_as!(
-        MessageRow,
-        "select m.id, m.channel, m.direction, m.sent_at, m.body, u.email as logged_by
-         from messages m join users u on u.id = m.logged_by
-         where m.organisation_id = $1 and m.party_id = $2
-         order by m.sent_at desc, m.logged_at desc, m.id",
+    let addresses = contacts::email_addresses(db, organisation_id, party_id).await?;
+    let rows = sqlx::query!(
+        r#"select m.id as "id!", m.channel as "channel!", m.direction as "direction!",
+                  m.sent_at as "sent_at!", m.body as "body!",
+                  u.email as "logged_by?", null::text as "subject?"
+           from messages m join users u on u.id = m.logged_by
+           where m.organisation_id = $1 and m.party_id = $2
+           union all
+           select ml.id, 'email', ml.direction, ml.sent_at, ml.body, null, ml.subject
+           from mail ml
+           where ml.organisation_id = $1 and ml.participants && $3::text[]
+           order by 4 desc, 1"#,
         organisation_id,
-        party_id
+        party_id,
+        &addresses
     )
     .fetch_all(db)
     .await?;
     Ok(rows
         .into_iter()
-        .map(|row| Message {
-            id: row.id,
-            channel: Channel::stored(&row.channel),
-            direction: Direction::stored(&row.direction),
-            sent_at: row.sent_at,
-            body: row.body,
-            logged_by: row.logged_by,
+        .map(|row| {
+            let source = match (row.logged_by, row.subject) {
+                (Some(by), None) => MessageSource::Logged { by },
+                (None, Some(subject)) => MessageSource::Mail { subject },
+                _ => unreachable!("each half of the union sets exactly one of the two"),
+            };
+            Message {
+                id: row.id,
+                channel: Channel::stored(&row.channel),
+                direction: Direction::stored(&row.direction),
+                sent_at: row.sent_at,
+                body: row.body,
+                source,
+            }
         })
         .collect())
 }

@@ -95,7 +95,10 @@ async fn a_logged_message_keeps_its_text_and_who_logged_it(db: PgPool) {
     assert_eq!(message["direction"], "inbound");
     assert_eq!(message["sent_at"], "2027-02-01T17:30:00Z");
     assert_eq!(message["body"], "Sounds fun!\nWhat is the fee?");
-    assert_eq!(message["logged_by"], "member@example.com");
+    assert_eq!(
+        message["source"],
+        json!({ "kind": "logged", "by": "member@example.com" })
+    );
 }
 
 #[sqlx::test]

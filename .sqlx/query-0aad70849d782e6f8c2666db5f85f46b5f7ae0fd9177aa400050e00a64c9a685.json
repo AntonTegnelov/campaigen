@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select m.id as \"id!\", m.channel as \"channel!\", m.direction as \"direction!\",\n                  m.sent_at as \"sent_at!\", m.body as \"body!\",\n                  u.email as \"logged_by?\", null::text as \"subject?\"\n           from messages m join users u on u.id = m.logged_by\n           where m.organisation_id = $1 and m.party_id = $2\n           union all\n           select ml.id, 'email', ml.direction, ml.sent_at, ml.body, null, ml.subject\n           from mail ml\n           where ml.organisation_id = $1 and ml.participants && $3::text[]\n           order by 4 desc, 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "channel!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "direction!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "sent_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "body!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "logged_by?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "subject?",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "0aad70849d782e6f8c2666db5f85f46b5f7ae0fd9177aa400050e00a64c9a685"
+}

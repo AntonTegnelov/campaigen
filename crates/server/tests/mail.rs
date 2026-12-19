@@ -1,0 +1,325 @@
+mod support;
+
+use std::sync::Mutex;
+
+use axum::http::StatusCode;
+use campaigen_server::accounts::Email;
+use campaigen_server::channels::mail::{
+    self, FetchedMail, MailPage, Mailbox, MailboxError, MailboxFuture, SyncError,
+};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use support::Member;
+use time::macros::datetime;
+use uuid::Uuid;
+
+const PARABEL: &str = "Parabel Game Studio";
+const STUDIO: &str = "studio@parabel.test";
+
+/// A mailbox whose mail arrives in fixed pages. The cursor is the number of
+/// pages already fetched. A test may make one page fail, or make the
+/// mailbox forget to move its cursor so the same page arrives again.
+struct FakeMailbox {
+    pages: Vec<Vec<FetchedMail>>,
+    failing_page: Mutex<Option<usize>>,
+    stuck: bool,
+}
+
+impl FakeMailbox {
+    fn new(pages: Vec<Vec<FetchedMail>>) -> Self {
+        Self {
+            pages,
+            failing_page: Mutex::new(None),
+            stuck: false,
+        }
+    }
+
+    fn failing_once_at(self, page: usize) -> Self {
+        *self.failing_page.lock().unwrap() = Some(page);
+        self
+    }
+}
+
+impl Mailbox for FakeMailbox {
+    fn fetch(&self, cursor: Option<String>) -> MailboxFuture<'_> {
+        let fetched = cursor.map_or(0, |cursor| cursor.parse::<usize>().unwrap());
+        let failing = {
+            let mut failing_page = self.failing_page.lock().unwrap();
+            if *failing_page == Some(fetched) {
+                *failing_page = None;
+                true
+            } else {
+                false
+            }
+        };
+        let page = if failing {
+            Err(MailboxError::Provider("the provider is down".to_owned()))
+        } else {
+            let mail = self.pages.get(fetched).cloned().unwrap_or_default();
+            let next = if self.stuck || fetched == self.pages.len() {
+                fetched
+            } else {
+                fetched + 1
+            };
+            Ok(MailPage {
+                mail,
+                next_cursor: next.to_string(),
+                more: next < self.pages.len() && !self.stuck,
+            })
+        };
+        Box::pin(async move { page })
+    }
+}
+
+fn mail(id: &str, from: &str, to: &[&str], body: &str) -> FetchedMail {
+    FetchedMail {
+        provider_id: id.to_owned(),
+        from: from.to_owned(),
+        to: to.iter().map(|&address| address.to_owned()).collect(),
+        subject: format!("About {id}"),
+        body: body.to_owned(),
+        sent_at: datetime!(2026-12-01 10:00 UTC),
+    }
+}
+
+struct Studio {
+    member: Member,
+    parabel: String,
+    organisation_id: Uuid,
+    mailbox_id: Uuid,
+}
+
+async fn studio(db: &PgPool) -> Studio {
+    let member = Member::of(db, &[PARABEL]).await;
+    let parabel = member.organisation(PARABEL).await;
+    let organisation_id: Uuid = parabel.rsplit('/').next().unwrap().parse().unwrap();
+    let mailbox_id = mail::add_mailbox(db, organisation_id, &Email::parse(STUDIO).unwrap())
+        .await
+        .unwrap();
+    Studio {
+        member,
+        parabel,
+        organisation_id,
+        mailbox_id,
+    }
+}
+
+impl Studio {
+    async fn add_contact(&self, name: &str, emails: &[&str]) -> String {
+        let identities: Vec<Value> = emails
+            .iter()
+            .map(|email| json!({ "channel": "email", "handle": email }))
+            .collect();
+        let input = json!({
+            "kind": "person", "name": name, "notes": "", "pipeline_stage": null,
+            "identities": identities
+        });
+        let created = self
+            .member
+            .call("POST", &format!("{}/parties", self.parabel), Some(input))
+            .await;
+        assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+        created.body["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn sync(&self, db: &PgPool, mailbox: &FakeMailbox) -> Result<usize, SyncError> {
+        mail::sync(db, self.organisation_id, self.mailbox_id, mailbox).await
+    }
+
+    async fn conversation(&self, party: &str) -> Vec<Value> {
+        let response = self
+            .member
+            .call(
+                "GET",
+                &format!("{}/parties/{party}/messages", self.parabel),
+                None,
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        response.body.as_array().unwrap().clone()
+    }
+}
+
+fn bodies(messages: &[Value]) -> Vec<&str> {
+    messages
+        .iter()
+        .map(|message| message["body"].as_str().unwrap())
+        .collect()
+}
+
+#[sqlx::test]
+async fn synced_mail_joins_the_conversation_of_the_contact_it_was_exchanged_with(db: PgPool) {
+    let studio = studio(&db).await;
+    let yara = studio.add_contact("Yara", &["yara@example.com"]).await;
+    let mailbox = FakeMailbox::new(vec![vec![
+        mail("m1", "Yara@Example.com", &[STUDIO], "Hello from Yara"),
+        mail("m2", STUDIO, &["yara@example.com"], "Hello back"),
+        mail("m3", "someone@else.test", &[STUDIO], "Unrelated"),
+    ]]);
+
+    studio.sync(&db, &mailbox).await.unwrap();
+
+    let conversation = studio.conversation(&yara).await;
+    let shown: Vec<(&str, &str, &str)> = conversation
+        .iter()
+        .map(|message| {
+            (
+                message["body"].as_str().unwrap(),
+                message["direction"].as_str().unwrap(),
+                message["source"]["kind"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(shown.len(), 2, "{conversation:?}");
+    assert!(shown.contains(&("Hello from Yara", "inbound", "mail")));
+    assert!(shown.contains(&("Hello back", "outbound", "mail")));
+}
+
+#[sqlx::test]
+async fn mail_fetched_again_is_kept_once(db: PgPool) {
+    let studio = studio(&db).await;
+    let yara = studio.add_contact("Yara", &["yara@example.com"]).await;
+    let mut mailbox = FakeMailbox::new(vec![vec![mail(
+        "m1",
+        "yara@example.com",
+        &[STUDIO],
+        "Only once",
+    )]]);
+    mailbox.stuck = true;
+
+    studio.sync(&db, &mailbox).await.unwrap();
+    studio.sync(&db, &mailbox).await.unwrap();
+
+    assert_eq!(bodies(&studio.conversation(&yara).await), ["Only once"]);
+}
+
+#[sqlx::test]
+async fn a_sync_that_fails_midway_resumes_where_it_stopped(db: PgPool) {
+    let studio = studio(&db).await;
+    let yara = studio.add_contact("Yara", &["yara@example.com"]).await;
+    let mailbox = FakeMailbox::new(vec![
+        vec![mail("m1", "yara@example.com", &[STUDIO], "First")],
+        vec![mail("m2", "yara@example.com", &[STUDIO], "Second")],
+    ])
+    .failing_once_at(1);
+
+    let failed = studio.sync(&db, &mailbox).await;
+    let resumed = studio.sync(&db, &mailbox).await.unwrap();
+
+    assert!(matches!(failed, Err(SyncError::Mailbox(_))), "{failed:?}");
+    assert_eq!(resumed, 1);
+    let mut shown = bodies(&studio.conversation(&yara).await)
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    shown.sort();
+    assert_eq!(shown, ["First", "Second"]);
+}
+
+#[sqlx::test]
+async fn mail_from_an_unknown_address_is_filed_once_the_address_is_added(db: PgPool) {
+    let studio = studio(&db).await;
+    let mailbox = FakeMailbox::new(vec![vec![mail(
+        "m1",
+        "new@example.com",
+        &[STUDIO],
+        "Hi, I stream roguelikes",
+    )]]);
+    studio.sync(&db, &mailbox).await.unwrap();
+
+    let newcomer = studio.add_contact("Newcomer", &["new@example.com"]).await;
+
+    assert_eq!(
+        bodies(&studio.conversation(&newcomer).await),
+        ["Hi, I stream roguelikes"]
+    );
+}
+
+#[sqlx::test]
+async fn mail_to_several_contacts_joins_each_conversation(db: PgPool) {
+    let studio = studio(&db).await;
+    let yara = studio.add_contact("Yara", &["yara@example.com"]).await;
+    let alva = studio.add_contact("Alva", &["alva@example.com"]).await;
+    let mailbox = FakeMailbox::new(vec![vec![mail(
+        "m1",
+        STUDIO,
+        &["yara@example.com", "alva@example.com"],
+        "To you both",
+    )]]);
+
+    studio.sync(&db, &mailbox).await.unwrap();
+
+    assert_eq!(bodies(&studio.conversation(&yara).await), ["To you both"]);
+    assert_eq!(bodies(&studio.conversation(&alva).await), ["To you both"]);
+}
+
+#[sqlx::test]
+async fn synced_mail_stays_in_its_organisation(db: PgPool) {
+    let studio = studio(&db).await;
+    accounts_join(&db, "Norclin").await;
+    let norclin = studio.member.organisation("Norclin").await;
+    let input = json!({
+        "kind": "person", "name": "Yara", "notes": "", "pipeline_stage": null,
+        "identities": [{ "channel": "email", "handle": "yara@example.com" }]
+    });
+    let created = studio
+        .member
+        .call("POST", &format!("{norclin}/parties"), Some(input))
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let elsewhere = created.body["id"].as_str().unwrap();
+    let mailbox = FakeMailbox::new(vec![vec![mail(
+        "m1",
+        "yara@example.com",
+        &[STUDIO],
+        "For Parabel",
+    )]]);
+
+    studio.sync(&db, &mailbox).await.unwrap();
+
+    let response = studio
+        .member
+        .call(
+            "GET",
+            &format!("{norclin}/parties/{elsewhere}/messages"),
+            None,
+        )
+        .await;
+    assert_eq!(response.body, json!([]));
+}
+
+#[sqlx::test]
+async fn synced_mail_cannot_be_deleted_by_hand(db: PgPool) {
+    let studio = studio(&db).await;
+    let yara = studio.add_contact("Yara", &["yara@example.com"]).await;
+    let mailbox = FakeMailbox::new(vec![vec![mail(
+        "m1",
+        "yara@example.com",
+        &[STUDIO],
+        "Keep me",
+    )]]);
+    studio.sync(&db, &mailbox).await.unwrap();
+    let id = studio.conversation(&yara).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let response = studio
+        .member
+        .call("DELETE", &format!("{}/messages/{id}", studio.parabel), None)
+        .await;
+
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+}
+
+/// Adds the test member to another organisation.
+async fn accounts_join(db: &PgPool, organisation: &str) {
+    use campaigen_server::accounts;
+    let email = Email::parse("member@example.com").unwrap();
+    accounts::create_organisation(db, organisation)
+        .await
+        .unwrap();
+    accounts::add_member(db, organisation, &email)
+        .await
+        .unwrap();
+}
