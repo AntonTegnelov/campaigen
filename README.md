@@ -4,6 +4,7 @@ The marketing ERP for Parabel Game Studio: campaign planning, budgets, influence
 
 - [docs/vision.md](docs/vision.md): what Campaigen is for.
 - [docs/plan.md](docs/plan.md): architecture, phases and open decisions.
+- [docs/run.md](docs/run.md): how an agent builds it continuously, and the queue of work.
 
 ## Layout
 
