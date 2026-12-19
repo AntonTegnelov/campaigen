@@ -195,14 +195,16 @@ pub struct MessageMatch {
 }
 
 /// The organisation's messages that match a web-search style query, best
-/// match first, at most `limit` of them.
+/// match first, at most `limit` of them: logged messages, and synced mail
+/// once for each contact whose address is on it. Mail no contact was on is
+/// not found.
 pub async fn search(
     db: &PgPool,
     organisation_id: Uuid,
     text: &str,
     limit: i64,
 ) -> Result<Vec<MessageMatch>, sqlx::Error> {
-    let rows = sqlx::query!(
+    let logged = sqlx::query!(
         r#"select m.id, m.party_id, m.channel, m.sent_at,
                   ts_headline('simple', m.body, q, 'StartSel="",StopSel="",MaxWords=30,MinWords=12')
                       as "snippet!",
@@ -217,7 +219,30 @@ pub async fn search(
     )
     .fetch_all(db)
     .await?;
-    Ok(rows
+    let mail = sqlx::query!(
+        r#"select ml.id, ml.participants, ml.sent_at,
+                  ts_headline('simple', ml.subject || E'\n' || ml.body, q,
+                              'StartSel="",StopSel="",MaxWords=30,MinWords=12') as "snippet!",
+                  ts_rank(to_tsvector('simple', ml.subject || ' ' || ml.body), q) as "rank!"
+           from mail ml, websearch_to_tsquery('simple', $2) q
+           where ml.organisation_id = $1
+             and to_tsvector('simple', ml.subject || ' ' || ml.body) @@ q
+           order by 5 desc, ml.sent_at desc, ml.id
+           limit $3"#,
+        organisation_id,
+        text,
+        limit
+    )
+    .fetch_all(db)
+    .await?;
+
+    let addresses: Vec<String> = mail
+        .iter()
+        .flat_map(|row| row.participants.iter().cloned())
+        .collect();
+    let parties = contacts::parties_by_email(db, organisation_id, &addresses).await?;
+
+    let mut matches: Vec<MessageMatch> = logged
         .into_iter()
         .map(|row| MessageMatch {
             party_id: row.party_id,
@@ -227,7 +252,26 @@ pub async fn search(
             snippet: row.snippet,
             rank: row.rank,
         })
-        .collect())
+        .collect();
+    for row in mail {
+        let mut on_mail: Vec<Uuid> = parties
+            .iter()
+            .filter(|(address, _)| row.participants.contains(address))
+            .map(|&(_, party_id)| party_id)
+            .collect();
+        on_mail.sort_unstable();
+        on_mail.dedup();
+        matches.extend(on_mail.into_iter().map(|party_id| MessageMatch {
+            party_id,
+            message_id: row.id,
+            channel: Channel::Email,
+            sent_at: row.sent_at,
+            snippet: row.snippet.clone(),
+            rank: row.rank,
+        }));
+    }
+    matches.sort_by(|a, b| b.rank.total_cmp(&a.rank));
+    Ok(matches)
 }
 
 #[cfg(test)]
