@@ -28,6 +28,8 @@
 	/** The hits of the last search, or `null` when no search is shown. */
 	let hits: SearchHit[] | null = $state(null);
 	let searchError: string | null = $state(null);
+	/** Counts searches, so only the newest one's answer is shown. */
+	let latestSearch = 0;
 	/** The id of the card being dragged to another stage. */
 	let draggedId: string | null = $state(null);
 
@@ -56,9 +58,7 @@
 		if (organisation) {
 			parties = null;
 			adding = false;
-			searchText = '';
-			hits = null;
-			searchError = null;
+			clearSearch();
 			error = null;
 			requests.refresh();
 		}
@@ -86,19 +86,26 @@
 		}
 	}
 
-	const partyNames = $derived(new Map(parties?.map((party) => [party.id, party.name]) ?? []));
-
 	async function search() {
-		const organisationId = params.organisation;
+		const number = ++latestSearch;
 		searchError = null;
 		try {
-			const found = await searchContacts(organisationId, { text: searchText });
-			if (organisationId === params.organisation) {
+			const found = await searchContacts(params.organisation, { text: searchText });
+			if (number === latestSearch) {
 				hits = found;
 			}
 		} catch (cause) {
-			searchError = cause instanceof Error ? cause.message : String(cause);
+			if (number === latestSearch) {
+				searchError = cause instanceof Error ? cause.message : String(cause);
+			}
 		}
+	}
+
+	function clearSearch() {
+		latestSearch++;
+		hits = null;
+		searchError = null;
+		searchText = '';
 	}
 
 	function describeHit(hit: SearchHit): string {
@@ -214,13 +221,7 @@
 				/>
 				<button type="submit">Search</button>
 				{#if hits !== null}
-					<button
-						type="button"
-						onclick={() => {
-							hits = null;
-							searchText = '';
-						}}>Clear</button
-					>
+					<button type="button" onclick={clearSearch}>Clear</button>
 				{/if}
 			</form>
 			{#if searchError}
@@ -237,7 +238,7 @@
 									href={resolve('/o/[organisation]/contacts/[party]', {
 										organisation: params.organisation,
 										party: hit.party_id
-									})}>{partyNames.get(hit.party_id)}</a
+									})}>{hit.party_name}</a
 								>
 								<span class="muted">{describeHit(hit)}</span>
 								<p>{hit.snippet}</p>

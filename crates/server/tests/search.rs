@@ -108,6 +108,7 @@ async fn a_message_is_found_by_its_words_and_names_its_contact(db: PgPool) {
     let found = response.body.as_array().unwrap();
     assert_eq!(found.len(), 1, "{}", response.body);
     assert_eq!(found[0]["party_id"], yara.as_str());
+    assert_eq!(found[0]["party_name"], "Yara");
     assert_eq!(found[0]["found_in"]["kind"], "message");
     assert!(
         found[0]["snippet"].as_str().unwrap().contains("demo"),

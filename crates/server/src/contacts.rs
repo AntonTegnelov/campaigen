@@ -4,6 +4,8 @@
 //! Every function takes the organisation it works in, and an id from another
 //! organisation behaves exactly like an id that does not exist.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use sqlx::error::ErrorKind;
 use sqlx::{PgExecutor, PgPool};
@@ -439,6 +441,7 @@ pub enum FoundIn {
 #[ts(export)]
 pub struct SearchHit {
     pub party_id: Uuid,
+    pub party_name: String,
     pub found_in: FoundIn,
     /// The words around the match.
     pub snippet: String,
@@ -480,35 +483,44 @@ pub async fn search(
     .await?;
     let messages = crate::channels::search(db, organisation_id, text, limit).await?;
 
-    let mut ranked: Vec<(f32, SearchHit)> = contacts
+    let mut ranked: Vec<(f32, Uuid, FoundIn, String)> = contacts
         .into_iter()
-        .map(|row| {
-            let hit = SearchHit {
-                party_id: row.id,
-                found_in: FoundIn::Contact,
-                snippet: row.snippet,
-            };
-            (row.rank, hit)
-        })
+        .map(|row| (row.rank, row.id, FoundIn::Contact, row.snippet))
         .chain(messages.into_iter().map(|found| {
-            let hit = SearchHit {
-                party_id: found.party_id,
-                found_in: FoundIn::Message {
-                    id: found.message_id,
-                    channel: found.channel,
-                    sent_at: found.sent_at,
-                },
-                snippet: found.snippet,
+            let found_in = FoundIn::Message {
+                id: found.message_id,
+                channel: found.channel,
+                sent_at: found.sent_at,
             };
-            (found.rank, hit)
+            (found.rank, found.party_id, found_in, found.snippet)
         }))
         .collect();
     // Stable, so equal ranks keep contacts before messages and each list's
     // own order.
-    ranked.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+    ranked.truncate(usize::from(MAX_HITS));
+
+    let party_ids: Vec<Uuid> = ranked.iter().map(|hit| hit.1).collect();
+    let names: HashMap<Uuid, String> = sqlx::query!(
+        "select id, name from parties where organisation_id = $1 and id = any($2)",
+        organisation_id,
+        &party_ids
+    )
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .map(|row| (row.id, row.name))
+    .collect();
+    // A party deleted while the search ran has no name left; its hits go.
     Ok(ranked
         .into_iter()
-        .take(usize::from(MAX_HITS))
-        .map(|(_, hit)| hit)
+        .filter_map(|(_, party_id, found_in, snippet)| {
+            Some(SearchHit {
+                party_id,
+                party_name: names.get(&party_id)?.clone(),
+                found_in,
+                snippet,
+            })
+        })
         .collect())
 }
