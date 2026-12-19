@@ -71,9 +71,9 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 The rest of phase 3 of [plan.md](plan.md), channels, split into pull-request-sized tasks. Take them from the top.
 
-1. **Inbound mail sync, behind a trait.** A `Mailbox` trait in `channels` (fetch new messages since a cursor), an in-memory fake, and a sync job that files each message under the party whose email identity matches its sender or recipient. A message is unique per mailbox by its provider id, and the cursor is saved in the same transaction as the messages it covers, so a sync that stops midway or refetches never files a message twice. A message that matches no party is kept unfiled and is filed when an identity for its address is added; a message that matches several parties is filed under each.
+1. **Mail in search.** The contact search also covers synced mail, with a hit for each contact whose address is on the mail.
 2. **Outbound mail with approval.** A drafted email is stored as awaiting approval; approving it sends it through the `Mailbox` trait and logs it as an outbound message. Nothing is sent without the approval, enforced in the server. Approval moves the draft to sending in one transaction before the send, so a second click or a retry after a failure sends it at most once.
-3. **Gmail adapter.** The `Mailbox` trait implemented on the Gmail API, with the per-organisation Google connection (OAuth consent for the mail scopes, refresh token stored server-side), tested against saved fixtures. The live run waits for Anton.
+3. **Gmail adapter.** The `Mailbox` trait implemented on the Gmail API, with the per-organisation Google connection (OAuth consent for the mail scopes, refresh token stored server-side), tested against saved fixtures, and a background job in the server that syncs each connected mailbox every few minutes. The live run waits for Anton.
 4. **Discord conversations.** Paste a Discord conversation on a contact's page and file it as messages (see the Discord decision in `decisions.md`).
 5. **Twitch messages.** Whatever Twitch's API allows for messaging creators, behind a trait, with the same approval rule for sending.
 
@@ -81,4 +81,4 @@ When the queue is empty, splitting the next phase of `plan.md` into tasks here i
 
 ## Where the run stands
 
-Phases 0, 1 and 2 are merged. Of phase 3, the knowledge record (search over contacts and their conversations) is merged; the channel tasks follow.
+Phases 0, 1 and 2 are merged. Of phase 3, the knowledge record (search over contacts and their conversations) and inbound mail sync behind the `Mailbox` trait are merged; the remaining channel tasks follow.

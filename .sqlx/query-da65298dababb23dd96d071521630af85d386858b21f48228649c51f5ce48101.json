@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into mail (organisation_id, mailbox_id, provider_id, direction, participants,\n                           subject, body, sent_at)\n         values ($1, $2, $3, $4, $5, $6, $7, $8)\n         on conflict (mailbox_id, provider_id) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "TextArray",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "da65298dababb23dd96d071521630af85d386858b21f48228649c51f5ce48101"
+}

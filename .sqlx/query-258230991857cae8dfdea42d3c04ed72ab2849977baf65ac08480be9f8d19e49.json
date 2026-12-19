@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select m.id as \"id!\", m.channel as \"channel!\", m.direction as \"direction!\",\n                  m.sent_at as \"sent_at!\", m.body as \"body!\",\n                  u.email as \"logged_by?\", null::text as \"subject?\", m.logged_at as \"logged_at?\"\n           from messages m join users u on u.id = m.logged_by\n           where m.organisation_id = $1 and m.party_id = $2\n           union all\n           select ml.id, 'email', ml.direction, ml.sent_at, ml.body, null, ml.subject, null\n           from mail ml\n           where ml.organisation_id = $1 and ml.participants && $3::text[]\n           order by 4 desc, 8 desc nulls last, 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "channel!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "direction!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "sent_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "body!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "logged_by?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "subject?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "logged_at?",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "258230991857cae8dfdea42d3c04ed72ab2849977baf65ac08480be9f8d19e49"
+}

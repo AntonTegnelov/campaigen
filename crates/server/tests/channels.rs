@@ -95,7 +95,10 @@ async fn a_logged_message_keeps_its_text_and_who_logged_it(db: PgPool) {
     assert_eq!(message["direction"], "inbound");
     assert_eq!(message["sent_at"], "2027-02-01T17:30:00Z");
     assert_eq!(message["body"], "Sounds fun!\nWhat is the fee?");
-    assert_eq!(message["logged_by"], "member@example.com");
+    assert_eq!(
+        message["source"],
+        json!({ "kind": "logged", "by": "member@example.com" })
+    );
 }
 
 #[sqlx::test]
@@ -114,6 +117,20 @@ async fn messages_are_listed_newest_first_by_when_they_were_sent(db: PgPool) {
 
     assert_eq!(bodies(&logged.body), ["Third", "Second", "First"]);
     assert_eq!(conversation.messages().await, logged.body);
+}
+
+#[sqlx::test]
+async fn messages_sent_at_the_same_time_are_listed_latest_logged_first(db: PgPool) {
+    let conversation = conversation(&db).await;
+    for body in ["One", "Two", "Three", "Four", "Five"] {
+        conversation
+            .log(message("outbound", "2027-02-01T09:00:00Z", body))
+            .await;
+    }
+
+    let listed = conversation.messages().await;
+
+    assert_eq!(bodies(&listed), ["Five", "Four", "Three", "Two", "One"]);
 }
 
 #[sqlx::test]
