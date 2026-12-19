@@ -120,6 +120,20 @@ async fn messages_are_listed_newest_first_by_when_they_were_sent(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn messages_sent_at_the_same_time_are_listed_latest_logged_first(db: PgPool) {
+    let conversation = conversation(&db).await;
+    for body in ["One", "Two", "Three", "Four", "Five"] {
+        conversation
+            .log(message("outbound", "2027-02-01T09:00:00Z", body))
+            .await;
+    }
+
+    let listed = conversation.messages().await;
+
+    assert_eq!(bodies(&listed), ["Five", "Four", "Three", "Two", "One"]);
+}
+
+#[sqlx::test]
 async fn a_party_has_only_its_own_messages(db: PgPool) {
     let conversation = conversation(&db).await;
     let alva = add_party(&conversation.member, &conversation.parabel, "Alva").await;

@@ -105,14 +105,14 @@ pub async fn of_party(
     let rows = sqlx::query!(
         r#"select m.id as "id!", m.channel as "channel!", m.direction as "direction!",
                   m.sent_at as "sent_at!", m.body as "body!",
-                  u.email as "logged_by?", null::text as "subject?"
+                  u.email as "logged_by?", null::text as "subject?", m.logged_at as "logged_at?"
            from messages m join users u on u.id = m.logged_by
            where m.organisation_id = $1 and m.party_id = $2
            union all
-           select ml.id, 'email', ml.direction, ml.sent_at, ml.body, null, ml.subject
+           select ml.id, 'email', ml.direction, ml.sent_at, ml.body, null, ml.subject, null
            from mail ml
            where ml.organisation_id = $1 and ml.participants && $3::text[]
-           order by 4 desc, 1"#,
+           order by 4 desc, 8 desc nulls last, 1"#,
         organisation_id,
         party_id,
         &addresses
