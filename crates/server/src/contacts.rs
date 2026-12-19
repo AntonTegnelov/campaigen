@@ -4,9 +4,12 @@
 //! Every function takes the organisation it works in, and an id from another
 //! organisation behaves exactly like an id that does not exist.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use sqlx::error::ErrorKind;
 use sqlx::{PgExecutor, PgPool};
+use time::OffsetDateTime;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -406,4 +409,118 @@ mod tests {
             assert_eq!(Channel::stored(channel.as_str()), channel);
         }
     }
+}
+
+/// What to search the contacts and their conversations for, in web-search
+/// style: words, `"quoted phrases"`, `or`, and `-excluded` words.
+#[derive(Debug, Deserialize, TS)]
+#[ts(export)]
+pub struct SearchInput {
+    #[ts(as = "String")]
+    pub text: Name,
+}
+
+/// Where a search hit was found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum FoundIn {
+    /// The contact's name, addresses and handles, or notes.
+    Contact,
+    /// A message exchanged with the contact.
+    Message {
+        id: Uuid,
+        channel: Channel,
+        #[serde(with = "time::serde::rfc3339")]
+        #[ts(type = "string")]
+        sent_at: OffsetDateTime,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct SearchHit {
+    pub party_id: Uuid,
+    pub party_name: String,
+    pub found_in: FoundIn,
+    /// The words around the match.
+    pub snippet: String,
+}
+
+/// The most hits a search returns.
+const MAX_HITS: u8 = 50;
+
+/// Searches the organisation's contacts and every message exchanged with
+/// them: the whole knowledge record. Best match first.
+pub async fn search(
+    db: &PgPool,
+    organisation_id: Uuid,
+    input: &SearchInput,
+) -> Result<Vec<SearchHit>, sqlx::Error> {
+    let text = input.text.as_str();
+    let limit = i64::from(MAX_HITS);
+    let contacts = sqlx::query!(
+        r#"select p.id,
+                  ts_headline('simple', d.text, q, 'StartSel="",StopSel="",MaxWords=30,MinWords=12')
+                      as "snippet!",
+                  ts_rank(to_tsvector('simple', d.text), q) as "rank!"
+           from parties p
+           cross join websearch_to_tsquery('simple', $2) q
+           cross join lateral (
+               select concat_ws(' ', p.name,
+                                (select string_agg(i.handle, ' ' order by i.handle)
+                                 from party_identities i where i.party_id = p.id),
+                                p.notes) as text
+           ) d
+           where p.organisation_id = $1 and to_tsvector('simple', d.text) @@ q
+           order by 3 desc, lower(p.name), p.id
+           limit $3"#,
+        organisation_id,
+        text,
+        limit
+    )
+    .fetch_all(db)
+    .await?;
+    let messages = crate::channels::search(db, organisation_id, text, limit).await?;
+
+    let mut ranked: Vec<(f32, Uuid, FoundIn, String)> = contacts
+        .into_iter()
+        .map(|row| (row.rank, row.id, FoundIn::Contact, row.snippet))
+        .chain(messages.into_iter().map(|found| {
+            let found_in = FoundIn::Message {
+                id: found.message_id,
+                channel: found.channel,
+                sent_at: found.sent_at,
+            };
+            (found.rank, found.party_id, found_in, found.snippet)
+        }))
+        .collect();
+    // Stable, so equal ranks keep contacts before messages and each list's
+    // own order.
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+    ranked.truncate(usize::from(MAX_HITS));
+
+    let party_ids: Vec<Uuid> = ranked.iter().map(|hit| hit.1).collect();
+    let names: HashMap<Uuid, String> = sqlx::query!(
+        "select id, name from parties where organisation_id = $1 and id = any($2)",
+        organisation_id,
+        &party_ids
+    )
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .map(|row| (row.id, row.name))
+    .collect();
+    // A party deleted while the search ran has no name left; its hits go.
+    Ok(ranked
+        .into_iter()
+        .filter_map(|(_, party_id, found_in, snippet)| {
+            Some(SearchHit {
+                party_id,
+                party_name: names.get(&party_id)?.clone(),
+                found_in,
+                snippet,
+            })
+        })
+        .collect())
 }

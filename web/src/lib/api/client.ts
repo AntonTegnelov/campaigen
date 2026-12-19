@@ -19,6 +19,8 @@ import type { Message } from './generated/Message';
 import type { MessageInput } from './generated/MessageInput';
 import type { Party } from './generated/Party';
 import type { PartyInput } from './generated/PartyInput';
+import type { SearchHit } from './generated/SearchHit';
+import type { SearchInput } from './generated/SearchInput';
 import type { PartyStage } from './generated/PartyStage';
 import type { PhaseInput } from './generated/PhaseInput';
 import type { PhaseOrder } from './generated/PhaseOrder';
@@ -302,6 +304,11 @@ export function createParty(organisationId: string, input: PartyInput): Promise<
 
 export function updateParty(organisationId: string, id: string, input: PartyInput): Promise<Party> {
 	return sendJson('PUT', organisationPath(organisationId, `/parties/${id}`), input);
+}
+
+/** Searches the contacts and their conversations; best match first. */
+export function searchContacts(organisationId: string, input: SearchInput): Promise<SearchHit[]> {
+	return sendJson('POST', organisationPath(organisationId, '/contacts/search'), input);
 }
 
 export function setPartyStage(

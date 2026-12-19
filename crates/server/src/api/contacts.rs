@@ -1,11 +1,11 @@
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 
 use super::{ItemPath, JsonBody, MemberOf};
 use crate::app::AppState;
-use crate::contacts::{self, Party, PartyInput, PartyStage};
+use crate::contacts::{self, Party, PartyInput, PartyStage, SearchHit, SearchInput};
 use crate::error::AppError;
 
 /// Routes relative to `/api/v1/organisations/{organisation_id}`.
@@ -17,6 +17,17 @@ pub fn router() -> Router<AppState> {
             get(get_party).put(update_party).delete(delete_party),
         )
         .route("/parties/{id}/pipeline-stage", put(set_stage))
+        .route("/contacts/search", post(search))
+}
+
+async fn search(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    JsonBody(input): JsonBody<SearchInput>,
+) -> Result<Json<Vec<SearchHit>>, AppError> {
+    Ok(Json(
+        contacts::search(&state.db, organisation_id, &input).await?,
+    ))
 }
 
 async fn list_parties(

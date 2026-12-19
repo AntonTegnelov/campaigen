@@ -161,6 +161,54 @@ pub async fn delete(db: &PgPool, organisation_id: Uuid, id: Uuid) -> Result<Uuid
     .ok_or(ChannelsError::NotFound)
 }
 
+/// A message whose text matches a search.
+pub struct MessageMatch {
+    pub party_id: Uuid,
+    pub message_id: Uuid,
+    pub channel: Channel,
+    pub sent_at: OffsetDateTime,
+    /// The words around the match.
+    pub snippet: String,
+    /// How well the message matches, comparable with other full-text ranks.
+    pub rank: f32,
+}
+
+/// The organisation's messages that match a web-search style query, best
+/// match first, at most `limit` of them.
+pub async fn search(
+    db: &PgPool,
+    organisation_id: Uuid,
+    text: &str,
+    limit: i64,
+) -> Result<Vec<MessageMatch>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"select m.id, m.party_id, m.channel, m.sent_at,
+                  ts_headline('simple', m.body, q, 'StartSel="",StopSel="",MaxWords=30,MinWords=12')
+                      as "snippet!",
+                  ts_rank(to_tsvector('simple', m.body), q) as "rank!"
+           from messages m, websearch_to_tsquery('simple', $2) q
+           where m.organisation_id = $1 and to_tsvector('simple', m.body) @@ q
+           order by 6 desc, m.sent_at desc, m.id
+           limit $3"#,
+        organisation_id,
+        text,
+        limit
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| MessageMatch {
+            party_id: row.party_id,
+            message_id: row.id,
+            channel: Channel::stored(&row.channel),
+            sent_at: row.sent_at,
+            snippet: row.snippet,
+            rank: row.rank,
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
