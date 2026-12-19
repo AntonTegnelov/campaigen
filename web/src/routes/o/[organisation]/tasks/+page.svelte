@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { BoardRequests } from '#lib/board.ts';
 	import {
 		createTask,
 		deleteTask,
@@ -30,40 +31,31 @@
 	let editing: Editing = $state(null);
 	let busy = $state(false);
 	let error: string | null = $state(null);
-	let latestRequest = 0;
 
 	/** The organisation in the URL, if the user is a member of it. */
 	const organisation = $derived(
 		session.me?.organisations.find((candidate) => candidate.id === params.organisation)
 	);
+
+	const requests = new BoardRequests<TaskBoard>({
+		read: getTasks,
+		organisation: () => params.organisation,
+		show: (next) => {
+			board = next;
+		},
+		showError: (next) => {
+			error = next;
+		},
+		setBusy: (next) => {
+			busy = next;
+		}
+	});
+
 	const openTasks = $derived(board?.tasks.filter((task) => !task.done) ?? []);
 	const doneTasks = $derived(board?.tasks.filter((task) => task.done) ?? []);
 
 	function message(cause: unknown): string {
 		return cause instanceof Error ? cause.message : String(cause);
-	}
-
-	/** Sends a request answering with the board; only the newest answer is shown. */
-	async function request(action: (organisationId: string) => Promise<TaskBoard>, isChange = true) {
-		const number = ++latestRequest;
-		const organisationId = params.organisation;
-		const next = await action(organisationId);
-		if (organisationId !== params.organisation) {
-			return;
-		}
-		if (number === latestRequest) {
-			board = next;
-		} else if (isChange) {
-			// A newer request may have been answered from a snapshot taken before
-			// this change committed; read again so the page shows both.
-			refresh();
-		}
-	}
-
-	function refresh() {
-		request(getTasks, false).catch((cause: unknown) => {
-			error = message(cause);
-		});
 	}
 
 	$effect(() => {
@@ -75,7 +67,7 @@
 			planLoaded = false;
 			editing = null;
 			error = null;
-			refresh();
+			requests.refresh();
 			Promise.all([listBrands(organisationId), listCampaigns(organisationId)])
 				.then(([loadedBrands, loadedCampaigns]) => {
 					if (organisationId === params.organisation) {
@@ -90,27 +82,13 @@
 		}
 	});
 
-	/** Runs a change; when it fails, shows the error beside the current state. */
-	async function change(action: (organisationId: string) => Promise<TaskBoard>) {
-		busy = true;
-		error = null;
-		try {
-			await request(action);
-		} catch (cause) {
-			error = message(cause);
-			refresh();
-		} finally {
-			busy = false;
-		}
-	}
-
 	/**
 	 * Saves through a form, which shows the error if saving fails. Closes the
 	 * form only if no other form was opened while saving.
 	 */
 	async function saveFromForm(action: (organisationId: string) => Promise<TaskBoard>) {
 		const savingFrom = editing;
-		await request(action);
+		await requests.save(action);
 		if (editing === savingFrom) {
 			editing = null;
 		}
@@ -118,7 +96,7 @@
 
 	function remove(task: Task) {
 		if (confirm(`Delete the task "${task.title}"?`)) {
-			void change((organisationId) => deleteTask(organisationId, task.id));
+			void requests.change((organisationId) => deleteTask(organisationId, task.id));
 		}
 	}
 
@@ -170,13 +148,15 @@
 					onchange={(event) => {
 						const box = event.currentTarget;
 						const done = box.checked;
-						void change((organisationId) => setTaskDone(organisationId, task.id, done)).then(() => {
-							// The browser ticked the box already; a failed change leaves the
-							// task as it was, which the unchanged prop would not re-apply.
-							if (error !== null) {
-								box.checked = !done;
-							}
-						});
+						void requests
+							.change((organisationId) => setTaskDone(organisationId, task.id, done))
+							.then(() => {
+								// The browser ticked the box already; a failed change leaves the
+								// task as it was, which the unchanged prop would not re-apply.
+								if (error !== null) {
+									box.checked = !done;
+								}
+							});
 					}}
 				/>
 				<div class="details">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { BoardRequests } from '#lib/board.ts';
 	import { resolve } from '$app/paths';
 	import {
 		addDeliverable,
@@ -38,65 +39,34 @@
 	let editing: Editing = $state(null);
 	let busy = $state(false);
 	let error: string | null = $state(null);
-	let latestRequest = 0;
 
 	/** The organisation in the URL, if the user is a member of it. */
 	const organisation = $derived(
 		session.me?.organisations.find((candidate) => candidate.id === params.organisation)
 	);
 
-	function message(cause: unknown): string {
-		return cause instanceof Error ? cause.message : String(cause);
-	}
-
-	/** Sends a request answering with the board; only the newest answer is shown. */
-	async function request(
-		action: (organisationId: string) => Promise<ContractBoard>,
-		isChange = true
-	) {
-		const number = ++latestRequest;
-		const organisationId = params.organisation;
-		const next = await action(organisationId);
-		if (organisationId !== params.organisation) {
-			return;
-		}
-		if (number === latestRequest) {
+	const requests = new BoardRequests<ContractBoard>({
+		read: getContracts,
+		organisation: () => params.organisation,
+		show: (next) => {
 			board = next;
-		} else if (isChange) {
-			// A newer request may have been answered from a snapshot taken before
-			// this change committed; read again so the page shows both.
-			refresh();
+		},
+		showError: (next) => {
+			error = next;
+		},
+		setBusy: (next) => {
+			busy = next;
 		}
-	}
-
-	function refresh() {
-		request(getContracts, false).catch((cause: unknown) => {
-			error = message(cause);
-		});
-	}
+	});
 
 	$effect(() => {
 		if (organisation) {
 			board = null;
 			editing = null;
 			error = null;
-			refresh();
+			requests.refresh();
 		}
 	});
-
-	/** Runs a change; when it fails, shows the error beside the current state. */
-	async function change(action: (organisationId: string) => Promise<ContractBoard>) {
-		busy = true;
-		error = null;
-		try {
-			await request(action);
-		} catch (cause) {
-			error = message(cause);
-			refresh();
-		} finally {
-			busy = false;
-		}
-	}
 
 	/**
 	 * Saves through a form, which shows the error if saving fails. Closes the
@@ -104,7 +74,7 @@
 	 */
 	async function saveFromForm(action: (organisationId: string) => Promise<ContractBoard>) {
 		const savingFrom = editing;
-		await request(action);
+		await requests.save(action);
 		if (editing === savingFrom) {
 			editing = null;
 		}
@@ -112,13 +82,13 @@
 
 	function removeContract(contract: Contract) {
 		if (confirm(`Delete the contract with ${contract.party_name} and its deliverables?`)) {
-			void change((organisationId) => deleteContract(organisationId, contract.id));
+			void requests.change((organisationId) => deleteContract(organisationId, contract.id));
 		}
 	}
 
 	function removeDeliverable(deliverable: Deliverable) {
 		if (confirm(`Delete the deliverable "${deliverable.description}"?`)) {
-			void change((organisationId) => deleteDeliverable(organisationId, deliverable.id));
+			void requests.change((organisationId) => deleteDeliverable(organisationId, deliverable.id));
 		}
 	}
 
