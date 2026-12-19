@@ -1,12 +1,20 @@
 <script lang="ts">
 	import { BoardRequests } from '#lib/board.ts';
 	import { resolve } from '$app/paths';
-	import { createParty, listParties, setPartyStage } from '#lib/api/client.ts';
+	import { createParty, listParties, searchContacts, setPartyStage } from '#lib/api/client.ts';
 	import type { Party } from '#lib/api/generated/Party.ts';
 	import type { PartyInput } from '#lib/api/generated/PartyInput.ts';
 	import type { PipelineStage } from '#lib/api/generated/PipelineStage.ts';
 	import PartyForm from '#lib/contacts/PartyForm.svelte';
-	import { describeIdentity, kindLabel, pipelineStages } from '#lib/contacts.ts';
+	import type { SearchHit } from '#lib/api/generated/SearchHit.ts';
+	import {
+		channelLabel,
+		describeIdentity,
+		formatDateTime,
+		kindLabel,
+		pipelineStages
+	} from '#lib/contacts.ts';
+	import { nonBlank } from '#lib/text.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -16,6 +24,10 @@
 	let adding = $state(false);
 	let busy = $state(false);
 	let error: string | null = $state(null);
+	let searchText = $state('');
+	/** The hits of the last search, or `null` when no search is shown. */
+	let hits: SearchHit[] | null = $state(null);
+	let searchError: string | null = $state(null);
 	/** The id of the card being dragged to another stage. */
 	let draggedId: string | null = $state(null);
 
@@ -44,6 +56,9 @@
 		if (organisation) {
 			parties = null;
 			adding = false;
+			searchText = '';
+			hits = null;
+			searchError = null;
 			error = null;
 			requests.refresh();
 		}
@@ -69,6 +84,28 @@
 		if (party && !busy) {
 			void move(party, stage);
 		}
+	}
+
+	const partyNames = $derived(new Map(parties?.map((party) => [party.id, party.name]) ?? []));
+
+	async function search() {
+		const organisationId = params.organisation;
+		searchError = null;
+		try {
+			const found = await searchContacts(organisationId, { text: searchText });
+			if (organisationId === params.organisation) {
+				hits = found;
+			}
+		} catch (cause) {
+			searchError = cause instanceof Error ? cause.message : String(cause);
+		}
+	}
+
+	function describeHit(hit: SearchHit): string {
+		const found = hit.found_in;
+		return found.kind === 'contact'
+			? 'Contact details'
+			: `${channelLabel(found.channel)} message, ${formatDateTime(found.sent_at)}`;
 	}
 
 	/** Saves through the form, which shows the error if saving fails. */
@@ -156,6 +193,60 @@
 				}}>Add contact</button
 			>
 		{/if}
+
+		<section>
+			<h2>Search</h2>
+			<form
+				class="search"
+				role="search"
+				onsubmit={(event) => {
+					event.preventDefault();
+					void search();
+				}}
+			>
+				<input
+					type="search"
+					aria-label="Search contacts and conversations"
+					placeholder="Names, addresses, notes, messages"
+					required
+					pattern={nonBlank}
+					bind:value={searchText}
+				/>
+				<button type="submit">Search</button>
+				{#if hits !== null}
+					<button
+						type="button"
+						onclick={() => {
+							hits = null;
+							searchText = '';
+						}}>Clear</button
+					>
+				{/if}
+			</form>
+			{#if searchError}
+				<p class="error" role="alert">{searchError}</p>
+			{/if}
+			{#if hits !== null}
+				{#if hits.length === 0}
+					<p class="muted">Nothing matches.</p>
+				{:else}
+					<ol class="hits">
+						{#each hits as hit, index (index)}
+							<li>
+								<a
+									href={resolve('/o/[organisation]/contacts/[party]', {
+										organisation: params.organisation,
+										party: hit.party_id
+									})}>{partyNames.get(hit.party_id)}</a
+								>
+								<span class="muted">{describeHit(hit)}</span>
+								<p>{hit.snippet}</p>
+							</li>
+						{/each}
+					</ol>
+				{/if}
+			{/if}
+		</section>
 
 		<section>
 			<h2>Pipeline</h2>
@@ -259,6 +350,40 @@
 		padding: 0.5rem;
 		cursor: grab;
 		overflow-wrap: anywhere;
+	}
+
+	.search {
+		display: flex;
+		gap: 0.5rem;
+		flex-wrap: wrap;
+	}
+
+	.search input {
+		flex: 1 1 14rem;
+	}
+
+	ol.hits {
+		list-style: none;
+		padding: 0;
+		margin: 0.75rem 0 0;
+		display: grid;
+		gap: 0.5rem;
+	}
+
+	ol.hits li {
+		cursor: auto;
+		display: block;
+	}
+
+	ol.hits a {
+		color: var(--text);
+		font-weight: 600;
+		margin-right: 0.5rem;
+	}
+
+	ol.hits p {
+		margin: 0.25rem 0 0;
+		white-space: pre-line;
 	}
 
 	li.dragged {
