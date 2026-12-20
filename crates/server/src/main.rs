@@ -12,7 +12,7 @@ use campaigen_server::auth::google::GoogleIdentityProvider;
 use campaigen_server::channels::google::{
     GmailProvider, GoogleEndpoints, GrantKey, InvalidGrantKey, OAuthClient,
 };
-use campaigen_server::channels::mail::{MailProvider, NoMailProvider};
+use campaigen_server::channels::mail::{self, MailProvider, NoMailProvider};
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -56,6 +56,9 @@ struct ServeArgs {
     #[arg(long, env = "MAIL_GRANT_KEY", hide_env_values = true)]
     mail_grant_key: Option<String>,
 }
+
+/// How long the server waits between rounds of syncing every mailbox.
+const MAIL_SYNC_PERIOD: std::time::Duration = std::time::Duration::from_mins(5);
 
 #[derive(Debug, thiserror::Error)]
 enum CliError {
@@ -130,12 +133,18 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
             secret: args.google_client_secret,
             redirect_url: args.public_url.join("/mail/callback")?,
         };
-        Arc::new(GmailProvider::new(
+        let gmail: Arc<dyn MailProvider> = Arc::new(GmailProvider::new(
             http,
             GoogleEndpoints::google(),
             client,
             GrantKey::from_base64(key)?,
-        ))
+        ));
+        tokio::spawn(mail::keep_mailboxes_synced(
+            db.clone(),
+            Arc::clone(&gmail),
+            MAIL_SYNC_PERIOD,
+        ));
+        gmail
     } else {
         tracing::warn!("MAIL_GRANT_KEY is not set: no mailbox can be connected");
         Arc::new(NoMailProvider)
