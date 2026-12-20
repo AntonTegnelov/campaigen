@@ -5,8 +5,9 @@ use std::sync::Mutex;
 use axum::http::StatusCode;
 use campaigen_server::accounts::Email;
 use campaigen_server::channels::mail::{
-    self, ConnectedMailbox, FetchedMail, MailPage, Mailbox, MailboxError, MailboxFuture,
-    OutgoingMail, SendFuture, SyncError,
+    self, ConnectedMailbox, ConnectionError, ConnectionFuture, ConnectionStart, FetchedMail,
+    MailPage, MailProvider, Mailbox, MailboxError, MailboxFuture, OutgoingMail, SendFuture,
+    SyncError, SyncRound,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -508,4 +509,85 @@ async fn connecting_a_mailbox_again_restores_it_and_keeps_its_mail_and_position(
         mailboxes.body,
         json!([{ "id": studio.mailbox_id, "address": STUDIO, "needs_reconnect": false }])
     );
+}
+
+/// A provider whose mailboxes hold fixed pages by address; a mailbox with no
+/// pages here is down.
+struct PagesByAddress(Vec<(&'static str, Vec<Vec<FetchedMail>>)>);
+
+impl MailProvider for PagesByAddress {
+    fn start_connection(&self) -> Result<ConnectionStart, ConnectionError> {
+        unreachable!("the sync tests connect mailboxes directly")
+    }
+
+    fn finish_connection(&self, _code: String, _secret: String) -> ConnectionFuture<'_> {
+        unreachable!("the sync tests connect mailboxes directly")
+    }
+
+    fn open(&self, address: &str, grant: &str) -> Box<dyn Mailbox> {
+        assert_eq!(grant, connected(address).grant);
+        assert_ne!(
+            address, "old@norclin.test",
+            "a mailbox to connect again was opened"
+        );
+        match self.0.iter().find(|(candidate, _)| *candidate == address) {
+            Some((_, pages)) => Box::new(FakeMailbox::new(pages.clone())),
+            None => Box::new(FakeMailbox::new(Vec::new()).failing_once_at(0)),
+        }
+    }
+}
+
+#[sqlx::test]
+async fn a_sync_round_covers_every_connected_mailbox_and_skips_those_to_connect_again(db: PgPool) {
+    let studio = studio(&db).await;
+    let norclin = campaigen_server::accounts::create_organisation(&db, "Norclin")
+        .await
+        .unwrap();
+    for address in [
+        "press@norclin.test",
+        "old@norclin.test",
+        "down@norclin.test",
+    ] {
+        let id = mail::connect_mailbox(&db, norclin.id, &connected(address))
+            .await
+            .unwrap();
+        if address == "old@norclin.test" {
+            mail::mark_needs_reconnect(&db, norclin.id, id)
+                .await
+                .unwrap();
+        }
+    }
+    let provider = PagesByAddress(vec![
+        (
+            STUDIO,
+            vec![vec![
+                mail("m1", "yara@example.com", &[STUDIO], "Hi"),
+                mail("m2", "alva@example.com", &[STUDIO], "Hello"),
+            ]],
+        ),
+        (
+            "press@norclin.test",
+            vec![vec![mail(
+                "m3",
+                "yara@example.com",
+                &["press@norclin.test"],
+                "Hej",
+            )]],
+        ),
+    ]);
+
+    let round = mail::sync_connected_mailboxes(&db, &provider)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        round,
+        SyncRound {
+            synced: 2,
+            failed: 1,
+            new_mail: 3
+        }
+    );
+    let yara = studio.add_contact("Yara", &["yara@example.com"]).await;
+    assert_eq!(studio.conversation(&yara).await.len(), 1);
 }

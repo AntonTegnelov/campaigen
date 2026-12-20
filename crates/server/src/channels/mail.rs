@@ -335,6 +335,73 @@ pub async fn sync(
     Ok(added)
 }
 
+/// What one round over every connected mailbox did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SyncRound {
+    /// Mailboxes synced without an error.
+    pub synced: usize,
+    /// Mailboxes whose sync failed; each failure is logged.
+    pub failed: usize,
+    /// New mail kept, over all mailboxes.
+    pub new_mail: usize,
+}
+
+/// Syncs every connected mailbox of every organisation once, one after
+/// another. A mailbox that needs to be connected again is skipped, and one
+/// that fails does not stop the others.
+pub async fn sync_connected_mailboxes(
+    db: &PgPool,
+    provider: &dyn MailProvider,
+) -> Result<SyncRound, sqlx::Error> {
+    let connected = sqlx::query!(
+        "select organisation_id, id, address, access_grant from mailboxes
+         where not needs_reconnect order by organisation_id, address"
+    )
+    .fetch_all(db)
+    .await?;
+    let mut round = SyncRound::default();
+    for mailbox in connected {
+        let opened = provider.open(&mailbox.address, &mailbox.access_grant);
+        match sync(db, mailbox.organisation_id, mailbox.id, opened.as_ref()).await {
+            Ok(new_mail) => {
+                round.synced += 1;
+                round.new_mail += new_mail;
+            }
+            Err(error) => {
+                round.failed += 1;
+                tracing::warn!(
+                    organisation_id = %mailbox.organisation_id,
+                    mailbox_id = %mailbox.id,
+                    %error,
+                    "mailbox sync failed"
+                );
+            }
+        }
+    }
+    Ok(round)
+}
+
+/// Syncs every connected mailbox now and then every `period` after the
+/// previous round ended, for as long as the server runs.
+pub async fn keep_mailboxes_synced(
+    db: PgPool,
+    provider: std::sync::Arc<dyn MailProvider>,
+    period: std::time::Duration,
+) {
+    loop {
+        match sync_connected_mailboxes(&db, provider.as_ref()).await {
+            Ok(round) => tracing::info!(
+                synced = round.synced,
+                failed = round.failed,
+                new_mail = round.new_mail,
+                "mail sync round done"
+            ),
+            Err(error) => tracing::error!(%error, "mail sync round could not list the mailboxes"),
+        }
+        tokio::time::sleep(period).await;
+    }
+}
+
 /// Keeps one fetched mail unless the mailbox has it already; returns
 /// whether it was new.
 async fn keep(
