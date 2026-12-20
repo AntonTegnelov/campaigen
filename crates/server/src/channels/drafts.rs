@@ -3,7 +3,7 @@
 //! else in the server sends mail.
 
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -96,12 +96,12 @@ pub async fn of_party(
     organisation_id: Uuid,
     party_id: Uuid,
 ) -> Result<Vec<MailDraft>, sqlx::Error> {
-    unsent(db, organisation_id, Some(party_id)).await
+    unsent(&mut *db.acquire().await?, organisation_id, Some(party_id)).await
 }
 
 /// Every draft of the organisation that is not sent, oldest first.
 pub async fn of_organisation(
-    db: &PgPool,
+    db: &mut PgConnection,
     organisation_id: Uuid,
 ) -> Result<Vec<MailDraft>, sqlx::Error> {
     unsent(db, organisation_id, None).await
@@ -109,7 +109,7 @@ pub async fn of_organisation(
 
 /// The drafts not sent, to `party_id` or to anyone.
 async fn unsent(
-    db: &PgPool,
+    db: &mut PgConnection,
     organisation_id: Uuid,
     party_id: Option<Uuid>,
 ) -> Result<Vec<MailDraft>, sqlx::Error> {

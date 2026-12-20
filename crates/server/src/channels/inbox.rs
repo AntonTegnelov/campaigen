@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use serde::Serialize;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -54,7 +54,7 @@ struct ContactRow {
 
 /// The names and handles of the organisation's parties in `ids`.
 async fn contacts(
-    db: &PgPool,
+    db: &mut PgConnection,
     organisation_id: Uuid,
     ids: &[Uuid],
 ) -> Result<HashMap<Uuid, ContactRow>, sqlx::Error> {
@@ -97,14 +97,20 @@ pub async fn of_organisation(
     db: &PgPool,
     organisation_id: Uuid,
 ) -> Result<Vec<InboxItem>, sqlx::Error> {
-    let mail = drafts::of_organisation(db, organisation_id).await?;
-    let whispers = whispers::of_organisation(db, organisation_id).await?;
+    // One snapshot, so every draft read has its contact read.
+    let mut tx = db.begin().await?;
+    sqlx::query!("set transaction isolation level repeatable read, read only")
+        .execute(&mut *tx)
+        .await?;
+    let mail = drafts::of_organisation(&mut tx, organisation_id).await?;
+    let whispers = whispers::of_organisation(&mut tx, organisation_id).await?;
     let ids: Vec<Uuid> = mail
         .iter()
         .map(|draft| draft.party_id)
         .chain(whispers.iter().map(|draft| draft.party_id))
         .collect();
-    let contacts = contacts(db, organisation_id, &ids).await?;
+    let contacts = contacts(&mut tx, organisation_id, &ids).await?;
+    tx.commit().await?;
     let mut items: Vec<InboxItem> = mail
         .into_iter()
         .map(|draft| InboxItem::Mail {

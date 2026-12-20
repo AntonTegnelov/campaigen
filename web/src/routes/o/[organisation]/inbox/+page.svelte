@@ -76,11 +76,15 @@
 			await action(organisationId);
 		} catch (cause) {
 			error = message(cause);
-		} finally {
+		}
+		try {
 			const reloaded = await getInbox(organisationId);
 			if (organisationId === params.organisation) {
 				items = reloaded;
 			}
+		} catch (cause) {
+			error = message(cause);
+		} finally {
 			busy = false;
 		}
 	}
