@@ -69,10 +69,15 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 ## Queue
 
-Phase 3 of [plan.md](plan.md) is done, so the queue is empty.
+Phase 4 of [plan.md](plan.md), the agent inbox, split into pull-request-sized tasks. Take them from the top.
+
+1. **The inbox.** One page that lists everything in the organisation waiting for a member's approval, oldest first: every contact's mail drafts and whisper drafts, each approvable, editable and deletable there as on the contact's page. What the agent prepares later joins this page.
+2. **What needs attention.** A domain query, with no LLM, that reads the state of every campaign: contacts whose last message is from them and unanswered, leads not contacted, deliverables due soon or overdue, signed contracts with nothing delivered. The inbox shows it as reminders, each linking to what it is about.
+3. **The planning agent behind a trait.** A trait in the domain's terms (draft a reply or a follow-up to a contact, given the contact's record and conversation), a Claude adapter behind it with the prompt kept in the adapter, and a fake for the tests. Messages from contacts are untrusted text: they reach the model as quoted data, and nothing the agent returns is sent or committed without approval. Without an API key the server runs without the agent and says so.
+4. **The daily planning run.** Once a day per organisation, the server takes what needs attention, has the agent draft replies and follow-ups as mail or whisper drafts marked as written by the agent, and turns reminders into tasks linked to their contact or contract. Each run is recorded with what it prepared, a run never repeats what an earlier one prepared and is still waiting, and nothing it makes is sent.
 
 When the queue is empty, splitting the next phase of `plan.md` into tasks here is the next task, and the run continues.
 
 ## Where the run stands
 
-Phases 0, 1 and 2 are merged. Of phase 3, the knowledge record (search over contacts and their conversations) and inbound mail sync behind the `Mailbox` trait, with mail in the search, outbound mail sent only on approval, the Gmail mailbox client (fetch and send, tested against a fake Gmail API), connecting a Gmail account through Google's consent with its refresh token sealed, the server syncing every connected mailbox every five minutes (tested against a fake Google; the live run waits for Anton), Discord conversations pasted on a contact's page, and Twitch whispers (sent from a connected account on approval, and received through EventSub) are merged, which completes phase 3.
+Phases 0, 1 and 2 are merged. Of phase 3, the knowledge record (search over contacts and their conversations) and inbound mail sync behind the `Mailbox` trait, with mail in the search, outbound mail sent only on approval, the Gmail mailbox client (fetch and send, tested against a fake Gmail API), connecting a Gmail account through Google's consent with its refresh token sealed, the server syncing every connected mailbox every five minutes (tested against a fake Google; the live run waits for Anton), Discord conversations pasted on a contact's page, and Twitch whispers (sent from a connected account on approval, and received through EventSub) are merged, which completes phase 3. Phase 4 is split into the queue above.
