@@ -69,7 +69,11 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 ## Queue
 
-The queue is empty: phase 4 of [plan.md](plan.md), the agent inbox, is done.
+Phase 5 of [plan.md](plan.md), discovery, split into pull-request-sized tasks. Take them from the top. YouTube discovery, which `plan.md` puts later, is not in this queue.
+
+1. **Discovery criteria on a group.** A campaign group gains Twitch criteria beside its free-text criteria: game categories, stream languages and a range of average viewers. Categories are chosen by name through Twitch's category search, behind a `StreamDirectory` trait in the domain's terms, with a Helix adapter that authenticates as the application (client credentials from `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`) and a fake for the tests. The group's page edits them. Without the Twitch application, criteria can still be kept, and category search says it is unavailable.
+2. **Viewer sampling.** Twitch's API has no viewer history, so the server keeps its own: every fifteen minutes it records the live streams in every category named in any group's criteria (channel, login, viewers, language, title, category, time) through Helix's stream listing, up to a bounded number of pages per category so the polling stays far inside Twitch's rate limit. Tested against a fake Helix; without the Twitch application nothing is sampled, and the server says so.
+3. **Ranked suggestions that turn into contacts.** A group's page lists the channels sampled in its categories and languages, ranked by how well their average viewers over the sampled period fit the group's range and how much of their streaming was in its categories, with the average and peak viewers, hours seen and when last seen, and how long sampling has run so the numbers can be judged. A channel that is already a contact is shown as one. "Add as lead" makes a contact at stage lead with the channel's Twitch login; "dismiss" hides the channel from that group's suggestions.
 
 When the queue is empty, splitting the next phase of `plan.md` into tasks here is the next task, and the run continues.
 
