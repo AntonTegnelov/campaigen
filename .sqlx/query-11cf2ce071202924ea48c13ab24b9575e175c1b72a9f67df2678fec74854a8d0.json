@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update twitch_accounts set needs_reconnect = true where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "11cf2ce071202924ea48c13ab24b9575e175c1b72a9f67df2678fec74854a8d0"
+}

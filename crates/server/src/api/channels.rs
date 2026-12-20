@@ -11,6 +11,8 @@ use crate::auth::CurrentSession;
 use crate::channels::discord::{self, DiscordFiling, DiscordPaste, PastePreview};
 use crate::channels::drafts::{self, MailDraft, MailDraftInput};
 use crate::channels::mail::{self, MailboxSummary};
+use crate::channels::twitch::{self, TwitchAccountSummary};
+use crate::channels::whispers::{self, WhisperDraft, WhisperDraftInput};
 use crate::channels::{self, Message, MessageInput};
 use crate::error::AppError;
 
@@ -24,6 +26,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/messages/{id}", delete(delete_message))
         .route("/mailboxes", get(list_mailboxes))
+        .route("/twitch-accounts", get(list_twitch_accounts))
         .route(
             "/parties/{id}/discord-paste/preview",
             post(preview_discord_paste),
@@ -35,6 +38,15 @@ pub fn router() -> Router<AppState> {
         )
         .route("/mail-drafts/{id}", put(update_draft).delete(delete_draft))
         .route("/mail-drafts/{id}/send", post(send_draft))
+        .route(
+            "/parties/{id}/whisper-drafts",
+            get(whispers_of_party).post(create_whisper),
+        )
+        .route(
+            "/whisper-drafts/{id}",
+            put(update_whisper).delete(delete_whisper),
+        )
+        .route("/whisper-drafts/{id}/send", post(send_whisper))
 }
 
 /// What filing a pasted Discord conversation on the party would file.
@@ -69,6 +81,13 @@ async fn file_discord_paste(
     Ok(Json(
         channels::of_party(&state.db, organisation_id, party_id).await?,
     ))
+}
+
+async fn list_twitch_accounts(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+) -> Result<Json<Vec<TwitchAccountSummary>>, AppError> {
+    Ok(Json(twitch::accounts(&state.db, organisation_id).await?))
 }
 
 async fn list_mailboxes(
@@ -156,6 +175,89 @@ async fn send_draft(
     .expect("sending a draft does not panic")?;
     Ok(Json(DraftsAndConversation {
         drafts: drafts::of_party(&state.db, organisation_id, party_id).await?,
+        messages: channels::of_party(&state.db, organisation_id, party_id).await?,
+    }))
+}
+
+/// A party's unsent whispers and its conversation, which a sent whisper
+/// joins.
+#[derive(Debug, serde::Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WhispersAndConversation {
+    pub whispers: Vec<WhisperDraft>,
+    pub messages: Vec<Message>,
+}
+
+async fn whispers_of_party(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id: party_id }): Path<ItemPath>,
+) -> Result<Json<Vec<WhisperDraft>>, AppError> {
+    Ok(Json(
+        whispers::of_party(&state.db, organisation_id, party_id).await?,
+    ))
+}
+
+async fn create_whisper(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    session: CurrentSession,
+    Path(ItemPath { id: party_id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<WhisperDraftInput>,
+) -> Result<(StatusCode, Json<Vec<WhisperDraft>>), AppError> {
+    whispers::create(
+        &state.db,
+        organisation_id,
+        party_id,
+        session.user_id,
+        &input,
+    )
+    .await?;
+    let whispers = whispers::of_party(&state.db, organisation_id, party_id).await?;
+    Ok((StatusCode::CREATED, Json(whispers)))
+}
+
+async fn update_whisper(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<WhisperDraftInput>,
+) -> Result<Json<Vec<WhisperDraft>>, AppError> {
+    let party_id = whispers::update(&state.db, organisation_id, id, &input).await?;
+    Ok(Json(
+        whispers::of_party(&state.db, organisation_id, party_id).await?,
+    ))
+}
+
+async fn delete_whisper(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Vec<WhisperDraft>>, AppError> {
+    let party_id = whispers::delete(&state.db, organisation_id, id).await?;
+    Ok(Json(
+        whispers::of_party(&state.db, organisation_id, party_id).await?,
+    ))
+}
+
+/// Approves a whisper and sends it.
+async fn send_whisper(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    session: CurrentSession,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<WhispersAndConversation>, AppError> {
+    // Its own task, so a client that disconnects cannot cut the send short
+    // between handing the whisper to Twitch and recording the outcome.
+    let db = state.db.clone();
+    let provider = Arc::clone(&state.twitch);
+    let party_id = tokio::spawn(async move {
+        whispers::approve(&db, provider.as_ref(), organisation_id, id, session.user_id).await
+    })
+    .await
+    .expect("sending a whisper does not panic")?;
+    Ok(Json(WhispersAndConversation {
+        whispers: whispers::of_party(&state.db, organisation_id, party_id).await?,
         messages: channels::of_party(&state.db, organisation_id, party_id).await?,
     }))
 }

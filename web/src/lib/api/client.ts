@@ -20,6 +20,10 @@ import type { TaskInput } from './generated/TaskInput';
 import type { Me } from './generated/Me';
 import type { DraftsAndConversation } from './generated/DraftsAndConversation';
 import type { MailboxSummary } from './generated/MailboxSummary';
+import type { TwitchAccountSummary } from './generated/TwitchAccountSummary';
+import type { WhisperDraft } from './generated/WhisperDraft';
+import type { WhisperDraftInput } from './generated/WhisperDraftInput';
+import type { WhispersAndConversation } from './generated/WhispersAndConversation';
 import type { MailDraft } from './generated/MailDraft';
 import type { MailDraftInput } from './generated/MailDraftInput';
 import type { Message } from './generated/Message';
@@ -456,4 +460,44 @@ export function deleteMailDraft(organisationId: string, id: string): Promise<Mai
 /** Approves a draft, which sends it. */
 export function sendMailDraft(organisationId: string, id: string): Promise<DraftsAndConversation> {
 	return sendJson('POST', organisationPath(organisationId, `/mail-drafts/${id}/send`));
+}
+
+export function listTwitchAccounts(organisationId: string): Promise<TwitchAccountSummary[]> {
+	return sendJson('GET', organisationPath(organisationId, '/twitch-accounts'));
+}
+
+export function getWhisperDrafts(organisationId: string, partyId: string): Promise<WhisperDraft[]> {
+	return sendJson('GET', organisationPath(organisationId, `/parties/${partyId}/whisper-drafts`));
+}
+
+export function createWhisperDraft(
+	organisationId: string,
+	partyId: string,
+	input: WhisperDraftInput
+): Promise<WhisperDraft[]> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/parties/${partyId}/whisper-drafts`),
+		input
+	);
+}
+
+export function updateWhisperDraft(
+	organisationId: string,
+	id: string,
+	input: WhisperDraftInput
+): Promise<WhisperDraft[]> {
+	return sendJson('PUT', organisationPath(organisationId, `/whisper-drafts/${id}`), input);
+}
+
+export function deleteWhisperDraft(organisationId: string, id: string): Promise<WhisperDraft[]> {
+	return sendJson('DELETE', organisationPath(organisationId, `/whisper-drafts/${id}`));
+}
+
+/** Approves a whisper, which sends it. */
+export function sendWhisperDraft(
+	organisationId: string,
+	id: string
+): Promise<WhispersAndConversation> {
+	return sendJson('POST', organisationPath(organisationId, `/whisper-drafts/${id}/send`));
 }

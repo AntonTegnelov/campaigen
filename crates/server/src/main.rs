@@ -9,10 +9,11 @@ use std::sync::Arc;
 use campaigen_server::accounts::{self, Email};
 use campaigen_server::app::{self, AppState};
 use campaigen_server::auth::google::GoogleIdentityProvider;
-use campaigen_server::channels::google::{
-    GmailProvider, GoogleEndpoints, GrantKey, InvalidGrantKey, OAuthClient,
-};
+use campaigen_server::channels::google::{GmailProvider, GoogleEndpoints};
+use campaigen_server::channels::grant::{GrantKey, InvalidGrantKey, OAuthClient};
+use campaigen_server::channels::helix::{HelixProvider, TwitchEndpoints};
 use campaigen_server::channels::mail::{self, MailProvider, NoMailProvider};
+use campaigen_server::channels::twitch::{NoTwitchProvider, TwitchProvider};
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -30,7 +31,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Serve the API and the web app.
-    Serve(ServeArgs),
+    Serve(Box<ServeArgs>),
     /// Create an organisation.
     CreateOrganisation { name: String },
     /// Give the person with this email access to an organisation.
@@ -51,10 +52,17 @@ struct ServeArgs {
     google_client_id: String,
     #[arg(long, env = "GOOGLE_CLIENT_SECRET", hide_env_values = true)]
     google_client_secret: String,
-    /// 32 random bytes in base64 that Gmail refresh tokens are sealed with.
-    /// Without it, no mailbox can be connected or reached.
-    #[arg(long, env = "MAIL_GRANT_KEY", hide_env_values = true)]
-    mail_grant_key: Option<String>,
+    /// 32 random bytes in base64 that the tokens of connected accounts
+    /// (Gmail, Twitch) are sealed with. Without it, no account can be
+    /// connected or reached.
+    #[arg(long, env = "GRANT_KEY", hide_env_values = true)]
+    grant_key: Option<String>,
+    /// The Twitch application whispers are sent through. Without it, or
+    /// without the grant key, no Twitch account can be connected.
+    #[arg(long, env = "TWITCH_CLIENT_ID")]
+    twitch_client_id: Option<String>,
+    #[arg(long, env = "TWITCH_CLIENT_SECRET", hide_env_values = true)]
+    twitch_client_secret: Option<String>,
 }
 
 /// How long the server waits between rounds of syncing every mailbox.
@@ -99,7 +107,7 @@ async fn run(cli: Cli) -> Result<(), CliError> {
     let db = PgPoolOptions::new().connect(&cli.database_url).await?;
     sqlx::migrate!().run(&db).await?;
     match cli.command {
-        Command::Serve(args) => serve(db, args).await,
+        Command::Serve(args) => serve(db, *args).await,
         Command::CreateOrganisation { name } => {
             let organisation = accounts::create_organisation(&db, &name).await?;
             tracing::info!(id = %organisation.id, name = organisation.name, "organisation created");
@@ -123,11 +131,32 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         args.public_url.join("/auth/callback")?,
     )
     .await?;
-    let mail: Arc<dyn MailProvider> = if let Some(key) = &args.mail_grant_key {
-        let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()?;
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let twitch: Arc<dyn TwitchProvider> = if let (Some(key), Some(id), Some(secret)) = (
+        &args.grant_key,
+        args.twitch_client_id,
+        args.twitch_client_secret,
+    ) {
+        Arc::new(HelixProvider::new(
+            http.clone(),
+            TwitchEndpoints::twitch(),
+            OAuthClient {
+                id,
+                secret,
+                redirect_url: args.public_url.join("/twitch/callback")?,
+            },
+            GrantKey::from_base64(key)?,
+        ))
+    } else {
+        tracing::warn!(
+            "GRANT_KEY, TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET is not set: no Twitch account can be connected"
+        );
+        Arc::new(NoTwitchProvider)
+    };
+    let mail: Arc<dyn MailProvider> = if let Some(key) = &args.grant_key {
         let client = OAuthClient {
             id: args.google_client_id,
             secret: args.google_client_secret,
@@ -146,13 +175,14 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         ));
         gmail
     } else {
-        tracing::warn!("MAIL_GRANT_KEY is not set: no mailbox can be connected");
+        tracing::warn!("GRANT_KEY is not set: no mailbox can be connected");
         Arc::new(NoMailProvider)
     };
     let state = AppState {
         db,
         identity: Arc::new(identity),
         mail,
+        twitch,
         secure_cookies: args.public_url.scheme() == "https",
     };
     let listener = tokio::net::TcpListener::bind(args.bind).await?;

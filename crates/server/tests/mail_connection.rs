@@ -7,9 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::http::StatusCode;
 use campaigen_server::accounts::{self, Email};
-use campaigen_server::channels::mail::{
-    ConnectedMailbox, ConnectionError, ConnectionFuture, ConnectionStart, MailProvider, Mailbox,
-};
+use campaigen_server::channels::connections::{ConnectionError, ConnectionStart};
+use campaigen_server::channels::mail::{ConnectedMailbox, ConnectionFuture, MailProvider, Mailbox};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use support::{Member, Response, cookie_value};

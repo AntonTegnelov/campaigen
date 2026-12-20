@@ -2,23 +2,17 @@
 //! screen, the refresh token Google gives back is sealed with the server's
 //! grant key, and each opened mailbox gets access tokens from it.
 
+use super::connections::{ConnectionError, ConnectionStart};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use openidconnect::{CsrfToken, PkceCodeChallenge};
-use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
-use ring::rand::{SecureRandom, SystemRandom};
+use reqwest::StatusCode;
 use serde::Deserialize;
-use tokio::sync::Mutex;
 use url::Url;
 
 use super::gmail::{AccessTokens, GmailMailbox, TokenFuture};
-use super::mail::{
-    ConnectedMailbox, ConnectionError, ConnectionFuture, ConnectionStart, MailProvider, Mailbox,
-    MailboxError,
-};
+use super::grant::{GrantKey, OAuthClient, RefreshError, RefreshedTokens};
+use super::mail::{ConnectedMailbox, ConnectionFuture, MailProvider, Mailbox, MailboxError};
 use crate::accounts::Email;
 
 const READ_SCOPE: &str = "https://www.googleapis.com/auth/gmail.readonly";
@@ -46,66 +40,6 @@ impl GoogleEndpoints {
     }
 }
 
-/// The key refresh tokens are sealed with before they are stored.
-pub struct GrantKey(LessSafeKey);
-
-#[derive(Debug, thiserror::Error)]
-#[error("the grant key must be 32 bytes in standard base64")]
-pub struct InvalidGrantKey;
-
-impl GrantKey {
-    /// Reads a key written as 32 bytes in standard base64.
-    pub fn from_base64(encoded: &str) -> Result<Self, InvalidGrantKey> {
-        let bytes = STANDARD
-            .decode(encoded.trim())
-            .map_err(|_| InvalidGrantKey)?;
-        let key = UnboundKey::new(&AES_256_GCM, &bytes).map_err(|_| InvalidGrantKey)?;
-        Ok(Self(LessSafeKey::new(key)))
-    }
-
-    /// The secret sealed: a random nonce, then the ciphertext and its tag,
-    /// in base64.
-    fn seal(&self, secret: &str) -> String {
-        let mut nonce = [0u8; NONCE_LEN];
-        SystemRandom::new()
-            .fill(&mut nonce)
-            .expect("the system's random source works");
-        let mut sealed = secret.as_bytes().to_vec();
-        self.0
-            .seal_in_place_append_tag(
-                Nonce::assume_unique_for_key(nonce),
-                Aad::empty(),
-                &mut sealed,
-            )
-            .expect("sealing a refresh token fits AES-GCM's limits");
-        STANDARD.encode([nonce.as_slice(), &sealed].concat())
-    }
-
-    /// The secret in `sealed`, or `None` when it was not sealed with this key.
-    fn open(&self, sealed: &str) -> Option<String> {
-        let bytes = STANDARD.decode(sealed).ok()?;
-        if bytes.len() < NONCE_LEN {
-            return None;
-        }
-        let (nonce, ciphertext) = bytes.split_at(NONCE_LEN);
-        let mut ciphertext = ciphertext.to_vec();
-        let nonce = Nonce::try_assume_unique_for_key(nonce).ok()?;
-        let secret = self
-            .0
-            .open_in_place(nonce, Aad::empty(), &mut ciphertext)
-            .ok()?;
-        String::from_utf8(secret.to_vec()).ok()
-    }
-}
-
-/// The OAuth client the server is registered as at Google.
-pub struct OAuthClient {
-    pub id: String,
-    pub secret: String,
-    /// This server's `/mail/callback`, as registered with the client.
-    pub redirect_url: Url,
-}
-
 pub struct GmailProvider {
     http: reqwest::Client,
     endpoints: GoogleEndpoints,
@@ -116,7 +50,6 @@ pub struct GmailProvider {
 #[derive(Deserialize)]
 struct TokenResponse {
     access_token: String,
-    expires_in: u64,
     refresh_token: Option<String>,
     #[serde(default)]
     scope: String,
@@ -247,14 +180,14 @@ impl MailProvider for GmailProvider {
     }
 
     fn open(&self, address: &str, grant: &str) -> Box<dyn Mailbox> {
-        let tokens = RefreshedTokens {
-            http: self.http.clone(),
-            token_url: self.endpoints.token.clone(),
-            client: Arc::clone(&self.client),
-            key: Arc::clone(&self.key),
-            grant: grant.to_owned(),
-            current: Mutex::new(None),
-        };
+        let tokens = MailboxTokens(RefreshedTokens::new(
+            self.http.clone(),
+            self.endpoints.token.clone(),
+            Arc::clone(&self.client),
+            Arc::clone(&self.key),
+            grant.to_owned(),
+            google_revoked,
+        ));
         Box::new(GmailMailbox::new(
             self.http.clone(),
             self.endpoints.gmail_api.clone(),
@@ -264,105 +197,22 @@ impl MailProvider for GmailProvider {
     }
 }
 
-/// Access tokens for one mailbox, refreshed from its sealed grant and kept
-/// until shortly before they expire.
-struct RefreshedTokens {
-    http: reqwest::Client,
-    token_url: Url,
-    client: Arc<OAuthClient>,
-    key: Arc<GrantKey>,
-    grant: String,
-    current: Mutex<Option<(String, Instant)>>,
-}
+/// Access tokens for one mailbox.
+struct MailboxTokens(RefreshedTokens);
 
-/// How long before its expiry an access token is replaced, so it does not
-/// expire on the way to Gmail.
-const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
-
-impl RefreshedTokens {
-    async fn token(&self) -> Result<String, MailboxError> {
-        let mut current = self.current.lock().await;
-        if let Some((token, expires)) = current.as_ref()
-            && Instant::now() + EXPIRY_MARGIN < *expires
-        {
-            return Ok(token.clone());
-        }
-        let Some(refresh_token) = self.key.open(&self.grant) else {
-            // Sealed with another key: only connecting again gives access.
-            tracing::warn!("a mailbox grant does not open with the configured grant key");
-            return Err(MailboxError::Revoked);
-        };
-        let response = self
-            .http
-            .post(self.token_url.clone())
-            .form(&[
-                ("grant_type", "refresh_token"),
-                ("refresh_token", &refresh_token),
-                ("client_id", &self.client.id),
-                ("client_secret", &self.client.secret),
-            ])
-            .send()
-            .await
-            .map_err(|error| MailboxError::Provider(format!("token refresh: {error}")))?;
-        let status = response.status();
-        if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
-            let revoked = serde_json::from_str::<TokenErrorResponse>(&body)
-                .is_ok_and(|refused| refused.error == "invalid_grant");
-            return Err(if revoked {
-                MailboxError::Revoked
-            } else {
-                MailboxError::Provider(format!("token refresh answered {status}: {body}"))
-            });
-        }
-        let tokens: TokenResponse = response
-            .json()
-            .await
-            .map_err(|error| MailboxError::Provider(format!("token refresh: {error}")))?;
-        let expires = Instant::now() + Duration::from_secs(tokens.expires_in);
-        *current = Some((tokens.access_token.clone(), expires));
-        Ok(tokens.access_token)
-    }
-}
-
-impl AccessTokens for RefreshedTokens {
+impl AccessTokens for MailboxTokens {
     fn access_token(&self) -> TokenFuture<'_> {
-        Box::pin(self.token())
+        Box::pin(async {
+            self.0.token().await.map_err(|error| match error {
+                RefreshError::Revoked => MailboxError::Revoked,
+                RefreshError::Failed(reason) => MailboxError::Provider(reason),
+            })
+        })
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
-    const OTHER_KEY: &str = "HxwdHh8AAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRo=";
-
-    #[test]
-    fn a_sealed_grant_opens_with_its_key_and_not_with_another() {
-        let key = GrantKey::from_base64(KEY).unwrap();
-        let other = GrantKey::from_base64(OTHER_KEY).unwrap();
-
-        let sealed = key.seal("1//refresh-token");
-
-        assert!(!sealed.contains("refresh-token"));
-        assert_eq!(key.open(&sealed).as_deref(), Some("1//refresh-token"));
-        assert_eq!(other.open(&sealed), None);
-    }
-
-    #[test]
-    fn a_grant_changed_after_sealing_does_not_open() {
-        let key = GrantKey::from_base64(KEY).unwrap();
-        let mut sealed = STANDARD.decode(key.seal("1//refresh-token")).unwrap();
-        let last = sealed.len() - 1;
-        sealed[last] ^= 1;
-
-        assert_eq!(key.open(&STANDARD.encode(sealed)), None);
-    }
-
-    #[test]
-    fn a_key_that_is_not_32_bytes_is_refused() {
-        assert!(GrantKey::from_base64("c2hvcnQ=").is_err());
-        assert!(GrantKey::from_base64("not base64!").is_err());
-    }
+/// Whether Google's answer to a token refresh says the grant is gone.
+fn google_revoked(_status: StatusCode, body: &str) -> bool {
+    serde_json::from_str::<TokenErrorResponse>(body)
+        .is_ok_and(|refused| refused.error == "invalid_grant")
 }

@@ -12,7 +12,7 @@ The adapter's tests run against a fake Gmail API on localhost that answers in th
 
 ## Gmail: the refresh token is sealed with a key from the environment
 
-A connected mailbox's refresh token is the one secret the database holds that reaches outside it, so `GmailProvider` seals it with AES-256-GCM (from `ring`, already in the build through `rustls`) under `MAIL_GRANT_KEY` before it is stored. The rest of the server stores the sealed grant without reading it. A grant that no longer opens, because the key changed, counts as revoked: the mailbox asks to be connected again. Connecting uses the sign-in OAuth client with its own redirect, `<PUBLIC_URL>/mail/callback`, and asks for offline access with a fresh consent each time, so connecting again always yields a new refresh token.
+A connected mailbox's refresh token is the one secret the database holds that reaches outside it, so `GmailProvider` seals it with AES-256-GCM (from `ring`, already in the build through `rustls`) under `GRANT_KEY` before it is stored. The rest of the server stores the sealed grant without reading it. A grant that no longer opens, because the key changed, counts as revoked: the mailbox asks to be connected again. Connecting uses the sign-in OAuth client with its own redirect, `<PUBLIC_URL>/mail/callback`, and asks for offline access with a fresh consent each time, so connecting again always yields a new refresh token.
 
 ## Discord: conversations are pasted in by hand
 
@@ -25,6 +25,10 @@ A pasted conversation is read as Discord's own copy of selected messages: a line
 ## Gmail: built against the API as for an external app in testing
 
 Whether the studio has a Google Workspace domain is not known (open decision 2 of `plan.md`). The Gmail adapter is written so it works either way: it stores the refresh token and reconnects when Google revokes it, which an app in "testing" status needs every seven days and a Workspace internal app does not. Nothing in the code depends on the answer.
+
+## Twitch: whispers, sent from the studio's own account on approval
+
+Twitch's API offers one way to message a creator directly: a whisper, sent with Send Whisper from an account that granted `user:manage:whispers` and has a verified phone number. So a member connects the studio's Twitch account as a mailbox is connected (the refresh token is sealed under the same `GRANT_KEY`, and the consent always asks which account to use), and whispers to a contact are drafts sent only on approval, with the same statuses as mail drafts. They are kept in their own table beside `mail_drafts` rather than one shared drafts table, since the two differ in sender, recipient and content and the shared part is a handful of queries. Twitch's limits shape the rest: a whisper is at most 500 characters, the most Twitch delivers whole to someone who has not whispered the account before; Twitch allows 40 new recipients a day, which approving by hand stays under; and Twitch may drop a whisper to someone who blocks whispers from strangers and still report it sent, which the draft form says.
 
 ## Deployment waits for Anton
 

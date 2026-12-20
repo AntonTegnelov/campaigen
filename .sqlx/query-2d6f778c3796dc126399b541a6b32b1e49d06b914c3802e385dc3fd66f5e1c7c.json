@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update whisper_drafts set status = $2, failure = $3 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2d6f778c3796dc126399b541a6b32b1e49d06b914c3802e385dc3fd66f5e1c7c"
+}

@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into twitch_accounts (organisation_id, user_id, login, access_grant)\n         values ($1, $2, $3, $4)\n         on conflict (organisation_id, user_id)\n         do update set login = excluded.login, access_grant = excluded.access_grant,\n                       needs_reconnect = false\n         returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "twitch_accounts",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8a8db2e10baec5e05bc05be4f67624cf58cfe0d963e99b83f76645e9eb226d6b"
+}

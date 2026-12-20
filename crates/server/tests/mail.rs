@@ -1,13 +1,13 @@
 mod support;
 
+use campaigen_server::channels::connections::{ConnectionError, ConnectionStart};
 use std::sync::Mutex;
 
 use axum::http::StatusCode;
 use campaigen_server::accounts::Email;
 use campaigen_server::channels::mail::{
-    self, ConnectedMailbox, ConnectionError, ConnectionFuture, ConnectionStart, FetchedMail,
-    MailPage, MailProvider, Mailbox, MailboxError, MailboxFuture, OutgoingMail, SendFuture,
-    SyncError, SyncRound,
+    self, ConnectedMailbox, ConnectionFuture, FetchedMail, MailPage, MailProvider, Mailbox,
+    MailboxError, MailboxFuture, OutgoingMail, SendFuture, SyncError, SyncRound,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
