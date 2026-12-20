@@ -3,4 +3,9 @@
 /**
  * A mailbox connected to the organisation.
  */
-export type MailboxSummary = { id: string, address: string, };
+export type MailboxSummary = { id: string, address: string, 
+/**
+ * The provider no longer accepts the mailbox's access; a member has to
+ * connect it again.
+ */
+needs_reconnect: boolean, };

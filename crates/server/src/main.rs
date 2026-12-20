@@ -9,7 +9,10 @@ use std::sync::Arc;
 use campaigen_server::accounts::{self, Email};
 use campaigen_server::app::{self, AppState};
 use campaigen_server::auth::google::GoogleIdentityProvider;
-use campaigen_server::channels::mail::NoMailProvider;
+use campaigen_server::channels::google::{
+    GmailProvider, GoogleEndpoints, GrantKey, InvalidGrantKey, OAuthClient,
+};
+use campaigen_server::channels::mail::{MailProvider, NoMailProvider};
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -48,6 +51,10 @@ struct ServeArgs {
     google_client_id: String,
     #[arg(long, env = "GOOGLE_CLIENT_SECRET", hide_env_values = true)]
     google_client_secret: String,
+    /// 32 random bytes in base64 that Gmail refresh tokens are sealed with.
+    /// Without it, no mailbox can be connected or reached.
+    #[arg(long, env = "MAIL_GRANT_KEY", hide_env_values = true)]
+    mail_grant_key: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -66,6 +73,10 @@ enum CliError {
     PublicUrl(#[from] url::ParseError),
     #[error("server: {0}")]
     Io(#[from] std::io::Error),
+    #[error(transparent)]
+    GrantKey(#[from] InvalidGrantKey),
+    #[error("HTTP client: {0}")]
+    Http(#[from] reqwest::Error),
 }
 
 #[tokio::main]
@@ -104,15 +115,35 @@ async fn run(cli: Cli) -> Result<(), CliError> {
 
 async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
     let identity = GoogleIdentityProvider::discover(
-        args.google_client_id,
-        args.google_client_secret,
+        args.google_client_id.clone(),
+        args.google_client_secret.clone(),
         args.public_url.join("/auth/callback")?,
     )
     .await?;
+    let mail: Arc<dyn MailProvider> = if let Some(key) = &args.mail_grant_key {
+        let http = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+        let client = OAuthClient {
+            id: args.google_client_id,
+            secret: args.google_client_secret,
+            redirect_url: args.public_url.join("/mail/callback")?,
+        };
+        Arc::new(GmailProvider::new(
+            http,
+            GoogleEndpoints::google(),
+            client,
+            GrantKey::from_base64(key)?,
+        ))
+    } else {
+        tracing::warn!("MAIL_GRANT_KEY is not set: no mailbox can be connected");
+        Arc::new(NoMailProvider)
+    };
     let state = AppState {
         db,
         identity: Arc::new(identity),
-        mail: Arc::new(NoMailProvider),
+        mail,
         secure_cookies: args.public_url.scheme() == "https",
     };
     let listener = tokio::net::TcpListener::bind(args.bind).await?;

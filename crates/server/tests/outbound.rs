@@ -6,8 +6,8 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use campaigen_server::accounts::Email;
 use campaigen_server::channels::mail::{
-    self, FetchedMail, MailPage, MailProvider, Mailbox, MailboxError, MailboxFuture, OutgoingMail,
-    SendFuture,
+    self, ConnectedMailbox, ConnectionError, ConnectionFuture, ConnectionStart, FetchedMail,
+    MailPage, MailProvider, Mailbox, MailboxError, MailboxFuture, OutgoingMail, SendFuture,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -32,8 +32,17 @@ struct Recording(Arc<RecordingProvider>);
 struct RecordingMailbox(Arc<RecordingProvider>);
 
 impl MailProvider for Recording {
-    fn open(&self, _mailbox_id: Uuid, address: &str) -> Box<dyn Mailbox> {
+    fn start_connection(&self) -> Result<ConnectionStart, ConnectionError> {
+        unreachable!("the outbound tests connect mailboxes directly")
+    }
+
+    fn finish_connection(&self, _code: String, _secret: String) -> ConnectionFuture<'_> {
+        unreachable!("the outbound tests connect mailboxes directly")
+    }
+
+    fn open(&self, address: &str, grant: &str) -> Box<dyn Mailbox> {
         assert_eq!(address, STUDIO);
+        assert_eq!(grant, connected(STUDIO).grant);
         Box::new(RecordingMailbox(Arc::clone(&self.0)))
     }
 }
@@ -89,7 +98,7 @@ async fn studio(db: &PgPool) -> Studio {
         Member::with_mail(db, &[PARABEL], Arc::new(Recording(Arc::clone(&provider)))).await;
     let parabel = member.organisation(PARABEL).await;
     let organisation_id: Uuid = parabel.rsplit('/').next().unwrap().parse().unwrap();
-    let mailbox_id = mail::add_mailbox(db, organisation_id, &Email::parse(STUDIO).unwrap())
+    let mailbox_id = mail::connect_mailbox(db, organisation_id, &connected(STUDIO))
         .await
         .unwrap();
     let input = json!({
@@ -265,6 +274,26 @@ async fn a_failed_send_keeps_the_draft_with_the_reason_until_it_is_sent_again(db
 }
 
 #[sqlx::test]
+async fn a_send_the_provider_says_was_revoked_marks_the_mailbox_to_connect_again(db: PgPool) {
+    let studio = studio(&db).await;
+    let draft = studio.written("Here is your key.").await;
+    *studio.provider.failing.lock().unwrap() = Some(MailboxError::Revoked);
+
+    studio.send(&draft).await;
+
+    let mailboxes = studio
+        .member
+        .call("GET", &format!("{}/mailboxes", studio.parabel), None)
+        .await;
+    assert_eq!(
+        mailboxes.body[0]["needs_reconnect"], true,
+        "{}",
+        mailboxes.body
+    );
+    assert_eq!(studio.drafts().await[0]["status"], "failed");
+}
+
+#[sqlx::test]
 async fn a_draft_goes_only_to_an_email_address_of_its_contact(db: PgPool) {
     let studio = studio(&db).await;
 
@@ -340,7 +369,7 @@ async fn a_draft_from_a_mailbox_of_another_organisation_is_not_found(db: PgPool)
     let norclin = campaigen_server::accounts::create_organisation(&db, "Norclin")
         .await
         .unwrap();
-    let foreign = mail::add_mailbox(&db, norclin.id, &Email::parse("n@norclin.test").unwrap())
+    let foreign = mail::connect_mailbox(&db, norclin.id, &connected("n@norclin.test"))
         .await
         .unwrap();
 
@@ -419,4 +448,12 @@ async fn a_draft_left_sending_can_still_be_deleted(db: PgPool) {
 
     assert_eq!(response.status, StatusCode::OK, "{}", response.body);
     assert_eq!(studio.drafts().await, Vec::<Value>::new());
+}
+
+/// A mailbox at `address` as a connection gives it.
+fn connected(address: &str) -> ConnectedMailbox {
+    ConnectedMailbox {
+        address: Email::parse(address).unwrap(),
+        grant: format!("grant-for-{address}"),
+    }
 }

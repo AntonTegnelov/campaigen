@@ -6,8 +6,9 @@ use std::pin::Pin;
 
 use serde::Serialize;
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use ts_rs::TS;
+use url::Url;
 use uuid::Uuid;
 
 use super::Direction;
@@ -77,10 +78,43 @@ pub trait Mailbox: Send + Sync {
     fn send(&self, mail: OutgoingMail) -> SendFuture<'_>;
 }
 
+/// Where to send a member's browser to grant access to a mailbox.
+#[derive(Debug, Clone)]
+pub struct ConnectionStart {
+    pub redirect_url: Url,
+    /// Comes back with the browser, naming the connection.
+    pub csrf_state: String,
+    /// What the provider needs to finish the connection, kept on the server.
+    pub secret: String,
+}
+
+/// A mailbox a member granted access to.
+#[derive(Debug, Clone)]
+pub struct ConnectedMailbox {
+    pub address: Email,
+    /// The access, as the provider wants it back in [`MailProvider::open`].
+    /// Opaque to everything but the provider.
+    pub grant: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("connecting the mailbox failed: {0}")]
+pub struct ConnectionError(pub String);
+
+pub type ConnectionFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<ConnectedMailbox, ConnectionError>> + Send + 'a>>;
+
 /// The mail provider the organisations' mailboxes are at.
 pub trait MailProvider: Send + Sync {
-    /// The connected mailbox with this id and address.
-    fn open(&self, mailbox_id: Uuid, address: &str) -> Box<dyn Mailbox>;
+    /// Starts connecting a mailbox at the provider's consent screen.
+    fn start_connection(&self) -> Result<ConnectionStart, ConnectionError>;
+
+    /// Finishes a connection when the provider sends the browser back with
+    /// `code`; `secret` is the one [`MailProvider::start_connection`] gave.
+    fn finish_connection(&self, code: String, secret: String) -> ConnectionFuture<'_>;
+
+    /// The mailbox at `address`, reached with the grant its connection gave.
+    fn open(&self, address: &str, grant: &str) -> Box<dyn Mailbox>;
 }
 
 /// The provider of a server run without a mail provider configured: every
@@ -92,7 +126,15 @@ struct UnconfiguredMailbox;
 const NOT_CONFIGURED: &str = "no mail provider is configured on this server";
 
 impl MailProvider for NoMailProvider {
-    fn open(&self, _mailbox_id: Uuid, _address: &str) -> Box<dyn Mailbox> {
+    fn start_connection(&self) -> Result<ConnectionStart, ConnectionError> {
+        Err(ConnectionError(NOT_CONFIGURED.to_owned()))
+    }
+
+    fn finish_connection(&self, _code: String, _secret: String) -> ConnectionFuture<'_> {
+        Box::pin(async { Err(ConnectionError(NOT_CONFIGURED.to_owned())) })
+    }
+
+    fn open(&self, _address: &str, _grant: &str) -> Box<dyn Mailbox> {
         Box::new(UnconfiguredMailbox)
     }
 }
@@ -127,6 +169,9 @@ const MAX_PAGES_PER_SYNC: usize = 100;
 pub struct MailboxSummary {
     pub id: Uuid,
     pub address: String,
+    /// The provider no longer accepts the mailbox's access; a member has to
+    /// connect it again.
+    pub needs_reconnect: bool,
 }
 
 /// The organisation's mailboxes, by address.
@@ -136,25 +181,99 @@ pub async fn mailboxes(
 ) -> Result<Vec<MailboxSummary>, sqlx::Error> {
     sqlx::query_as!(
         MailboxSummary,
-        "select id, address from mailboxes where organisation_id = $1 order by address",
+        "select id, address, needs_reconnect from mailboxes where organisation_id = $1
+         order by address",
         organisation_id
     )
     .fetch_all(db)
     .await
 }
 
-/// Connects a mailbox at `address` to the organisation and returns its id.
-pub async fn add_mailbox(
+/// Connects the mailbox to the organisation and returns its id. Connecting
+/// a mailbox the organisation has already replaces its access and keeps its
+/// mail and sync position.
+pub async fn connect_mailbox(
     db: &PgPool,
     organisation_id: Uuid,
-    address: &Email,
+    mailbox: &ConnectedMailbox,
 ) -> Result<Uuid, sqlx::Error> {
     sqlx::query_scalar!(
-        "insert into mailboxes (organisation_id, address) values ($1, $2) returning id",
+        "insert into mailboxes (organisation_id, address, access_grant) values ($1, $2, $3)
+         on conflict (organisation_id, address)
+         do update set access_grant = excluded.access_grant, needs_reconnect = false
+         returning id",
         organisation_id,
-        address.as_str()
+        mailbox.address.as_str(),
+        mailbox.grant
     )
     .fetch_one(db)
+    .await
+}
+
+/// Records that the provider no longer accepts the mailbox's access.
+pub async fn mark_needs_reconnect(
+    db: &PgPool,
+    organisation_id: Uuid,
+    mailbox_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "update mailboxes set needs_reconnect = true where organisation_id = $1 and id = $2",
+        organisation_id,
+        mailbox_id
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// How long a member has at the provider's consent screen.
+const PENDING_CONNECTION_LIFETIME: Duration = Duration::minutes(10);
+
+/// Keeps a connection a member started until the provider sends them back.
+pub async fn save_pending_connection(
+    db: &PgPool,
+    organisation_id: Uuid,
+    user_id: Uuid,
+    start: &ConnectionStart,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "insert into pending_mail_connections
+             (csrf_state, organisation_id, user_id, secret, expires_at)
+         values ($1, $2, $3, $4, $5)",
+        start.csrf_state,
+        organisation_id,
+        user_id,
+        start.secret,
+        OffsetDateTime::now_utc() + PENDING_CONNECTION_LIFETIME
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// A connection a member started, as the provider sends them back.
+#[derive(Debug)]
+pub struct PendingConnection {
+    pub organisation_id: Uuid,
+    pub secret: String,
+}
+
+/// Removes the pending connection for `csrf_state` that `user_id` started
+/// and returns it, if it has not expired. Each can be used once.
+pub async fn take_pending_connection(
+    db: &PgPool,
+    csrf_state: &str,
+    user_id: Uuid,
+) -> Result<Option<PendingConnection>, sqlx::Error> {
+    sqlx::query_as!(
+        PendingConnection,
+        "delete from pending_mail_connections
+         where csrf_state = $1 and user_id = $2 and expires_at > now()
+         returning organisation_id, secret",
+        csrf_state,
+        user_id
+    )
+    .fetch_optional(db)
     .await
 }
 
@@ -178,7 +297,14 @@ pub async fn sync(
         .fetch_optional(db)
         .await?
         .ok_or(SyncError::NotFound)?;
-        let page = mailbox.fetch(state.sync_cursor).await?;
+        let page = match mailbox.fetch(state.sync_cursor).await {
+            Ok(page) => page,
+            Err(MailboxError::Revoked) => {
+                mark_needs_reconnect(db, organisation_id, mailbox_id).await?;
+                return Err(MailboxError::Revoked.into());
+            }
+            Err(error) => return Err(error.into()),
+        };
 
         let mut tx = db.begin().await?;
         for fetched in &page.mail {

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "insert into mailboxes (organisation_id, address) values ($1, $2) returning id",
+  "query": "insert into mailboxes (organisation_id, address, access_grant) values ($1, $2, $3)\n         on conflict (organisation_id, address)\n         do update set access_grant = excluded.access_grant, needs_reconnect = false\n         returning id",
   "describe": {
     "columns": [
       {
@@ -18,6 +18,7 @@
     "parameters": {
       "Left": [
         "Uuid",
+        "Text",
         "Text"
       ]
     },
@@ -25,5 +26,5 @@
       false
     ]
   },
-  "hash": "47da71dfff0d0de89a72c1662b5344403dbd10f82594344878843215b2abf252"
+  "hash": "d650384da2659606c5c3047587977d296ada08ce31197813390f5c9290d17b74"
 }
