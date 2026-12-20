@@ -1,0 +1,151 @@
+//! Twitch's directory for discovery, against a fake Twitch.
+
+use std::sync::{Arc, Mutex};
+
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, post};
+use axum::{Form, Json, Router};
+use campaigen_server::channels::helix::TwitchEndpoints;
+use campaigen_server::discovery::helix::HelixDirectory;
+use campaigen_server::discovery::{DirectoryError, StreamDirectory, TwitchCategory};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use url::Url;
+
+/// The fake's state: the tokens it granted, which it accepts, and every
+/// search it answered.
+#[derive(Default)]
+struct Twitch {
+    granted: usize,
+    /// Rejects the next request with 401 once, as when Twitch revokes an
+    /// app token early.
+    reject_next: bool,
+    refuse_credentials: bool,
+    searches: Vec<(String, String)>,
+}
+
+type Shared = Arc<Mutex<Twitch>>;
+
+async fn token(
+    State(twitch): State<Shared>,
+    Form(form): Form<HashMap<String, String>>,
+) -> (StatusCode, Json<Value>) {
+    let mut twitch = twitch.lock().unwrap();
+    let valid = form.get("client_id").map(String::as_str) == Some("app-id")
+        && form.get("client_secret").map(String::as_str) == Some("app-secret")
+        && form.get("grant_type").map(String::as_str) == Some("client_credentials");
+    if twitch.refuse_credentials || !valid {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "message": "invalid client" })),
+        );
+    }
+    twitch.granted += 1;
+    let granted = json!({
+        "access_token": format!("app-token-{}", twitch.granted),
+        "expires_in": 5_000_000,
+        "token_type": "bearer"
+    });
+    (StatusCode::OK, Json(granted))
+}
+
+async fn search(
+    State(twitch): State<Shared>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> (StatusCode, Json<Value>) {
+    let mut twitch = twitch.lock().unwrap();
+    if twitch.reject_next {
+        twitch.reject_next = false;
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "message": "invalid token" })),
+        );
+    }
+    let bearer = headers["authorization"].to_str().unwrap().to_owned();
+    assert_eq!(headers["client-id"], "app-id");
+    twitch.searches.push((bearer, query["query"].clone()));
+    let found = json!({
+        "data": [
+            { "id": "1000", "name": "Slay the Spire", "box_art_url": "https://example.test/a.jpg" }
+        ]
+    });
+    (StatusCode::OK, Json(found))
+}
+
+async fn start(twitch: Twitch) -> (Shared, HelixDirectory) {
+    let shared = Arc::new(Mutex::new(twitch));
+    let router = Router::new()
+        .route("/oauth2/token", post(token))
+        .route("/helix/search/categories", get(search))
+        .with_state(Arc::clone(&shared));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let directory = HelixDirectory::new(
+        reqwest::Client::new(),
+        TwitchEndpoints {
+            id: base.clone(),
+            api: base,
+            eventsub: Url::parse("ws://127.0.0.1:9/ws").unwrap(),
+        },
+        "app-id".to_owned(),
+        "app-secret".to_owned(),
+    );
+    (shared, directory)
+}
+
+fn slay() -> Vec<TwitchCategory> {
+    vec![TwitchCategory {
+        id: "1000".to_owned(),
+        name: "Slay the Spire".to_owned(),
+    }]
+}
+
+#[tokio::test]
+async fn categories_are_searched_with_one_app_token() {
+    let (twitch, directory) = start(Twitch::default()).await;
+
+    let first = directory.search_categories("slay").await.unwrap();
+    let second = directory.search_categories("spire").await.unwrap();
+
+    assert_eq!(first, slay());
+    assert_eq!(second, slay());
+    let twitch = twitch.lock().unwrap();
+    assert_eq!(twitch.granted, 1);
+    assert_eq!(
+        twitch.searches,
+        [
+            ("Bearer app-token-1".to_owned(), "slay".to_owned()),
+            ("Bearer app-token-1".to_owned(), "spire".to_owned())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_token_twitch_no_longer_accepts_is_replaced() {
+    let (twitch, directory) = start(Twitch::default()).await;
+    directory.search_categories("slay").await.unwrap();
+    twitch.lock().unwrap().reject_next = true;
+
+    let found = directory.search_categories("slay").await.unwrap();
+
+    assert_eq!(found, slay());
+    let twitch = twitch.lock().unwrap();
+    assert_eq!(twitch.granted, 2);
+    assert_eq!(twitch.searches[1].0, "Bearer app-token-2");
+}
+
+#[tokio::test]
+async fn refused_credentials_fail_the_search() {
+    let twitch = Twitch {
+        refuse_credentials: true,
+        ..Twitch::default()
+    };
+    let (_twitch, directory) = start(twitch).await;
+
+    let found = directory.search_categories("slay").await;
+
+    assert!(matches!(found, Err(DirectoryError::Failed(_))), "{found:?}");
+}

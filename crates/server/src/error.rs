@@ -10,6 +10,7 @@ use crate::channels::drafts::DraftsError;
 use crate::channels::whispers::WhispersError;
 use crate::contacts::ContactsError;
 use crate::contracts::ContractsError;
+use crate::discovery::{DirectoryError, DiscoveryError};
 use crate::money::MoneyError;
 use crate::planning::PlanningError;
 
@@ -152,6 +153,30 @@ impl From<DraftsError> for AppError {
             }
             DraftsError::Database(error) => Self::Database(error),
         }
+    }
+}
+
+impl From<DiscoveryError> for AppError {
+    fn from(error: DiscoveryError) -> Self {
+        match error {
+            DiscoveryError::NotFound => Self::NotFound,
+            DiscoveryError::Invalid(reason) => Self::Invalid(reason),
+            DiscoveryError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<DirectoryError> for AppError {
+    fn from(error: DirectoryError) -> Self {
+        if let DirectoryError::Failed(detail) = &error {
+            tracing::warn!(%detail, "asking Twitch's directory failed");
+        }
+        Self::Unavailable(match error {
+            DirectoryError::Unavailable => {
+                "Searching Twitch is unavailable: the server has no Twitch application.".to_owned()
+            }
+            DirectoryError::Failed(_) => "Twitch could not be searched; try again.".to_owned(),
+        })
     }
 }
 

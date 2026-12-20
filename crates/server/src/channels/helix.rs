@@ -50,7 +50,7 @@ impl TwitchEndpoints {
         }
     }
 
-    fn join(base: &Url, path: &str) -> Url {
+    pub(crate) fn join(base: &Url, path: &str) -> Url {
         base.join(path).expect("the paths are constants")
     }
 }
