@@ -12,6 +12,7 @@ pub mod channels;
 pub mod contacts;
 pub mod contracts;
 mod db;
+pub mod discovery;
 pub mod error;
 pub mod money;
 pub mod planning;

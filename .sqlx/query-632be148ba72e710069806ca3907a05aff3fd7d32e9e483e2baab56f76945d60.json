@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into discovery_criteria (group_id, organisation_id, languages,\n                                         min_average_viewers, max_average_viewers,\n                                         min_hours_per_week)\n         select g.id, g.organisation_id, $3, $4, $5, $6 from campaign_groups g\n         where g.organisation_id = $1 and g.id = $2\n         on conflict (group_id) do update set\n             languages = excluded.languages,\n             min_average_viewers = excluded.min_average_viewers,\n             max_average_viewers = excluded.max_average_viewers,\n             min_hours_per_week = excluded.min_hours_per_week",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "TextArray",
+        "Int4",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "632be148ba72e710069806ca3907a05aff3fd7d32e9e483e2baab56f76945d60"
+}

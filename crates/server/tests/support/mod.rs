@@ -20,6 +20,7 @@ use campaigen_server::auth::{
 };
 use campaigen_server::channels::mail::{MailProvider, NoMailProvider};
 use campaigen_server::channels::twitch::{NoTwitchProvider, TwitchProvider};
+use campaigen_server::discovery::{NoStreamDirectory, StreamDirectory};
 use http_body_util::BodyExt;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -64,25 +65,45 @@ pub struct Response {
     pub body: Value,
 }
 
+/// The external systems the server reaches; none of them, by default.
+pub struct Providers {
+    pub mail: Arc<dyn MailProvider>,
+    pub twitch: Arc<dyn TwitchProvider>,
+    pub directory: Arc<dyn StreamDirectory>,
+}
+
+impl Default for Providers {
+    fn default() -> Self {
+        Self {
+            mail: Arc::new(NoMailProvider),
+            twitch: Arc::new(NoTwitchProvider),
+            directory: Arc::new(NoStreamDirectory),
+        }
+    }
+}
+
 impl TestApp {
     pub fn new(db: PgPool) -> Self {
-        Self::with_mail(db, Arc::new(NoMailProvider))
+        Self::with_providers(db, Providers::default())
     }
 
     pub fn with_mail(db: PgPool, mail: Arc<dyn MailProvider>) -> Self {
-        Self::with_providers(db, mail, Arc::new(NoTwitchProvider))
+        Self::with_providers(
+            db,
+            Providers {
+                mail,
+                ..Providers::default()
+            },
+        )
     }
 
-    pub fn with_providers(
-        db: PgPool,
-        mail: Arc<dyn MailProvider>,
-        twitch: Arc<dyn TwitchProvider>,
-    ) -> Self {
+    pub fn with_providers(db: PgPool, providers: Providers) -> Self {
         let state = AppState {
             db,
             identity: Arc::new(FakeIdentityProvider),
-            mail,
-            twitch,
+            mail: providers.mail,
+            twitch: providers.twitch,
+            directory: providers.directory,
             secure_cookies: true,
         };
         Self {
@@ -191,7 +212,11 @@ impl Member {
         organisations: &[&str],
         mail: Arc<dyn MailProvider>,
     ) -> Self {
-        Self::with_providers(db, organisations, mail, Arc::new(NoTwitchProvider)).await
+        let providers = Providers {
+            mail,
+            ..Providers::default()
+        };
+        Self::with_providers(db, organisations, providers).await
     }
 
     /// Like [`Member::of`], with the server reaching Twitch through `twitch`.
@@ -200,21 +225,21 @@ impl Member {
         organisations: &[&str],
         twitch: Arc<dyn TwitchProvider>,
     ) -> Self {
-        Self::with_providers(db, organisations, Arc::new(NoMailProvider), twitch).await
+        let providers = Providers {
+            twitch,
+            ..Providers::default()
+        };
+        Self::with_providers(db, organisations, providers).await
     }
 
-    async fn with_providers(
-        db: &PgPool,
-        organisations: &[&str],
-        mail: Arc<dyn MailProvider>,
-        twitch: Arc<dyn TwitchProvider>,
-    ) -> Self {
+    /// Like [`Member::of`], with the server reaching the given systems.
+    pub async fn with_providers(db: &PgPool, organisations: &[&str], providers: Providers) -> Self {
         let email = Email::parse("member@example.com").unwrap();
         for name in organisations {
             accounts::create_organisation(db, name).await.unwrap();
             accounts::add_member(db, name, &email).await.unwrap();
         }
-        let app = TestApp::with_providers(db.clone(), mail, twitch);
+        let app = TestApp::with_providers(db.clone(), providers);
         let session = app.session_for("google-member", email.as_str()).await;
         Self { app, session }
     }

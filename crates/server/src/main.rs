@@ -17,6 +17,8 @@ use campaigen_server::channels::grant::{GrantKey, InvalidGrantKey, OAuthClient};
 use campaigen_server::channels::helix::{HelixProvider, TwitchEndpoints};
 use campaigen_server::channels::mail::{self, MailProvider, NoMailProvider};
 use campaigen_server::channels::twitch::{self, NoTwitchProvider, TwitchProvider};
+use campaigen_server::discovery::helix::HelixDirectory;
+use campaigen_server::discovery::{NoStreamDirectory, StreamDirectory};
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -152,6 +154,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         .timeout(std::time::Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
+    let directory = stream_directory(&http, &args);
     let twitch: Arc<dyn TwitchProvider> = if let (Some(key), Some(id), Some(secret)) = (
         &args.grant_key,
         args.twitch_client_id,
@@ -201,17 +204,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         tracing::warn!("GRANT_KEY is not set: no mailbox can be connected");
         Arc::new(NoMailProvider)
     };
-    let agent: Option<Arc<dyn PlanningAgent>> = if let Some(key) = args.anthropic_api_key {
-        Some(Arc::new(ClaudeAgent::new(
-            key,
-            anthropic::Client::DEFAULT_BASE_URL,
-        )?))
-    } else {
-        tracing::warn!(
-            "ANTHROPIC_API_KEY is not set: the planning agent is off, and the daily planning run drafts no messages"
-        );
-        None
-    };
+    let agent = planning_agent(args.anthropic_api_key)?;
     tokio::spawn(run::keep_planning_daily(
         db.clone(),
         agent,
@@ -222,6 +215,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         identity: Arc::new(identity),
         mail,
         twitch,
+        directory,
         secure_cookies: args.public_url.scheme() == "https",
     };
     let listener = tokio::net::TcpListener::bind(args.bind).await?;
@@ -234,4 +228,37 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         })
         .await?;
     Ok(())
+}
+
+/// Twitch's directory for discovery, when the server has a Twitch
+/// application.
+fn stream_directory(http: &reqwest::Client, args: &ServeArgs) -> Arc<dyn StreamDirectory> {
+    if let (Some(id), Some(secret)) = (&args.twitch_client_id, &args.twitch_client_secret) {
+        Arc::new(HelixDirectory::new(
+            http.clone(),
+            TwitchEndpoints::twitch(),
+            id.clone(),
+            secret.clone(),
+        ))
+    } else {
+        tracing::warn!(
+            "TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET is not set: Twitch cannot be searched for discovery"
+        );
+        Arc::new(NoStreamDirectory)
+    }
+}
+
+/// The planning agent, when the server has a Claude API key.
+fn planning_agent(api_key: Option<String>) -> Result<Option<Arc<dyn PlanningAgent>>, CliError> {
+    Ok(if let Some(key) = api_key {
+        Some(Arc::new(ClaudeAgent::new(
+            key,
+            anthropic::Client::DEFAULT_BASE_URL,
+        )?))
+    } else {
+        tracing::warn!(
+            "ANTHROPIC_API_KEY is not set: the planning agent is off, and the daily planning run drafts no messages"
+        );
+        None
+    })
 }

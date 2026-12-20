@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into discovery_categories (group_id, category_id, name) values ($1, $2, $3)\n             on conflict (group_id, category_id) do update set name = excluded.name",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0060991e02e48cf38f4c3d51d6a9221c4da25b6f0e6972dd14ef506f46bc5a3b"
+}

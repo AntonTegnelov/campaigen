@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select category_id as id, name from discovery_categories where group_id = $1\n         order by name, category_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discovery_categories",
+            "name": "category_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discovery_categories",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "09367c1fcd3c06e855359228daa2806250f4cb7f7beb06a72765285c6777b023"
+}
