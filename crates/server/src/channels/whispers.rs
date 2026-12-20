@@ -9,7 +9,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::Channel;
-use super::drafts::DraftStatus;
+use super::drafts::{Author, DraftStatus};
 use super::twitch::{MAX_WHISPER_CHARS, TwitchProvider, WhisperError};
 use crate::contacts;
 use crate::text::{Body, Name};
@@ -29,8 +29,7 @@ pub struct WhisperDraft {
     pub status: DraftStatus,
     /// Why the last send failed, when it did.
     pub failure: Option<String>,
-    /// The email of the person who wrote it.
-    pub written_by: String,
+    pub written_by: Author,
     #[serde(with = "time::serde::rfc3339")]
     #[ts(type = "string")]
     pub written_at: OffsetDateTime,
@@ -91,14 +90,14 @@ async fn unsent(
     party_id: Option<Uuid>,
 ) -> Result<Vec<WhisperDraft>, sqlx::Error> {
     let rows = sqlx::query!(
-        "select d.id, d.party_id, d.twitch_account_id, a.login, d.recipient, d.body, d.status,
-                d.failure, u.email, d.created_at
-         from whisper_drafts d
-         join twitch_accounts a on a.id = d.twitch_account_id
-         join users u on u.id = d.created_by
-         where d.organisation_id = $1 and ($2::uuid is null or d.party_id = $2)
-           and d.status <> 'sent'
-         order by d.created_at, d.id",
+        r#"select d.id, d.party_id, d.twitch_account_id, a.login, d.recipient, d.body, d.status,
+                d.failure, u.email as "email?", d.created_at
+           from whisper_drafts d
+           join twitch_accounts a on a.id = d.twitch_account_id
+           left join users u on u.id = d.created_by
+           where d.organisation_id = $1 and ($2::uuid is null or d.party_id = $2)
+             and d.status <> 'sent'
+           order by d.created_at, d.id"#,
         organisation_id,
         party_id
     )
@@ -115,7 +114,7 @@ async fn unsent(
             body: row.body,
             status: DraftStatus::stored(&row.status),
             failure: row.failure,
-            written_by: row.email,
+            written_by: Author::stored(row.email),
             written_at: row.created_at,
         })
         .collect())
@@ -150,12 +149,13 @@ async fn is_contacts_login(
     Ok(logins.iter().any(|handle| handle == login))
 }
 
-/// Writes a whisper to a party on behalf of `user_id`.
+/// Writes a whisper to a party on behalf of the member `user_id`, or of
+/// the planning agent when it is `None`.
 pub async fn create(
     db: &PgPool,
     organisation_id: Uuid,
     party_id: Uuid,
-    user_id: Uuid,
+    user_id: Option<Uuid>,
     input: &WhisperDraftInput,
 ) -> Result<(), WhispersError> {
     let to = checked_recipient(db, organisation_id, party_id, input).await?;

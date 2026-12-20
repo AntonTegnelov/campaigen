@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select not exists (\n                   select 1 from planning_run_contacts\n                   where run_id = $1 and party_id = $3\n               )\n               and not exists (\n                   select 1 from mail_drafts\n                   where organisation_id = $2 and party_id = $3 and status <> 'sent'\n               )\n               and not exists (\n                   select 1 from whisper_drafts\n                   where organisation_id = $2 and party_id = $3 and status <> 'sent'\n               )\n               and not exists (\n                   select 1 from planning_run_contacts rc\n                   join planning_runs r on r.id = rc.run_id\n                   where r.organisation_id = $2 and rc.party_id = $3\n                     and rc.outcome in ('mail', 'whisper')\n                     and rc.answers_through is not distinct from $4\n               ) as \"needed!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "needed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "21357e50cd38d2f7991de4125e083be9c3805704eddd66b71dbd3b04f11473ed"
+}

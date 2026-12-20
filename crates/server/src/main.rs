@@ -7,6 +7,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use campaigen_server::accounts::{self, Email};
+use campaigen_server::agents::PlanningAgent;
+use campaigen_server::agents::claude::ClaudeAgent;
+use campaigen_server::agents::run;
 use campaigen_server::app::{self, AppState};
 use campaigen_server::auth::google::GoogleIdentityProvider;
 use campaigen_server::channels::google::{GmailProvider, GoogleEndpoints};
@@ -63,6 +66,10 @@ struct ServeArgs {
     twitch_client_id: Option<String>,
     #[arg(long, env = "TWITCH_CLIENT_SECRET", hide_env_values = true)]
     twitch_client_secret: Option<String>,
+    /// The Claude API key of the planning agent. Without it, the daily
+    /// planning run makes tasks but drafts no messages.
+    #[arg(long, env = "ANTHROPIC_API_KEY", hide_env_values = true)]
+    anthropic_api_key: Option<String>,
 }
 
 /// How long the server waits between rounds of syncing every mailbox.
@@ -71,6 +78,10 @@ const MAIL_SYNC_PERIOD: std::time::Duration = std::time::Duration::from_mins(5);
 /// How often the server starts listening on Twitch accounts it does not
 /// listen on: newly connected ones, and ones whose connection ended.
 const WHISPER_LISTEN_PERIOD: std::time::Duration = std::time::Duration::from_mins(1);
+
+/// How often the server checks whether an organisation's daily planning
+/// run is due.
+const PLANNING_CHECK_PERIOD: std::time::Duration = std::time::Duration::from_mins(15);
 
 #[derive(Debug, thiserror::Error)]
 enum CliError {
@@ -92,6 +103,8 @@ enum CliError {
     GrantKey(#[from] InvalidGrantKey),
     #[error("HTTP client: {0}")]
     Http(#[from] reqwest::Error),
+    #[error("Claude API client: {0}")]
+    Claude(#[from] anthropic::ConfigError),
 }
 
 #[tokio::main]
@@ -188,6 +201,22 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         tracing::warn!("GRANT_KEY is not set: no mailbox can be connected");
         Arc::new(NoMailProvider)
     };
+    let agent: Option<Arc<dyn PlanningAgent>> = if let Some(key) = args.anthropic_api_key {
+        Some(Arc::new(ClaudeAgent::new(
+            key,
+            anthropic::Client::DEFAULT_BASE_URL,
+        )?))
+    } else {
+        tracing::warn!(
+            "ANTHROPIC_API_KEY is not set: the planning agent is off, and the daily planning run drafts no messages"
+        );
+        None
+    };
+    tokio::spawn(run::keep_planning_daily(
+        db.clone(),
+        agent,
+        PLANNING_CHECK_PERIOD,
+    ));
     let state = AppState {
         db,
         identity: Arc::new(identity),

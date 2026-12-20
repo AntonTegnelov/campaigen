@@ -42,7 +42,7 @@ impl Direction {
     const ALL: [Self; 2] = [Self::Inbound, Self::Outbound];
 
     /// The value stored in the database, matching the serialized name.
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Inbound => "inbound",
             Self::Outbound => "outbound",

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "with marked as (\n             update deliverables set overdue_task_made_at = now()\n             where id = $1 and overdue_task_made_at is null\n             returning contract_id\n         )\n         insert into tasks (organisation_id, campaign_id, title, due_on)\n         select c.organisation_id, g.campaign_id, $2, $3\n         from marked\n         join contracts c on c.id = marked.contract_id\n         join campaign_groups g on g.id = c.group_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a582dc076519c9b3323c0a178b5826e9aa79943111a97de39c34ebab97670d53"
+}

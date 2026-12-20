@@ -38,6 +38,29 @@ impl DraftStatus {
     }
 }
 
+/// Who wrote a draft.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Author {
+    Member {
+        email: String,
+    },
+    /// The daily planning run.
+    PlanningAgent,
+}
+
+impl Author {
+    /// The author of a draft whose creator's email is `email`; a draft
+    /// without a creator was written by the planning agent.
+    pub(crate) fn stored(email: Option<String>) -> Self {
+        match email {
+            Some(email) => Self::Member { email },
+            None => Self::PlanningAgent,
+        }
+    }
+}
+
 /// A draft not sent yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
@@ -54,8 +77,7 @@ pub struct MailDraft {
     pub status: DraftStatus,
     /// Why the last send failed, when it did.
     pub failure: Option<String>,
-    /// The email of the person who wrote it.
-    pub written_by: String,
+    pub written_by: Author,
     #[serde(with = "time::serde::rfc3339")]
     #[ts(type = "string")]
     pub written_at: OffsetDateTime,
@@ -114,14 +136,14 @@ async fn unsent(
     party_id: Option<Uuid>,
 ) -> Result<Vec<MailDraft>, sqlx::Error> {
     let rows = sqlx::query!(
-        "select d.id, d.party_id, d.mailbox_id, b.address, d.recipient, d.subject, d.body,
-                d.status, d.failure, u.email, d.created_at
+        r#"select d.id, d.party_id, d.mailbox_id, b.address, d.recipient, d.subject, d.body,
+                d.status, d.failure, u.email as "email?", d.created_at
          from mail_drafts d
          join mailboxes b on b.id = d.mailbox_id
-         join users u on u.id = d.created_by
+         left join users u on u.id = d.created_by
          where d.organisation_id = $1 and ($2::uuid is null or d.party_id = $2)
            and d.status <> 'sent'
-         order by d.created_at, d.id",
+         order by d.created_at, d.id"#,
         organisation_id,
         party_id
     )
@@ -139,7 +161,7 @@ async fn unsent(
             body: row.body,
             status: DraftStatus::stored(&row.status),
             failure: row.failure,
-            written_by: row.email,
+            written_by: Author::stored(row.email),
             written_at: row.created_at,
         })
         .collect())
@@ -161,12 +183,13 @@ async fn recipient(
     }
 }
 
-/// Writes a draft to a party on behalf of `user_id`.
+/// Writes a draft to a party on behalf of the member `user_id`, or of the
+/// planning agent when it is `None`.
 pub async fn create(
     db: &PgPool,
     organisation_id: Uuid,
     party_id: Uuid,
-    user_id: Uuid,
+    user_id: Option<Uuid>,
     input: &MailDraftInput,
 ) -> Result<(), DraftsError> {
     let to = recipient(db, organisation_id, party_id, input).await?;

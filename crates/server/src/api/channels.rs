@@ -137,7 +137,7 @@ async fn create_draft(
         &state.db,
         organisation_id,
         party_id,
-        session.user_id,
+        Some(session.user_id),
         &input,
     )
     .await?;
@@ -220,7 +220,7 @@ async fn create_whisper(
         &state.db,
         organisation_id,
         party_id,
-        session.user_id,
+        Some(session.user_id),
         &input,
     )
     .await?;
