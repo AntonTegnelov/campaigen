@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "insert into planning_runs (organisation_id, ran_on) values ($1, $2)\n         on conflict (organisation_id, ran_on) do nothing returning id",
+  "query": "insert into planning_runs (organisation_id, ran_on) values ($1, $2)\n         on conflict (organisation_id, ran_on) do update set started_at = now()\n         where planning_runs.finished_at is null\n         returning id",
   "describe": {
     "columns": [
       {
@@ -25,5 +25,5 @@
       false
     ]
   },
-  "hash": "c66896f72a89c21f6a9380947140930e26f2c85cea9eb549f821cc4b1c483f1e"
+  "hash": "aeb10603a92ae4511c4564a3d191591a361bfa5923fdf0df5c3b464192ece280"
 }

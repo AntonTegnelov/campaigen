@@ -2,10 +2,9 @@
 alter table mail_drafts alter column created_by drop not null;
 alter table whisper_drafts alter column created_by drop not null;
 
--- The task the daily planning run made for an overdue deliverable, so it
--- makes one only once.
-alter table tasks add column deliverable_id uuid references deliverables on delete set null;
-create unique index tasks_deliverable on tasks (deliverable_id);
+-- When the daily planning run made the task to follow up an overdue
+-- deliverable, so it makes one only once, even after the task is deleted.
+alter table deliverables add column overdue_task_made_at timestamptz;
 
 -- The daily planning run of each organisation, one a day.
 create table planning_runs (

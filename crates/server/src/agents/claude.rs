@@ -88,7 +88,11 @@ impl PlanningAgent for ClaudeAgent {
                     return Err(AgentError::Unusable(format!("stopped with {other:?}")));
                 }
             }
-            draft_from_reply(&message.text(), request.kind)
+            // After a fallback, only what the model that answered wrote.
+            let reply = message.parse_output::<Reply>().map_err(|error| {
+                AgentError::Unusable(format!("not the requested JSON: {error}"))
+            })?;
+            draft_from_reply(reply, request.kind)
         })
     }
 }
@@ -167,9 +171,7 @@ struct Reply {
 }
 
 /// The draft in the model's reply, checked against what `kind` can send.
-fn draft_from_reply(text: &str, kind: DraftKind) -> Result<AgentDraft, AgentError> {
-    let reply: Reply = serde_json::from_str(text)
-        .map_err(|error| AgentError::Unusable(format!("not the requested JSON: {error}")))?;
+fn draft_from_reply(reply: Reply, kind: DraftKind) -> Result<AgentDraft, AgentError> {
     let body = reply.body.trim().to_owned();
     if body.is_empty() {
         return Err(AgentError::Unusable("the body is empty".to_owned()));

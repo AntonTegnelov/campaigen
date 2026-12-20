@@ -279,6 +279,54 @@ async fn a_contact_gets_a_new_draft_only_after_writing_again(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_contact_with_an_unsent_draft_gets_no_second_one(db: PgPool) {
+    let studio = studio(&db).await;
+    studio.connect_mailbox(&db).await;
+    let alva = studio
+        .contact(
+            "Alva",
+            "contacted",
+            json!([{ "channel": "email", "handle": "alva@example.com" }]),
+        )
+        .await;
+    studio.wrote(alva, "2027-03-09T10:00:00Z").await;
+    let agent = FakeAgent::drafting();
+    studio.plan(&db, Some(&agent), TODAY).await.unwrap();
+    studio.wrote(alva, "2027-03-10T18:00:00Z").await;
+
+    studio.plan(&db, Some(&agent), TOMORROW).await.unwrap();
+
+    assert_eq!(agent.asked().len(), 1);
+    assert_eq!(studio.inbox().await.len(), 1);
+}
+
+#[sqlx::test]
+async fn a_run_that_stopped_partway_is_finished_the_same_day(db: PgPool) {
+    let studio = studio(&db).await;
+    studio.connect_mailbox(&db).await;
+    let alva = studio
+        .contact(
+            "Alva",
+            "contacted",
+            json!([{ "channel": "email", "handle": "alva@example.com" }]),
+        )
+        .await;
+    studio.wrote(alva, "2027-03-09T10:00:00Z").await;
+    sqlx::query("insert into planning_runs (organisation_id, ran_on) values ($1, $2)")
+        .bind(studio.organisation_id)
+        .bind(TODAY)
+        .execute(&db)
+        .await
+        .unwrap();
+    let agent = FakeAgent::drafting();
+
+    let resumed = studio.plan(&db, Some(&agent), TODAY).await;
+
+    assert_eq!(resumed.map(|summary| summary.drafted), Some(1));
+    assert_eq!(studio.inbox().await.len(), 1);
+}
+
+#[sqlx::test]
 async fn an_organisation_is_planned_once_a_day(db: PgPool) {
     let studio = studio(&db).await;
     let agent = FakeAgent::drafting();
@@ -312,11 +360,9 @@ async fn a_failed_draft_is_tried_again_the_next_day(db: PgPool) {
     assert_eq!(studio.inbox().await.len(), 1);
 }
 
-#[sqlx::test]
-async fn an_overdue_deliverable_becomes_one_task_in_its_campaign_even_without_the_agent(
-    db: PgPool,
-) {
-    let studio = studio(&db).await;
+/// A signed contract with Yara in the campaign Launch, whose deliverable
+/// "Launch stream" was due on 2027-03-08.
+async fn overdue_deliverable(studio: &Studio) {
     let brand = id_of(&studio.post("/brands", json!({ "name": "Aeriasong" })).await);
     let timing = json!({ "kind": "dated", "starts_on": "2027-03-01", "duration_days": 28 });
     let campaign = id_of(
@@ -352,6 +398,14 @@ async fn an_overdue_deliverable_becomes_one_task_in_its_campaign_even_without_th
         .post(&format!("/contracts/{contract}/deliverables"), deliverable)
         .await;
     assert_eq!(added.status, StatusCode::CREATED, "{}", added.body);
+}
+
+#[sqlx::test]
+async fn an_overdue_deliverable_becomes_one_task_in_its_campaign_even_without_the_agent(
+    db: PgPool,
+) {
+    let studio = studio(&db).await;
+    overdue_deliverable(&studio).await;
 
     let summary = studio.plan(&db, None, TODAY).await.unwrap();
     studio.plan(&db, None, TOMORROW).await.unwrap();
@@ -368,4 +422,25 @@ async fn an_overdue_deliverable_becomes_one_task_in_its_campaign_even_without_th
     );
     assert_eq!(tasks[0]["campaign_name"], "Launch");
     assert_eq!(tasks[0]["due_on"], "2027-03-08");
+}
+
+#[sqlx::test]
+async fn a_deleted_task_for_an_overdue_deliverable_is_not_made_again(db: PgPool) {
+    let studio = studio(&db).await;
+    overdue_deliverable(&studio).await;
+    studio.plan(&db, None, TODAY).await.unwrap();
+    let task = studio.get("/tasks").await["tasks"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let deleted = studio
+        .member
+        .call("DELETE", &format!("{}/tasks/{task}", studio.parabel), None)
+        .await;
+    assert!(deleted.status.is_success(), "{}", deleted.body);
+
+    let summary = studio.plan(&db, None, TOMORROW).await.unwrap();
+
+    assert_eq!(summary.tasks, 0);
+    assert_eq!(studio.get("/tasks").await["tasks"], json!([]));
 }

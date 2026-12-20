@@ -54,8 +54,8 @@ enum Route {
 }
 
 /// Runs the organisation's planning for `today`, unless it already ran
-/// that day; then it returns `None`. Without an agent it makes the tasks
-/// and drafts nothing.
+/// that day; then it returns `None`. A run that stopped partway is
+/// finished. Without an agent it makes the tasks and drafts nothing.
 ///
 /// # Errors
 ///
@@ -68,7 +68,9 @@ pub async fn plan_organisation(
 ) -> Result<Option<RunSummary>, sqlx::Error> {
     let Some(run_id) = sqlx::query_scalar!(
         "insert into planning_runs (organisation_id, ran_on) values ($1, $2)
-         on conflict (organisation_id, ran_on) do nothing returning id",
+         on conflict (organisation_id, ran_on) do update set started_at = now()
+         where planning_runs.finished_at is null
+         returning id",
         organisation_id,
         today
     )
@@ -100,7 +102,7 @@ pub async fn plan_organisation(
                     .map(|lead| (lead.party_id, None)),
             );
         for (party_id, answers_through) in waiting {
-            if already_drafted(db, organisation_id, party_id, answers_through).await? {
+            if !needs_draft(db, run_id, organisation_id, party_id, answers_through).await? {
                 continue;
             }
             let contact = Contact {
@@ -142,7 +144,8 @@ pub async fn plan_organisation(
 }
 
 /// Makes the task to follow up an overdue deliverable in its contract's
-/// campaign, unless an earlier run made it; returns how many it made.
+/// campaign, unless an earlier run made it, even one deleted since;
+/// returns how many it made.
 async fn task_for_overdue(
     db: &PgPool,
     due: &attention::DeliverableDue,
@@ -152,38 +155,57 @@ async fn task_for_overdue(
         due.party_name, due.description
     );
     let made = sqlx::query!(
-        "insert into tasks (organisation_id, campaign_id, title, due_on, deliverable_id)
-         select c.organisation_id, g.campaign_id, $2, $3, $4
-         from contracts c join campaign_groups g on g.id = c.group_id
-         where c.id = $1
-         on conflict (deliverable_id) do nothing",
-        due.contract_id,
+        "with marked as (
+             update deliverables set overdue_task_made_at = now()
+             where id = $1 and overdue_task_made_at is null
+             returning contract_id
+         )
+         insert into tasks (organisation_id, campaign_id, title, due_on)
+         select c.organisation_id, g.campaign_id, $2, $3
+         from marked
+         join contracts c on c.id = marked.contract_id
+         join campaign_groups g on g.id = c.group_id",
+        due.deliverable_id,
         title,
-        due.due_on,
-        due.deliverable_id
+        due.due_on
     )
     .execute(db)
     .await?;
     Ok(usize::try_from(made.rows_affected()).expect("one insert makes at most one task"))
 }
 
-/// Whether an earlier run already drafted a message answering the
-/// contact's last message, or a first message to a contact who has not
-/// written.
-async fn already_drafted(
+/// Whether the run should have the agent draft to the contact: not when
+/// this run already handled them, when a draft to them waits unsent, or
+/// when an earlier run drafted a message answering their last message (a
+/// first message, for a contact who has not written).
+async fn needs_draft(
     db: &PgPool,
+    run_id: Uuid,
     organisation_id: Uuid,
     party_id: Uuid,
     answers_through: Option<OffsetDateTime>,
 ) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar!(
-        r#"select exists (
-               select 1 from planning_run_contacts rc
-               join planning_runs r on r.id = rc.run_id
-               where r.organisation_id = $1 and rc.party_id = $2
-                 and rc.outcome in ('mail', 'whisper')
-                 and rc.answers_through is not distinct from $3
-           ) as "drafted!""#,
+        r#"select not exists (
+                   select 1 from planning_run_contacts
+                   where run_id = $1 and party_id = $3
+               )
+               and not exists (
+                   select 1 from mail_drafts
+                   where organisation_id = $2 and party_id = $3 and status <> 'sent'
+               )
+               and not exists (
+                   select 1 from whisper_drafts
+                   where organisation_id = $2 and party_id = $3 and status <> 'sent'
+               )
+               and not exists (
+                   select 1 from planning_run_contacts rc
+                   join planning_runs r on r.id = rc.run_id
+                   where r.organisation_id = $2 and rc.party_id = $3
+                     and rc.outcome in ('mail', 'whisper')
+                     and rc.answers_through is not distinct from $4
+               ) as "needed!""#,
+        run_id,
         organisation_id,
         party_id,
         answers_through
