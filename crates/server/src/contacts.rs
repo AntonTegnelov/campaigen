@@ -252,6 +252,24 @@ pub async fn email_addresses(
     .await
 }
 
+/// A party's handles on `channel`, lower-cased.
+pub async fn handles(
+    db: &PgPool,
+    organisation_id: Uuid,
+    party_id: Uuid,
+    channel: Channel,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"select lower(handle) as "handle!" from party_identities
+           where organisation_id = $1 and party_id = $2 and channel = $3"#,
+        organisation_id,
+        party_id,
+        channel.as_str()
+    )
+    .fetch_all(db)
+    .await
+}
+
 /// Every email identity of the organisation's parties, as (lower-cased
 /// address, party id) pairs.
 pub async fn email_identities(

@@ -7,6 +7,8 @@ import type { Campaign } from './generated/Campaign';
 import type { CampaignDetail } from './generated/CampaignDetail';
 import type { CampaignInput } from './generated/CampaignInput';
 import type { Contract } from './generated/Contract';
+import type { DiscordPaste } from './generated/DiscordPaste';
+import type { PastePreview } from './generated/PastePreview';
 import type { ContractBoard } from './generated/ContractBoard';
 import type { ContractInput } from './generated/ContractInput';
 import type { DeliverableInput } from './generated/DeliverableInput';
@@ -388,6 +390,30 @@ export function logMessage(
 	input: MessageInput
 ): Promise<Message[]> {
 	return sendJson('POST', organisationPath(organisationId, `/parties/${partyId}/messages`), input);
+}
+
+export function previewDiscordPaste(
+	organisationId: string,
+	partyId: string,
+	paste: DiscordPaste
+): Promise<PastePreview> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/parties/${partyId}/discord-paste/preview`),
+		paste
+	);
+}
+
+export function fileDiscordPaste(
+	organisationId: string,
+	partyId: string,
+	paste: DiscordPaste
+): Promise<Message[]> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/parties/${partyId}/discord-paste`),
+		paste
+	);
 }
 
 export function deleteMessage(organisationId: string, id: string): Promise<Message[]> {

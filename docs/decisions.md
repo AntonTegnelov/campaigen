@@ -18,6 +18,10 @@ A connected mailbox's refresh token is the one secret the database holds that re
 
 Discord gives a bot only the servers it is in and the messages sent to the bot itself; reading a person's own DMs needs a self-bot, which breaks Discord's terms and risks the account ([plan.md](plan.md), "Integration realities"). Creators talk to people, not to a studio bot, so a bot would see little of the real conversation. Campaigen therefore files a Discord conversation that a member pastes on the contact's page. A studio bot can be added beside it later without changing how messages are stored. Open decision 1 of `plan.md` is answered with this default; Anton can overrule it in [questions.md](questions.md).
 
+## Discord: what a paste is read as
+
+A pasted conversation is read as Discord's own copy of selected messages: a line `name — when` starts a group of messages from one author, and a `[time]` line starts the next message in the group. Times are read as Discord shows them in English (`Today at`, `Yesterday at`, or a date and a time; a date with `/` is day first unless the time has AM or PM), in the member's time zone, which the browser sends. A paste with any other line before the first header is refused with that line, so nothing is filed from text that is not a conversation. The member is shown what will be filed and chooses which author is the contact, since Discord copies display names, which need not match the handle on the contact; an author whose name is one of the contact's Discord handles is chosen for them. Every other author is filed as the studio. A message with the same time and text as one already filed on the contact is not filed again, so pasting an overlapping stretch of the same conversation adds only what is new.
+
 ## Gmail: built against the API as for an external app in testing
 
 Whether the studio has a Google Workspace domain is not known (open decision 2 of `plan.md`). The Gmail adapter is written so it works either way: it stores the refresh token and reconnects when Google revokes it, which an app in "testing" status needs every seven days and a Workspace internal app does not. Nothing in the code depends on the answer.
