@@ -192,10 +192,20 @@ impl TwitchProvider for HelixProvider {
     }
 }
 
-/// Whether Twitch's answer to a token refresh says the grant is gone: it
-/// answers 400 ("Invalid refresh token") or 401 then.
-fn twitch_revoked(status: StatusCode, _body: &str) -> bool {
-    status == StatusCode::BAD_REQUEST || status == StatusCode::UNAUTHORIZED
+/// Whether Twitch's answer to a token refresh says the grant is gone. It
+/// says "Invalid refresh token" then; other refusals, such as one for a
+/// wrong client id, are not the account's to fix by connecting again.
+fn twitch_revoked(_status: StatusCode, body: &str) -> bool {
+    serde_json::from_str::<RefreshRefusal>(body).is_ok_and(|refusal| {
+        refusal
+            .message
+            .eq_ignore_ascii_case("invalid refresh token")
+    })
+}
+
+#[derive(Deserialize)]
+struct RefreshRefusal {
+    message: String,
 }
 
 struct HelixAccount {

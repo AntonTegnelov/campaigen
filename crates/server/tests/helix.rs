@@ -21,7 +21,8 @@ const REFRESH_TOKEN: &str = "refresh-token-from-consent";
 /// What the fake Twitch grants, and what it was asked.
 struct Twitch {
     scope: Vec<&'static str>,
-    revoked: bool,
+    /// How Twitch refuses a token refresh, if it does.
+    refresh_refusal: Option<(StatusCode, &'static str)>,
     whisper_answer: StatusCode,
     refreshes: usize,
     whispers: Vec<(HashMap<String, String>, Value)>,
@@ -32,7 +33,7 @@ type Shared = Arc<Mutex<Twitch>>;
 fn twitch() -> Twitch {
     Twitch {
         scope: vec!["user:manage:whispers"],
-        revoked: false,
+        refresh_refusal: None,
         whisper_answer: StatusCode::NO_CONTENT,
         refreshes: 0,
         whispers: Vec::new(),
@@ -61,10 +62,10 @@ async fn token(
         }
         "refresh_token" => {
             assert_eq!(form["refresh_token"], REFRESH_TOKEN);
-            if twitch.revoked {
+            if let Some((status, message)) = twitch.refresh_refusal {
                 return (
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({ "status": 400, "message": "Invalid refresh token" })),
+                    status,
+                    Json(json!({ "status": status.as_u16(), "message": message })),
                 )
                     .into_response();
             }
@@ -280,7 +281,8 @@ async fn a_whisper_twitch_refuses_was_not_sent_and_one_it_failed_on_may_have_bee
 async fn a_grant_twitch_revoked_is_reported_as_revoked() {
     let (twitch, provider) = start(twitch()).await;
     let grant = connected(&provider).await;
-    twitch.lock().unwrap().revoked = true;
+    twitch.lock().unwrap().refresh_refusal =
+        Some((StatusCode::BAD_REQUEST, "Invalid refresh token"));
 
     let sent = provider
         .open("1001", &grant)
@@ -288,4 +290,18 @@ async fn a_grant_twitch_revoked_is_reported_as_revoked() {
         .await;
 
     assert!(matches!(sent, Err(WhisperError::Revoked)), "{sent:?}");
+}
+
+#[tokio::test]
+async fn a_refresh_refused_for_the_application_does_not_revoke_the_account() {
+    let (twitch, provider) = start(twitch()).await;
+    let grant = connected(&provider).await;
+    twitch.lock().unwrap().refresh_refusal = Some((StatusCode::BAD_REQUEST, "invalid client"));
+
+    let sent = provider
+        .open("1001", &grant)
+        .whisper("yara_plays".to_owned(), "Hi".to_owned())
+        .await;
+
+    assert!(matches!(sent, Err(WhisperError::Refused(_))), "{sent:?}");
 }

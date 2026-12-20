@@ -19,7 +19,8 @@
 
 	const initial = untrack(() => ({
 		accountId: draft?.account_id ?? accounts[0].id,
-		to: draft?.to ?? logins[0],
+		// The server keeps the recipient lower-cased; the contact's login may not be.
+		to: logins.find((login) => login.toLowerCase() === draft?.to) ?? logins[0],
 		body: draft?.body ?? ''
 	}));
 	let accountId = $state(initial.accountId);
