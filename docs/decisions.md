@@ -30,6 +30,10 @@ Whether the studio has a Google Workspace domain is not known (open decision 2 o
 
 Twitch's API offers one way to message a creator directly: a whisper, sent with Send Whisper from an account that granted `user:manage:whispers` and has a verified phone number. So a member connects the studio's Twitch account as a mailbox is connected (the refresh token is sealed under the same `GRANT_KEY`, and the consent always asks which account to use), and whispers to a contact are drafts sent only on approval, with the same statuses as mail drafts. They are kept in their own table beside `mail_drafts` rather than one shared drafts table, since the two differ in sender, recipient and content and the shared part is a handful of queries. Twitch's limits shape the rest: a whisper is at most 500 characters, the most Twitch delivers whole to someone who has not whispered the account before; Twitch allows 40 new recipients a day, which approving by hand stays under; and Twitch may drop a whisper to someone who blocks whispers from strangers and still report it sent, which the draft form says.
 
+## Twitch: received whispers through an EventSub websocket per account
+
+Twitch delivers received whispers only through EventSub. The server listens over EventSub's websocket transport rather than a webhook, since a webhook needs a public HTTPS endpoint that local and test runs do not have, and the user token an account connects with already carries the scope (`user:manage:whispers` covers reading). Each connected account gets its own websocket: Twitch allows three per account and token, and the studio has one or two accounts. A dropped connection loses its subscription, and Twitch does not replay what it missed, so the server listens again within a minute; whispers sent in that gap are not received. A received whisper is kept like synchronised mail, unfiled, and joins the conversation of the contact with the sender's login.
+
 ## Deployment waits for Anton
 
 Anton deferred deployment himself. The phases are built and merged into `develop` without the "deployed and in use" step of `plan.md`, which applies again once he takes it up.

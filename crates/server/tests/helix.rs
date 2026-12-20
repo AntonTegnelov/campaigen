@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::extract::{Form, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -11,8 +12,11 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use campaigen_server::channels::grant::{GrantKey, OAuthClient};
 use campaigen_server::channels::helix::{HelixProvider, TwitchEndpoints};
-use campaigen_server::channels::twitch::{TwitchProvider, WhisperError};
+use campaigen_server::channels::twitch::{
+    ListenError, ReceivedWhisper, TwitchProvider, WhisperError,
+};
 use serde_json::{Value, json};
+use time::macros::datetime;
 use url::Url;
 
 const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
@@ -26,6 +30,7 @@ struct Twitch {
     whisper_answer: StatusCode,
     refreshes: usize,
     whispers: Vec<(HashMap<String, String>, Value)>,
+    subscriptions: Vec<Value>,
 }
 
 type Shared = Arc<Mutex<Twitch>>;
@@ -37,6 +42,7 @@ fn twitch() -> Twitch {
         whisper_answer: StatusCode::NO_CONTENT,
         refreshes: 0,
         whispers: Vec::new(),
+        subscriptions: Vec::new(),
     }
 }
 
@@ -121,13 +127,28 @@ async fn whispers(
     twitch.whisper_answer.into_response()
 }
 
+async fn subscribe(
+    State(twitch): State<Shared>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> StatusCode {
+    assert_helix_headers(&headers);
+    twitch.lock().unwrap().subscriptions.push(body);
+    StatusCode::ACCEPTED
+}
+
 async fn start(twitch: Twitch) -> (Shared, HelixProvider) {
+    start_with_eventsub(twitch, Url::parse("ws://127.0.0.1:9/ws").unwrap()).await
+}
+
+async fn start_with_eventsub(twitch: Twitch, eventsub: Url) -> (Shared, HelixProvider) {
     let shared = Arc::new(Mutex::new(twitch));
     let router = Router::new()
         .route("/oauth2/token", post(token))
         .route("/oauth2/validate", get(validate))
         .route("/helix/users", get(users))
         .route("/helix/whispers", post(whispers))
+        .route("/helix/eventsub/subscriptions", post(subscribe))
         .with_state(Arc::clone(&shared));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
@@ -137,6 +158,7 @@ async fn start(twitch: Twitch) -> (Shared, HelixProvider) {
         TwitchEndpoints {
             id: base.clone(),
             api: base,
+            eventsub,
         },
         OAuthClient {
             id: "client-id".to_owned(),
@@ -304,4 +326,272 @@ async fn a_refresh_refused_for_the_application_does_not_revoke_the_account() {
         .await;
 
     assert!(matches!(sent, Err(WhisperError::Refused(_))), "{sent:?}");
+}
+
+/// What the fake `EventSub` does on one connection, in order.
+enum Step {
+    Send(Value),
+    Close,
+}
+
+/// A fake `EventSub`: its URL, and the listener to serve from once the
+/// steps, which may name the URL, are known.
+async fn eventsub_address() -> (tokio::net::TcpListener, Url) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = Url::parse(&format!("ws://{}/ws", listener.local_addr().unwrap())).unwrap();
+    (listener, url)
+}
+
+/// Serves one connection after another, each taking the next steps; a
+/// connection whose steps do not close it stays open. Returns the paths
+/// the connections asked for.
+fn serve_eventsub(
+    listener: tokio::net::TcpListener,
+    connections: Vec<Vec<Step>>,
+) -> Arc<Mutex<Vec<String>>> {
+    use futures_util::SinkExt;
+    use tokio_tungstenite::tungstenite::Message;
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&asked);
+    tokio::spawn(async move {
+        for steps in connections {
+            let (stream, _) = listener.accept().await.unwrap();
+            let record = Arc::clone(&record);
+            tokio::spawn(async move {
+                let mut socket = tokio_tungstenite::accept_hdr_async(
+                    stream,
+                    |request: &tokio_tungstenite::tungstenite::handshake::server::Request,
+                     response| {
+                        record.lock().unwrap().push(request.uri().to_string());
+                        Ok(response)
+                    },
+                )
+                .await
+                .unwrap();
+                for step in steps {
+                    match step {
+                        Step::Send(frame) => {
+                            socket.send(Message::text(frame.to_string())).await.unwrap();
+                        }
+                        Step::Close => {
+                            socket.close(None).await.unwrap();
+                            return;
+                        }
+                    }
+                }
+                std::future::pending::<()>().await;
+            });
+        }
+    });
+    asked
+}
+
+/// A frame of `message_type`, with `subscription` naming the
+/// subscription for notifications and revocations.
+fn frame(message_type: &str, subscription: Option<&str>, payload: Value) -> Value {
+    let mut metadata = json!({
+        "message_id": format!("{message_type}-id"),
+        "message_type": message_type,
+        "message_timestamp": "2026-12-20T10:15:30.123456789Z"
+    });
+    if let Some(subscription) = subscription {
+        metadata["subscription_type"] = json!(subscription);
+        metadata["subscription_version"] = json!("1");
+    }
+    let mut frame = json!({ "metadata": metadata });
+    frame["payload"] = payload;
+    frame
+}
+
+fn welcome(session: &str, keepalive: u64) -> Step {
+    Step::Send(frame(
+        "session_welcome",
+        None,
+        json!({ "session": {
+            "id": session, "status": "connected", "connected_at": "2026-12-20T10:15:00Z",
+            "keepalive_timeout_seconds": keepalive, "reconnect_url": null
+        }}),
+    ))
+}
+
+fn whispered(whisper_id: &str, text: &str) -> Step {
+    Step::Send(frame(
+        "notification",
+        Some("user.whisper.message"),
+        json!({
+            "subscription": {
+                "id": "sub-1", "status": "enabled", "type": "user.whisper.message",
+                "version": "1", "cost": 0, "condition": { "user_id": "1001" },
+                "transport": { "method": "websocket", "session_id": "session-1" },
+                "created_at": "2026-12-20T10:15:00Z"
+            },
+            "event": {
+                "from_user_id": "2002", "from_user_login": "yara_plays",
+                "from_user_name": "Yara_Plays", "to_user_id": "1001",
+                "to_user_login": "parabelstudio", "to_user_name": "ParabelStudio",
+                "whisper_id": whisper_id, "whisper": { "text": text }
+            }
+        }),
+    ))
+}
+
+/// Listens on a connected account until it ends; returns the whispers
+/// handed over and why it ended.
+async fn listened(provider: &HelixProvider) -> (Vec<ReceivedWhisper>, ListenError) {
+    let account = provider.open("1001", &connected(provider).await);
+    let (sender, mut received) = tokio::sync::mpsc::channel(8);
+    let ended = tokio::time::timeout(Duration::from_secs(10), account.listen(sender))
+        .await
+        .expect("listening ends within the test");
+    let mut whispers = Vec::new();
+    while let Ok(whisper) = received.try_recv() {
+        whispers.push(whisper);
+    }
+    (whispers, ended)
+}
+
+#[tokio::test]
+async fn a_listening_account_subscribes_its_session_and_hands_over_whispers() {
+    let (listener, url) = eventsub_address().await;
+    let asked = serve_eventsub(
+        listener,
+        vec![vec![
+            welcome("session-1", 10),
+            Step::Send(frame("session_keepalive", None, json!({}))),
+            whispered("w-1", "Sure, send a key!"),
+            Step::Close,
+        ]],
+    );
+    let (twitch, provider) = start_with_eventsub(twitch(), url).await;
+
+    let (whispers, ended) = listened(&provider).await;
+
+    assert_eq!(
+        whispers,
+        [ReceivedWhisper {
+            whisper_id: "w-1".to_owned(),
+            from_user_id: "2002".to_owned(),
+            from_login: "yara_plays".to_owned(),
+            body: "Sure, send a key!".to_owned(),
+            sent_at: datetime!(2026-12-20 10:15:30.123456789 UTC),
+        }]
+    );
+    assert!(matches!(ended, ListenError::Lost(_)), "{ended:?}");
+    assert_eq!(
+        twitch.lock().unwrap().subscriptions,
+        [json!({
+            "type": "user.whisper.message", "version": "1",
+            "condition": { "user_id": "1001" },
+            "transport": { "method": "websocket", "session_id": "session-1" }
+        })]
+    );
+    assert_eq!(asked.lock().unwrap()[0], "/ws?keepalive_timeout_seconds=30");
+}
+
+#[tokio::test]
+async fn a_reconnect_moves_to_the_new_connection_without_subscribing_again() {
+    let (listener, url) = eventsub_address().await;
+    let moved = Step::Send(frame(
+        "session_reconnect",
+        None,
+        json!({ "session": {
+            "id": "session-1", "status": "reconnecting", "connected_at": "2026-12-20T10:15:00Z",
+            "keepalive_timeout_seconds": null, "reconnect_url": format!("{url}?moved=1")
+        }}),
+    ));
+    let asked = serve_eventsub(
+        listener,
+        vec![
+            vec![welcome("session-1", 10), moved],
+            vec![
+                welcome("session-2", 10),
+                whispered("w-2", "Hello again"),
+                Step::Close,
+            ],
+        ],
+    );
+    let (twitch, provider) = start_with_eventsub(twitch(), url).await;
+
+    let (whispers, _) = listened(&provider).await;
+
+    assert_eq!(whispers.len(), 1);
+    assert_eq!(whispers[0].body, "Hello again");
+    assert_eq!(twitch.lock().unwrap().subscriptions.len(), 1);
+    assert_eq!(asked.lock().unwrap()[1], "/ws?moved=1");
+}
+
+#[tokio::test]
+async fn a_subscription_twitch_revoked_ends_listening_as_revoked() {
+    let (listener, url) = eventsub_address().await;
+    serve_eventsub(
+        listener,
+        vec![vec![
+            welcome("session-1", 10),
+            Step::Send(frame(
+                "revocation",
+                Some("user.whisper.message"),
+                json!({ "subscription": {
+                    "id": "sub-1", "status": "authorization_revoked",
+                    "type": "user.whisper.message", "version": "1", "cost": 0,
+                    "condition": { "user_id": "1001" },
+                    "transport": { "method": "websocket", "session_id": "session-1" },
+                    "created_at": "2026-12-20T10:15:00Z"
+                }}),
+            )),
+        ]],
+    );
+    let (_, provider) = start_with_eventsub(twitch(), url).await;
+
+    let (_, ended) = listened(&provider).await;
+
+    assert!(matches!(ended, ListenError::Revoked), "{ended:?}");
+}
+
+#[tokio::test]
+async fn a_connection_silent_past_its_keepalive_is_taken_as_lost() {
+    let (listener, url) = eventsub_address().await;
+    serve_eventsub(listener, vec![vec![welcome("session-1", 1)]]);
+    let (_, provider) = start_with_eventsub(twitch(), url).await;
+
+    let (_, ended) = listened(&provider).await;
+
+    assert!(matches!(ended, ListenError::Lost(_)), "{ended:?}");
+}
+
+#[tokio::test]
+async fn whispers_the_old_connection_delivers_during_a_reconnect_are_kept() {
+    let (listener, url) = eventsub_address().await;
+    let moved = Step::Send(frame(
+        "session_reconnect",
+        None,
+        json!({ "session": {
+            "id": "session-1", "status": "reconnecting", "connected_at": "2026-12-20T10:15:00Z",
+            "keepalive_timeout_seconds": null, "reconnect_url": url.to_string()
+        }}),
+    ));
+    serve_eventsub(
+        listener,
+        vec![
+            vec![
+                welcome("session-1", 10),
+                moved,
+                whispered("w-1", "Still here"),
+                Step::Close,
+            ],
+            vec![
+                welcome("session-2", 10),
+                whispered("w-2", "Moved"),
+                Step::Close,
+            ],
+        ],
+    );
+    let (_, provider) = start_with_eventsub(twitch(), url).await;
+
+    let (whispers, _) = listened(&provider).await;
+
+    let bodies: Vec<&str> = whispers
+        .iter()
+        .map(|whisper| whisper.body.as_str())
+        .collect();
+    assert_eq!(bodies, ["Still here", "Moved"]);
 }
