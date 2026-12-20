@@ -2,13 +2,15 @@
 
 use std::sync::{Arc, Mutex};
 
-use axum::extract::{Query, State};
+use axum::extract::{Query, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Form, Json, Router};
 use campaigen_server::channels::helix::TwitchEndpoints;
 use campaigen_server::discovery::helix::HelixDirectory;
-use campaigen_server::discovery::{DirectoryError, StreamDirectory, TwitchCategory};
+use campaigen_server::discovery::{
+    DirectoryError, LiveStream, StreamDirectory, StreamPage, TwitchCategory,
+};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use url::Url;
@@ -23,6 +25,8 @@ struct Twitch {
     reject_next: bool,
     refuse_credentials: bool,
     searches: Vec<(String, String)>,
+    /// The query string of every stream listing asked for.
+    stream_asks: Vec<String>,
 }
 
 type Shared = Arc<Mutex<Twitch>>;
@@ -74,11 +78,43 @@ async fn search(
     (StatusCode::OK, Json(found))
 }
 
+/// Answers every stream listing with one stream, and a cursor unless the
+/// ask already had one.
+async fn streams(State(twitch): State<Shared>, RawQuery(query): RawQuery) -> Json<Value> {
+    let query = query.unwrap_or_default();
+    let next = if query.contains("after=") {
+        ""
+    } else {
+        "cursor-2"
+    };
+    twitch.lock().unwrap().stream_asks.push(query);
+    Json(json!({
+        "data": [{
+            "id": "40001",
+            "user_id": "141981764",
+            "user_login": "twitchdev",
+            "user_name": "TwitchDev",
+            "game_id": "1000",
+            "game_name": "Slay the Spire",
+            "type": "live",
+            "title": "Climbing",
+            "tags": ["English"],
+            "viewer_count": 78,
+            "started_at": "2027-03-10T12:00:00Z",
+            "language": "en",
+            "thumbnail_url": "https://example.test/{width}x{height}.jpg",
+            "is_mature": false
+        }],
+        "pagination": { "cursor": next }
+    }))
+}
+
 async fn start(twitch: Twitch) -> (Shared, HelixDirectory) {
     let shared = Arc::new(Mutex::new(twitch));
     let router = Router::new()
         .route("/oauth2/token", post(token))
         .route("/helix/search/categories", get(search))
+        .route("/helix/streams", get(streams))
         .with_state(Arc::clone(&shared));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
@@ -148,4 +184,62 @@ async fn refused_credentials_fail_the_search() {
     let found = directory.search_categories("slay").await;
 
     assert!(matches!(found, Err(DirectoryError::Failed(_))), "{found:?}");
+}
+
+fn twitchdev() -> LiveStream {
+    LiveStream {
+        channel_id: "141981764".to_owned(),
+        login: "twitchdev".to_owned(),
+        display_name: "TwitchDev".to_owned(),
+        viewers: 78,
+        language: "en".to_owned(),
+        category_id: "1000".to_owned(),
+        category_name: "Slay the Spire".to_owned(),
+        title: "Climbing".to_owned(),
+    }
+}
+
+#[tokio::test]
+async fn a_category_is_listed_a_page_at_a_time_in_the_languages_asked_for() {
+    let (twitch, directory) = start(Twitch::default()).await;
+    let languages = ["en".to_owned(), "sv".to_owned()];
+
+    let first = directory
+        .live_in_category("1000", &languages, None)
+        .await
+        .unwrap();
+    let last = directory
+        .live_in_category("1000", &[], first.next.as_deref())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        first,
+        StreamPage {
+            streams: vec![twitchdev()],
+            next: Some("cursor-2".to_owned())
+        }
+    );
+    assert_eq!(last.next, None);
+    assert_eq!(
+        twitch.lock().unwrap().stream_asks,
+        [
+            "game_id=1000&first=100&language=en&language=sv",
+            "game_id=1000&first=100&after=cursor-2"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn channels_are_asked_about_together() {
+    let (twitch, directory) = start(Twitch::default()).await;
+    let channels = ["141981764".to_owned(), "12826".to_owned()];
+
+    let live = directory.live_channels(&channels).await.unwrap();
+
+    assert_eq!(live, [twitchdev()]);
+    assert_eq!(
+        twitch.lock().unwrap().stream_asks,
+        ["first=100&user_id=141981764&user_id=12826"]
+    );
 }

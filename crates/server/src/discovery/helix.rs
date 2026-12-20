@@ -7,7 +7,10 @@ use reqwest::StatusCode;
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
-use super::{DirectoryError, DirectoryFuture, StreamDirectory, TwitchCategory};
+use super::{
+    DirectoryError, DirectoryFuture, LiveStream, MAX_CHANNELS_PER_ASK, StreamDirectory, StreamPage,
+    TwitchCategory,
+};
 use crate::channels::helix::TwitchEndpoints;
 
 /// How many categories one search returns.
@@ -38,6 +41,48 @@ struct TokenResponse {
 #[derive(Deserialize)]
 struct Categories {
     data: Vec<TwitchCategory>,
+}
+
+/// How many streams one page asks for, Helix's largest page.
+const STREAMS_PER_PAGE: &str = "100";
+
+#[derive(Deserialize)]
+struct Streams {
+    data: Vec<Stream>,
+    #[serde(default)]
+    pagination: Pagination,
+}
+
+#[derive(Deserialize, Default)]
+struct Pagination {
+    cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Stream {
+    user_id: String,
+    user_login: String,
+    user_name: String,
+    game_id: String,
+    game_name: String,
+    title: String,
+    viewer_count: u32,
+    language: String,
+}
+
+impl From<Stream> for LiveStream {
+    fn from(stream: Stream) -> Self {
+        Self {
+            channel_id: stream.user_id,
+            login: stream.user_login,
+            display_name: stream.user_name,
+            viewers: stream.viewer_count,
+            language: stream.language,
+            category_id: stream.game_id,
+            category_name: stream.game_name,
+            title: stream.title,
+        }
+    }
 }
 
 fn failed(what: &str, error: &reqwest::Error) -> DirectoryError {
@@ -139,6 +184,57 @@ impl StreamDirectory for HelixDirectory {
                 .await
                 .map_err(|error| failed("Twitch's categories were not readable", &error))?;
             Ok(categories.data)
+        })
+    }
+
+    fn live_in_category<'a>(
+        &'a self,
+        category_id: &'a str,
+        languages: &'a [String],
+        after: Option<&'a str>,
+    ) -> DirectoryFuture<'a, StreamPage> {
+        Box::pin(async move {
+            let mut query = vec![("game_id", category_id), ("first", STREAMS_PER_PAGE)];
+            query.extend(
+                languages
+                    .iter()
+                    .map(|language| ("language", language.as_str())),
+            );
+            query.extend(after.map(|cursor| ("after", cursor)));
+            let streams: Streams = self
+                .get("helix/streams", &query)
+                .await?
+                .json()
+                .await
+                .map_err(|error| failed("Twitch's streams were not readable", &error))?;
+            Ok(StreamPage {
+                streams: streams.data.into_iter().map(LiveStream::from).collect(),
+                next: streams
+                    .pagination
+                    .cursor
+                    .filter(|cursor| !cursor.is_empty()),
+            })
+        })
+    }
+
+    fn live_channels<'a>(
+        &'a self,
+        channel_ids: &'a [String],
+    ) -> DirectoryFuture<'a, Vec<LiveStream>> {
+        Box::pin(async move {
+            assert!(
+                channel_ids.len() <= MAX_CHANNELS_PER_ASK,
+                "at most {MAX_CHANNELS_PER_ASK} channels are asked about at once"
+            );
+            let mut query = vec![("first", STREAMS_PER_PAGE)];
+            query.extend(channel_ids.iter().map(|id| ("user_id", id.as_str())));
+            let streams: Streams = self
+                .get("helix/streams", &query)
+                .await?
+                .json()
+                .await
+                .map_err(|error| failed("Twitch's streams were not readable", &error))?;
+            Ok(streams.data.into_iter().map(LiveStream::from).collect())
         })
     }
 }

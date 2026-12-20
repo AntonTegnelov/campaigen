@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update sampling_rounds set finished_at = now() where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3bb7aa40f3d6e7c2d5b5c3fe382ca4a00520d7b6d8751169d0eb6418890e0850"
+}

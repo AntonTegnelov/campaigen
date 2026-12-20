@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select c.category_id,\n                  min(coalesce(d.min_average_viewers, 0)) as \"min_viewers!\",\n                  bool_and(cardinality(d.languages) > 0) as \"every_group_names_languages!\",\n                  array_remove(array_agg(distinct l.language), null) as \"languages!\"\n           from discovery_categories c\n           join discovery_criteria d using (group_id)\n           left join lateral unnest(d.languages) as l(language) on true\n           group by c.category_id\n           order by c.category_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "category_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discovery_categories",
+            "name": "category_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "min_viewers!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "every_group_names_languages!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "languages!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "6e2f630c2e32b12ed17647dfcdb71d4554a9e269b891e57c0bf64cdb2a15e9c0"
+}

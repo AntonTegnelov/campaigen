@@ -6,6 +6,8 @@
     reason = "each test binary uses a different part of the support module"
 )]
 
+pub mod directory;
+
 use std::path::Path;
 use std::sync::Arc;
 
