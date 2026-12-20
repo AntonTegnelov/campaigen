@@ -43,6 +43,8 @@ impl DraftStatus {
 #[ts(export)]
 pub struct MailDraft {
     pub id: Uuid,
+    /// The contact it is written to.
+    pub party_id: Uuid,
     pub mailbox_id: Uuid,
     /// The address of the mailbox it is sent from.
     pub from: String,
@@ -94,13 +96,31 @@ pub async fn of_party(
     organisation_id: Uuid,
     party_id: Uuid,
 ) -> Result<Vec<MailDraft>, sqlx::Error> {
+    unsent(db, organisation_id, Some(party_id)).await
+}
+
+/// Every draft of the organisation that is not sent, oldest first.
+pub async fn of_organisation(
+    db: &PgPool,
+    organisation_id: Uuid,
+) -> Result<Vec<MailDraft>, sqlx::Error> {
+    unsent(db, organisation_id, None).await
+}
+
+/// The drafts not sent, to `party_id` or to anyone.
+async fn unsent(
+    db: &PgPool,
+    organisation_id: Uuid,
+    party_id: Option<Uuid>,
+) -> Result<Vec<MailDraft>, sqlx::Error> {
     let rows = sqlx::query!(
-        "select d.id, d.mailbox_id, b.address, d.recipient, d.subject, d.body, d.status,
-                d.failure, u.email, d.created_at
+        "select d.id, d.party_id, d.mailbox_id, b.address, d.recipient, d.subject, d.body,
+                d.status, d.failure, u.email, d.created_at
          from mail_drafts d
          join mailboxes b on b.id = d.mailbox_id
          join users u on u.id = d.created_by
-         where d.organisation_id = $1 and d.party_id = $2 and d.status <> 'sent'
+         where d.organisation_id = $1 and ($2::uuid is null or d.party_id = $2)
+           and d.status <> 'sent'
          order by d.created_at, d.id",
         organisation_id,
         party_id
@@ -111,6 +131,7 @@ pub async fn of_party(
         .into_iter()
         .map(|row| MailDraft {
             id: row.id,
+            party_id: row.party_id,
             mailbox_id: row.mailbox_id,
             from: row.address,
             to: row.recipient,

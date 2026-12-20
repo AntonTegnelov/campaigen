@@ -4,7 +4,11 @@ import type { DraftStatus } from "./DraftStatus";
 /**
  * A whisper not sent yet.
  */
-export type WhisperDraft = { id: string, account_id: string, 
+export type WhisperDraft = { id: string, 
+/**
+ * The contact it is written to.
+ */
+party_id: string, account_id: string, 
 /**
  * The login of the Twitch account it is sent from.
  */

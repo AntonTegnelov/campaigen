@@ -10,6 +10,7 @@ use crate::app::AppState;
 use crate::auth::CurrentSession;
 use crate::channels::discord::{self, DiscordFiling, DiscordPaste, PastePreview};
 use crate::channels::drafts::{self, MailDraft, MailDraftInput};
+use crate::channels::inbox::{self, InboxItem};
 use crate::channels::mail::{self, MailboxSummary};
 use crate::channels::twitch::{self, TwitchAccountSummary};
 use crate::channels::whispers::{self, WhisperDraft, WhisperDraftInput};
@@ -47,6 +48,16 @@ pub fn router() -> Router<AppState> {
             put(update_whisper).delete(delete_whisper),
         )
         .route("/whisper-drafts/{id}/send", post(send_whisper))
+        .route("/inbox", get(inbox))
+}
+
+async fn inbox(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+) -> Result<Json<Vec<InboxItem>>, AppError> {
+    Ok(Json(
+        inbox::of_organisation(&state.db, organisation_id).await?,
+    ))
 }
 
 /// What filing a pasted Discord conversation on the party would file.
