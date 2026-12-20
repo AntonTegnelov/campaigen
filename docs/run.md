@@ -71,10 +71,10 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 The rest of phase 3 of [plan.md](plan.md), channels, split into pull-request-sized tasks. Take them from the top.
 
-1. **Twitch messages.** Whatever Twitch's API allows for messaging creators, behind a trait, with the same approval rule for sending.
+1. **Twitch whispers received.** Whispers to a connected account arrive only through EventSub (`user.whisper.message`), over a websocket the server keeps open per account; file each under the contact with that Twitch login, as an inbound Twitch message.
 
 When the queue is empty, splitting the next phase of `plan.md` into tasks here is the next task, and the run continues.
 
 ## Where the run stands
 
-Phases 0, 1 and 2 are merged. Of phase 3, the knowledge record (search over contacts and their conversations) and inbound mail sync behind the `Mailbox` trait, with mail in the search, outbound mail sent only on approval, the Gmail mailbox client (fetch and send, tested against a fake Gmail API), connecting a Gmail account through Google's consent with its refresh token sealed, the server syncing every connected mailbox every five minutes (tested against a fake Google; the live run waits for Anton), and Discord conversations pasted on a contact's page are merged; the remaining channel tasks follow.
+Phases 0, 1 and 2 are merged. Of phase 3, the knowledge record (search over contacts and their conversations) and inbound mail sync behind the `Mailbox` trait, with mail in the search, outbound mail sent only on approval, the Gmail mailbox client (fetch and send, tested against a fake Gmail API), connecting a Gmail account through Google's consent with its refresh token sealed, the server syncing every connected mailbox every five minutes (tested against a fake Google; the live run waits for Anton), Discord conversations pasted on a contact's page, and Twitch whispers sent from a connected account on approval are merged; receiving whispers follows.

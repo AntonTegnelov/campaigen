@@ -1,3 +1,4 @@
+import type { DraftStatus } from '#lib/api/generated/DraftStatus.ts';
 import type { Channel } from '#lib/api/generated/Channel.ts';
 import type { Identity } from '#lib/api/generated/Identity.ts';
 import type { PartyKind } from '#lib/api/generated/PartyKind.ts';
@@ -62,3 +63,19 @@ export function formatDateTime(iso: string): string {
 export function describeIdentity(identity: Identity): string {
 	return `${channelLabels[identity.channel]}: ${identity.handle}`;
 }
+
+/** How a draft's status reads, for mail and whispers alike. */
+export const draftStatusLabels: Record<DraftStatus, string> = {
+	awaiting_approval: 'Awaiting approval',
+	sending: 'Sending',
+	failed: 'Not sent',
+	unconfirmed: 'May have been sent'
+};
+
+/** The button that approves a draft in each status. */
+export const sendLabels: Record<DraftStatus, string> = {
+	awaiting_approval: 'Approve and send',
+	sending: 'Sending',
+	failed: 'Send again',
+	unconfirmed: 'Send anyway'
+};

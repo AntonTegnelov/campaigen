@@ -33,9 +33,12 @@
 	import DiscordPasteForm from '#lib/contacts/DiscordPasteForm.svelte';
 	import MessageForm from '#lib/contacts/MessageForm.svelte';
 	import PartyForm from '#lib/contacts/PartyForm.svelte';
+	import Whispers from '#lib/contacts/Whispers.svelte';
 	import {
 		channelLabel,
 		describeIdentity,
+		draftStatusLabels,
+		sendLabels,
 		formatDateTime,
 		kindLabel,
 		pipelineStages
@@ -73,20 +76,14 @@
 		pipelineStages.find((stage) => stage.value === party?.pipeline_stage)?.label ??
 			'Not in the pipeline'
 	);
-	const draftStatusLabels: Record<MailDraft['status'], string> = {
-		awaiting_approval: 'Awaiting approval',
-		sending: 'Sending',
-		failed: 'Not sent',
-		unconfirmed: 'May have been sent'
-	};
-	const sendLabels: Record<MailDraft['status'], string> = {
-		awaiting_approval: 'Approve and send',
-		sending: 'Sending',
-		failed: 'Send again',
-		unconfirmed: 'Send anyway'
-	};
 	const contactsPage = $derived(
 		resolve('/o/[organisation]/contacts', { organisation: params.organisation })
+	);
+
+	const twitchLogins = $derived(
+		party?.identities
+			.filter((identity) => identity.channel === 'twitch')
+			.map((identity) => identity.handle) ?? []
 	);
 
 	const emailAddresses = $derived(
@@ -403,6 +400,15 @@
 				{/if}
 			{/each}
 		</section>
+
+		<Whispers
+			organisationId={params.organisation}
+			partyId={params.party}
+			logins={twitchLogins}
+			onsent={(sent: Message[]) => {
+				messages = sent;
+			}}
+		/>
 
 		<section>
 			<h2>Conversation</h2>

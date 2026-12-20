@@ -26,6 +26,10 @@ A pasted conversation is read as Discord's own copy of selected messages: a line
 
 Whether the studio has a Google Workspace domain is not known (open decision 2 of `plan.md`). The Gmail adapter is written so it works either way: it stores the refresh token and reconnects when Google revokes it, which an app in "testing" status needs every seven days and a Workspace internal app does not. Nothing in the code depends on the answer.
 
+## Twitch: whispers, sent from the studio's own account on approval
+
+Twitch's API offers one way to message a creator directly: a whisper, sent with Send Whisper from an account that granted `user:manage:whispers` and has a verified phone number. So a member connects the studio's Twitch account as a mailbox is connected (the refresh token is sealed under the same `GRANT_KEY`, and the consent always asks which account to use), and whispers to a contact are drafts sent only on approval, with the same statuses as mail drafts. They are kept in their own table beside `mail_drafts` rather than one shared drafts table, since the two differ in sender, recipient and content and the shared part is a handful of queries. Twitch's limits shape the rest: a whisper is at most 500 characters, the most Twitch delivers whole to someone who has not whispered the account before; Twitch allows 40 new recipients a day, which approving by hand stays under; and Twitch may drop a whisper to someone who blocks whispers from strangers and still report it sent, which the draft form says.
+
 ## Deployment waits for Anton
 
 Anton deferred deployment himself. The phases are built and merged into `develop` without the "deployed and in use" step of `plan.md`, which applies again once he takes it up.

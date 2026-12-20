@@ -1,11 +1,18 @@
 <script lang="ts">
 	import { BoardRequests } from '#lib/board.ts';
 	import { resolve } from '$app/paths';
-	import { createParty, listParties, searchContacts, setPartyStage } from '#lib/api/client.ts';
+	import {
+		createParty,
+		listMailboxes,
+		listParties,
+		listTwitchAccounts,
+		searchContacts,
+		setPartyStage
+	} from '#lib/api/client.ts';
 	import type { Party } from '#lib/api/generated/Party.ts';
 	import type { PartyInput } from '#lib/api/generated/PartyInput.ts';
 	import type { PipelineStage } from '#lib/api/generated/PipelineStage.ts';
-	import Mailboxes from '#lib/contacts/Mailboxes.svelte';
+	import ConnectedAccounts from '#lib/contacts/ConnectedAccounts.svelte';
 	import PartyForm from '#lib/contacts/PartyForm.svelte';
 	import type { SearchHit } from '#lib/api/generated/SearchHit.ts';
 	import {
@@ -181,7 +188,32 @@
 {:else}
 	<h1>Contacts</h1>
 
-	<Mailboxes organisationId={organisation.id} />
+	<ConnectedAccounts
+		organisationId={organisation.id}
+		service="Gmail"
+		connectPath="/mail/connect"
+		outcomeParameter="mailbox"
+		grantHint="Grant both reading and sending mail"
+		load={async (organisationId: string) =>
+			(await listMailboxes(organisationId)).map((mailbox) => ({
+				id: mailbox.id,
+				name: mailbox.address,
+				needs_reconnect: mailbox.needs_reconnect
+			}))}
+	/>
+	<ConnectedAccounts
+		organisationId={organisation.id}
+		service="Twitch"
+		connectPath="/twitch/connect"
+		outcomeParameter="twitch"
+		grantHint="Grant sending whispers"
+		load={async (organisationId: string) =>
+			(await listTwitchAccounts(organisationId)).map((account) => ({
+				id: account.id,
+				name: account.login,
+				needs_reconnect: account.needs_reconnect
+			}))}
+	/>
 
 	{#if error}
 		<p class="error" role="alert">{error}</p>
