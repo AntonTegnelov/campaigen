@@ -8,6 +8,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::auth::IdentityProvider;
 use crate::channels::mail::MailProvider;
+use crate::channels::twitch::TwitchProvider;
 use crate::{api, auth};
 
 #[derive(Clone)]
@@ -15,6 +16,7 @@ pub struct AppState {
     pub db: PgPool,
     pub identity: Arc<dyn IdentityProvider>,
     pub mail: Arc<dyn MailProvider>,
+    pub twitch: Arc<dyn TwitchProvider>,
     /// Whether cookies carry the `Secure` flag; true whenever the server is
     /// reached over HTTPS.
     pub secure_cookies: bool,

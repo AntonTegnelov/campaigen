@@ -6,12 +6,12 @@ use std::pin::Pin;
 
 use serde::Serialize;
 use sqlx::PgPool;
-use time::{Duration, OffsetDateTime};
+use time::OffsetDateTime;
 use ts_rs::TS;
-use url::Url;
 use uuid::Uuid;
 
 use super::Direction;
+use super::connections::{ConnectionError, ConnectionStart};
 use crate::accounts::Email;
 
 /// One mail as the provider hands it over.
@@ -78,16 +78,6 @@ pub trait Mailbox: Send + Sync {
     fn send(&self, mail: OutgoingMail) -> SendFuture<'_>;
 }
 
-/// Where to send a member's browser to grant access to a mailbox.
-#[derive(Debug, Clone)]
-pub struct ConnectionStart {
-    pub redirect_url: Url,
-    /// Comes back with the browser, naming the connection.
-    pub csrf_state: String,
-    /// What the provider needs to finish the connection, kept on the server.
-    pub secret: String,
-}
-
 /// A mailbox a member granted access to.
 #[derive(Debug, Clone)]
 pub struct ConnectedMailbox {
@@ -96,10 +86,6 @@ pub struct ConnectedMailbox {
     /// Opaque to everything but the provider.
     pub grant: String,
 }
-
-#[derive(Debug, thiserror::Error)]
-#[error("connecting the mailbox failed: {0}")]
-pub struct ConnectionError(pub String);
 
 pub type ConnectionFuture<'a> =
     Pin<Box<dyn Future<Output = Result<ConnectedMailbox, ConnectionError>> + Send + 'a>>;
@@ -224,57 +210,6 @@ pub async fn mark_needs_reconnect(
     .execute(db)
     .await?;
     Ok(())
-}
-
-/// How long a member has at the provider's consent screen.
-const PENDING_CONNECTION_LIFETIME: Duration = Duration::minutes(10);
-
-/// Keeps a connection a member started until the provider sends them back.
-pub async fn save_pending_connection(
-    db: &PgPool,
-    organisation_id: Uuid,
-    user_id: Uuid,
-    start: &ConnectionStart,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "insert into pending_mail_connections
-             (csrf_state, organisation_id, user_id, secret, expires_at)
-         values ($1, $2, $3, $4, $5)",
-        start.csrf_state,
-        organisation_id,
-        user_id,
-        start.secret,
-        OffsetDateTime::now_utc() + PENDING_CONNECTION_LIFETIME
-    )
-    .execute(db)
-    .await?;
-    Ok(())
-}
-
-/// A connection a member started, as the provider sends them back.
-#[derive(Debug)]
-pub struct PendingConnection {
-    pub organisation_id: Uuid,
-    pub secret: String,
-}
-
-/// Removes the pending connection for `csrf_state` that `user_id` started
-/// and returns it, if it has not expired. Each can be used once.
-pub async fn take_pending_connection(
-    db: &PgPool,
-    csrf_state: &str,
-    user_id: Uuid,
-) -> Result<Option<PendingConnection>, sqlx::Error> {
-    sqlx::query_as!(
-        PendingConnection,
-        "delete from pending_mail_connections
-         where csrf_state = $1 and user_id = $2 and expires_at > now()
-         returning organisation_id, secret",
-        csrf_state,
-        user_id
-    )
-    .fetch_optional(db)
-    .await
 }
 
 /// Fetches the mail that arrived since the last sync and keeps it, and

@@ -15,12 +15,15 @@ use crate::contacts::{self, Channel};
 use crate::db::violates;
 use crate::text::Body;
 
+pub mod connections;
 pub mod discord;
 pub mod drafts;
 pub mod gmail;
 pub mod google;
 pub mod grant;
+pub mod helix;
 pub mod mail;
+pub mod twitch;
 
 /// Which way a message went, seen from the organisation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -11,6 +11,7 @@ use crate::auth::CurrentSession;
 use crate::channels::discord::{self, DiscordFiling, DiscordPaste, PastePreview};
 use crate::channels::drafts::{self, MailDraft, MailDraftInput};
 use crate::channels::mail::{self, MailboxSummary};
+use crate::channels::twitch::{self, TwitchAccountSummary};
 use crate::channels::{self, Message, MessageInput};
 use crate::error::AppError;
 
@@ -24,6 +25,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/messages/{id}", delete(delete_message))
         .route("/mailboxes", get(list_mailboxes))
+        .route("/twitch-accounts", get(list_twitch_accounts))
         .route(
             "/parties/{id}/discord-paste/preview",
             post(preview_discord_paste),
@@ -69,6 +71,13 @@ async fn file_discord_paste(
     Ok(Json(
         channels::of_party(&state.db, organisation_id, party_id).await?,
     ))
+}
+
+async fn list_twitch_accounts(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+) -> Result<Json<Vec<TwitchAccountSummary>>, AppError> {
+    Ok(Json(twitch::accounts(&state.db, organisation_id).await?))
 }
 
 async fn list_mailboxes(
