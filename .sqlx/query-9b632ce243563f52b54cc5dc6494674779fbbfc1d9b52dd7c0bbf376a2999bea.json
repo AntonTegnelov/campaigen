@@ -1,0 +1,68 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select w.id, i.party_id, w.sent_at,\n                  ts_headline('simple', w.body, q, 'StartSel=\"\",StopSel=\"\",MaxWords=30,MinWords=12')\n                      as \"snippet!\",\n                  ts_rank(to_tsvector('simple', w.body), q) as \"rank!\"\n           from received_whispers w\n           join party_identities i on i.organisation_id = w.organisation_id\n                and i.channel = 'twitch' and lower(i.handle) = w.from_login,\n                websearch_to_tsquery('simple', $2) q\n           where w.organisation_id = $1 and to_tsvector('simple', w.body) @@ q\n           order by 5 desc, w.sent_at desc, w.id\n           limit $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "received_whispers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "party_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "party_identities",
+            "name": "party_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "sent_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "received_whispers",
+            "name": "sent_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "snippet!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "rank!",
+        "type_info": "Float4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "9b632ce243563f52b54cc5dc6494674779fbbfc1d9b52dd7c0bbf376a2999bea"
+}

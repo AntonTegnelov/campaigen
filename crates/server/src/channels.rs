@@ -81,6 +81,8 @@ pub enum MessageSource {
     },
     /// Synchronised from one of the organisation's mailboxes.
     Mail { subject: String },
+    /// Whispered to one of the organisation's Twitch accounts.
+    Whisper,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -111,6 +113,7 @@ pub async fn of_party(
     party_id: Uuid,
 ) -> Result<Vec<Message>, sqlx::Error> {
     let addresses = contacts::email_addresses(db, organisation_id, party_id).await?;
+    let logins = contacts::handles(db, organisation_id, party_id, Channel::Twitch).await?;
     let rows = sqlx::query!(
         r#"select m.id as "id!", m.channel as "channel!", m.direction as "direction!",
                   m.sent_at as "sent_at!", m.body as "body!",
@@ -121,10 +124,15 @@ pub async fn of_party(
            select ml.id, 'email', ml.direction, ml.sent_at, ml.body, null, ml.subject, null
            from mail ml
            where ml.organisation_id = $1 and ml.participants && $3::text[]
+           union all
+           select w.id, 'twitch', 'inbound', w.sent_at, w.body, null, null, null
+           from received_whispers w
+           where w.organisation_id = $1 and w.from_login = any($4::text[])
            order by 4 desc, 8 desc nulls last, 1"#,
         organisation_id,
         party_id,
-        &addresses
+        &addresses,
+        &logins
     )
     .fetch_all(db)
     .await?;
@@ -134,7 +142,8 @@ pub async fn of_party(
             let source = match (row.logged_by, row.subject) {
                 (Some(by), None) => MessageSource::Logged { by },
                 (None, Some(subject)) => MessageSource::Mail { subject },
-                _ => unreachable!("each half of the union sets exactly one of the two"),
+                (None, None) => MessageSource::Whisper,
+                (Some(_), Some(_)) => unreachable!("no part of the union sets both"),
             };
             Message {
                 id: row.id,
@@ -250,6 +259,26 @@ pub async fn search(
     )
     .fetch_all(db)
     .await?;
+    // A Twitch login leads to one contact, so each whisper matches at most
+    // one.
+    let whispers = sqlx::query!(
+        r#"select w.id, i.party_id, w.sent_at,
+                  ts_headline('simple', w.body, q, 'StartSel="",StopSel="",MaxWords=30,MinWords=12')
+                      as "snippet!",
+                  ts_rank(to_tsvector('simple', w.body), q) as "rank!"
+           from received_whispers w
+           join party_identities i on i.organisation_id = w.organisation_id
+                and i.channel = 'twitch' and lower(i.handle) = w.from_login,
+                websearch_to_tsquery('simple', $2) q
+           where w.organisation_id = $1 and to_tsvector('simple', w.body) @@ q
+           order by 5 desc, w.sent_at desc, w.id
+           limit $3"#,
+        organisation_id,
+        text,
+        limit
+    )
+    .fetch_all(db)
+    .await?;
 
     let mut matches: Vec<MessageMatch> = logged
         .into_iter()
@@ -279,6 +308,14 @@ pub async fn search(
             rank: row.rank,
         }));
     }
+    matches.extend(whispers.into_iter().map(|row| MessageMatch {
+        party_id: row.party_id,
+        message_id: row.id,
+        channel: Channel::Twitch,
+        sent_at: row.sent_at,
+        snippet: row.snippet,
+        rank: row.rank,
+    }));
     matches.sort_by(|a, b| b.rank.total_cmp(&a.rank));
     Ok(matches)
 }

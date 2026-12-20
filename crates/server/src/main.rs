@@ -13,7 +13,7 @@ use campaigen_server::channels::google::{GmailProvider, GoogleEndpoints};
 use campaigen_server::channels::grant::{GrantKey, InvalidGrantKey, OAuthClient};
 use campaigen_server::channels::helix::{HelixProvider, TwitchEndpoints};
 use campaigen_server::channels::mail::{self, MailProvider, NoMailProvider};
-use campaigen_server::channels::twitch::{NoTwitchProvider, TwitchProvider};
+use campaigen_server::channels::twitch::{self, NoTwitchProvider, TwitchProvider};
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -67,6 +67,10 @@ struct ServeArgs {
 
 /// How long the server waits between rounds of syncing every mailbox.
 const MAIL_SYNC_PERIOD: std::time::Duration = std::time::Duration::from_mins(5);
+
+/// How often the server starts listening on Twitch accounts it does not
+/// listen on: newly connected ones, and ones whose connection ended.
+const WHISPER_LISTEN_PERIOD: std::time::Duration = std::time::Duration::from_mins(1);
 
 #[derive(Debug, thiserror::Error)]
 enum CliError {
@@ -140,7 +144,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         args.twitch_client_id,
         args.twitch_client_secret,
     ) {
-        Arc::new(HelixProvider::new(
+        let helix: Arc<dyn TwitchProvider> = Arc::new(HelixProvider::new(
             http.clone(),
             TwitchEndpoints::twitch(),
             OAuthClient {
@@ -149,7 +153,13 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
                 redirect_url: args.public_url.join("/twitch/callback")?,
             },
             GrantKey::from_base64(key)?,
-        ))
+        ));
+        tokio::spawn(twitch::keep_whispers_received(
+            db.clone(),
+            Arc::clone(&helix),
+            WHISPER_LISTEN_PERIOD,
+        ));
+        helix
     } else {
         tracing::warn!(
             "GRANT_KEY, TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET is not set: no Twitch account can be connected"

@@ -8,12 +8,13 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use campaigen_server::channels::connections::{ConnectionError, ConnectionStart};
 use campaigen_server::channels::twitch::{
-    self, ConnectedTwitchAccount, TwitchAccount, TwitchConnectionFuture, TwitchProvider,
-    WhisperError, WhisperFuture,
+    self, ConnectedTwitchAccount, ListenFuture, ReceivedWhisper, TwitchAccount,
+    TwitchConnectionFuture, TwitchProvider, WhisperError, WhisperFuture,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use support::{Member, Response};
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
 const PARABEL: &str = "Parabel Game Studio";
@@ -57,6 +58,9 @@ impl TwitchAccount for RecordingAccount {
             self.0.sent.lock().unwrap().push((to, message));
             Ok(())
         })
+    }
+    fn listen(&self, _received: mpsc::Sender<ReceivedWhisper>) -> ListenFuture<'_> {
+        unreachable!("the whisper tests only send")
     }
 }
 

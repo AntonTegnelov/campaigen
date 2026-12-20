@@ -4,6 +4,14 @@
 //! account gets access tokens from it.
 
 use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use time::OffsetDateTime;
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use openidconnect::CsrfToken;
 use reqwest::StatusCode;
@@ -13,8 +21,8 @@ use url::Url;
 use super::connections::{ConnectionError, ConnectionStart};
 use super::grant::{GrantKey, OAuthClient, RefreshError, RefreshedTokens};
 use super::twitch::{
-    ConnectedTwitchAccount, MAX_WHISPER_CHARS, TwitchAccount, TwitchConnectionFuture,
-    TwitchProvider, WhisperError, WhisperFuture,
+    ConnectedTwitchAccount, ListenError, ListenFuture, MAX_WHISPER_CHARS, ReceivedWhisper,
+    TwitchAccount, TwitchConnectionFuture, TwitchProvider, WhisperError, WhisperFuture,
 };
 
 const WHISPER_SCOPE: &str = "user:manage:whispers";
@@ -26,6 +34,8 @@ pub struct TwitchEndpoints {
     pub id: Url,
     /// `https://api.twitch.tv/`.
     pub api: Url,
+    /// `wss://eventsub.wss.twitch.tv/ws`, where received whispers arrive.
+    pub eventsub: Url,
 }
 
 impl TwitchEndpoints {
@@ -36,6 +46,7 @@ impl TwitchEndpoints {
         Self {
             id: Url::parse("https://id.twitch.tv/").expect("a constant URL"),
             api: Url::parse("https://api.twitch.tv/").expect("a constant URL"),
+            eventsub: Url::parse("wss://eventsub.wss.twitch.tv/ws").expect("a constant URL"),
         }
     }
 
@@ -178,6 +189,7 @@ impl TwitchProvider for HelixProvider {
         Box::new(HelixAccount {
             http: self.http.clone(),
             api: self.endpoints.api.clone(),
+            eventsub: self.endpoints.eventsub.clone(),
             client_id: self.client.id.clone(),
             user_id: user_id.to_owned(),
             tokens: RefreshedTokens::new(
@@ -211,6 +223,7 @@ struct RefreshRefusal {
 struct HelixAccount {
     http: reqwest::Client,
     api: Url,
+    eventsub: Url,
     client_id: String,
     user_id: String,
     tokens: RefreshedTokens,
@@ -292,5 +305,220 @@ impl HelixAccount {
 impl TwitchAccount for HelixAccount {
     fn whisper(&self, to: String, message: String) -> WhisperFuture<'_> {
         Box::pin(self.send(to, message))
+    }
+
+    fn listen(&self, received: mpsc::Sender<ReceivedWhisper>) -> ListenFuture<'_> {
+        Box::pin(async move {
+            let Err(ended) = self.receive(received).await;
+            ended
+        })
+    }
+}
+
+/// The silence, in seconds, after which `EventSub` sends a keepalive.
+const KEEPALIVE_SECONDS: &str = "30";
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// A frame of an `EventSub` websocket, as far as listening reads it.
+#[derive(Deserialize)]
+struct Frame {
+    metadata: FrameMetadata,
+    payload: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct FrameMetadata {
+    message_type: String,
+    #[serde(with = "time::serde::rfc3339")]
+    message_timestamp: OffsetDateTime,
+    subscription_type: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SessionPayload {
+    session: Session,
+}
+
+#[derive(Deserialize)]
+struct Session {
+    id: String,
+    keepalive_timeout_seconds: Option<u64>,
+    reconnect_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct WhisperNotification {
+    event: WhisperEvent,
+}
+
+#[derive(Deserialize)]
+struct WhisperEvent {
+    whisper_id: String,
+    from_user_id: String,
+    from_user_login: String,
+    whisper: WhisperText,
+}
+
+#[derive(Deserialize)]
+struct WhisperText {
+    text: String,
+}
+
+#[derive(Deserialize)]
+struct Revocation {
+    subscription: RevokedSubscription,
+}
+
+#[derive(Deserialize)]
+struct RevokedSubscription {
+    status: String,
+}
+
+fn lost(what: &str, error: &dyn std::fmt::Display) -> ListenError {
+    ListenError::Lost(format!("{what}: {error}"))
+}
+
+/// How long to wait for a frame before taking the connection as lost: the
+/// keepalive Twitch promised, and half again for the network.
+fn silence_allowed(session: &Session) -> Duration {
+    let seconds = session.keepalive_timeout_seconds.unwrap_or(10);
+    Duration::from_millis(seconds * 1500)
+}
+
+/// The next frame of the socket: text frames are read, the rest skipped.
+async fn next_frame(socket: &mut Socket, silence: Duration) -> Result<Frame, ListenError> {
+    loop {
+        let message = tokio::time::timeout(silence, socket.next())
+            .await
+            .map_err(|_| ListenError::Lost("Twitch sent nothing for too long".to_owned()))?
+            .ok_or_else(|| ListenError::Lost("Twitch closed the connection".to_owned()))?
+            .map_err(|error| lost("reading from Twitch", &error))?;
+        match message {
+            Message::Text(text) => {
+                return serde_json::from_str(text.as_str())
+                    .map_err(|error| lost("an unreadable frame from Twitch", &error));
+            }
+            Message::Close(frame) => {
+                return Err(ListenError::Lost(format!(
+                    "Twitch closed the connection: {frame:?}"
+                )));
+            }
+            Message::Ping(_) | Message::Pong(_) | Message::Binary(_) | Message::Frame(_) => {}
+        }
+    }
+}
+
+/// Connects to `url` and reads the session from Twitch's welcome.
+async fn welcomed(url: &str) -> Result<(Socket, Session), ListenError> {
+    let (mut socket, _) = tokio_tungstenite::connect_async(url)
+        .await
+        .map_err(|error| lost("connecting to EventSub", &error))?;
+    let frame = next_frame(&mut socket, Duration::from_secs(30)).await?;
+    if frame.metadata.message_type != "session_welcome" {
+        return Err(ListenError::Lost(format!(
+            "EventSub began with {} instead of a welcome",
+            frame.metadata.message_type
+        )));
+    }
+    let welcome: SessionPayload = serde_json::from_value(frame.payload)
+        .map_err(|error| lost("an unreadable welcome from EventSub", &error))?;
+    Ok((socket, welcome.session))
+}
+
+impl HelixAccount {
+    /// Subscribes the session to the account's whispers.
+    async fn subscribe(&self, session_id: &str) -> Result<(), ListenError> {
+        let token = self.tokens.token().await.map_err(|error| match error {
+            RefreshError::Revoked => ListenError::Revoked,
+            RefreshError::Failed(reason) => ListenError::Lost(reason),
+        })?;
+        let subscription = serde_json::json!({
+            "type": "user.whisper.message",
+            "version": "1",
+            "condition": { "user_id": self.user_id },
+            "transport": { "method": "websocket", "session_id": session_id },
+        });
+        let response = self
+            .http
+            .post(TwitchEndpoints::join(
+                &self.api,
+                "helix/eventsub/subscriptions",
+            ))
+            .bearer_auth(&token)
+            .header("Client-Id", &self.client_id)
+            .json(&subscription)
+            .send()
+            .await
+            .map_err(|error| lost("subscribing to whispers", &error))?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let detail = response.text().await.unwrap_or_default();
+            return Err(ListenError::Lost(format!(
+                "Twitch refused the whisper subscription with {status}: {detail}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Hands the whispers `EventSub` delivers to `received` until the
+    /// connection ends; it never ends well.
+    async fn receive(
+        &self,
+        received: mpsc::Sender<ReceivedWhisper>,
+    ) -> Result<std::convert::Infallible, ListenError> {
+        let mut url = self.eventsub.clone();
+        url.query_pairs_mut()
+            .append_pair("keepalive_timeout_seconds", KEEPALIVE_SECONDS);
+        let (mut socket, session) = welcomed(url.as_str()).await?;
+        self.subscribe(&session.id).await?;
+        let mut silence = silence_allowed(&session);
+        loop {
+            let frame = next_frame(&mut socket, silence).await?;
+            match frame.metadata.message_type.as_str() {
+                "notification"
+                    if frame.metadata.subscription_type.as_deref()
+                        == Some("user.whisper.message") =>
+                {
+                    let notification: WhisperNotification =
+                        serde_json::from_value(frame.payload)
+                            .map_err(|error| lost("an unreadable whisper", &error))?;
+                    let event = notification.event;
+                    let whisper = ReceivedWhisper {
+                        whisper_id: event.whisper_id,
+                        from_user_id: event.from_user_id,
+                        from_login: event.from_user_login,
+                        body: event.whisper.text,
+                        sent_at: frame.metadata.message_timestamp,
+                    };
+                    received.send(whisper).await.map_err(|_| {
+                        ListenError::Lost("nothing keeps received whispers any more".to_owned())
+                    })?;
+                }
+                "session_reconnect" => {
+                    // Twitch moves the subscriptions to the new connection;
+                    // the old one closes once the new one is welcomed.
+                    let moved: SessionPayload = serde_json::from_value(frame.payload)
+                        .map_err(|error| lost("an unreadable reconnect", &error))?;
+                    let reconnect_url = moved
+                        .session
+                        .reconnect_url
+                        .ok_or_else(|| ListenError::Lost("a reconnect without a URL".to_owned()))?;
+                    let (new_socket, new_session) = welcomed(&reconnect_url).await?;
+                    socket = new_socket;
+                    silence = silence_allowed(&new_session);
+                }
+                "revocation" => {
+                    let revocation: Revocation = serde_json::from_value(frame.payload)
+                        .map_err(|error| lost("an unreadable revocation", &error))?;
+                    let status = revocation.subscription.status;
+                    return Err(match status.as_str() {
+                        "authorization_revoked" | "user_removed" => ListenError::Revoked,
+                        _ => ListenError::Lost(format!("Twitch ended the subscription: {status}")),
+                    });
+                }
+                _ => {}
+            }
+        }
     }
 }
