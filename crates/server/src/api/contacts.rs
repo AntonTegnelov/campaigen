@@ -5,6 +5,7 @@ use axum::{Json, Router};
 
 use super::{ItemPath, JsonBody, MemberOf};
 use crate::app::AppState;
+use crate::attention::{self, Attention};
 use crate::contacts::{self, Party, PartyInput, PartyStage, SearchHit, SearchInput};
 use crate::error::AppError;
 
@@ -18,6 +19,18 @@ pub fn router() -> Router<AppState> {
         )
         .route("/parties/{id}/pipeline-stage", put(set_stage))
         .route("/contacts/search", post(search))
+        .route("/attention", get(attention))
+}
+
+/// What needs attention today, by the server's UTC date.
+async fn attention(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+) -> Result<Json<Attention>, AppError> {
+    let today = time::OffsetDateTime::now_utc().date();
+    Ok(Json(
+        attention::of_organisation(&state.db, organisation_id, today).await?,
+    ))
 }
 
 async fn search(

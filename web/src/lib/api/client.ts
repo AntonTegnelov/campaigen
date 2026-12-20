@@ -19,6 +19,7 @@ import type { TaskBoard } from './generated/TaskBoard';
 import type { TaskInput } from './generated/TaskInput';
 import type { Me } from './generated/Me';
 import type { DraftsAndConversation } from './generated/DraftsAndConversation';
+import type { Attention } from './generated/Attention';
 import type { InboxItem } from './generated/InboxItem';
 import type { MailboxSummary } from './generated/MailboxSummary';
 import type { TwitchAccountSummary } from './generated/TwitchAccountSummary';
@@ -506,4 +507,9 @@ export function sendWhisperDraft(
 /** Every draft of the organisation that awaits a decision, oldest first. */
 export function getInbox(organisationId: string): Promise<InboxItem[]> {
 	return sendJson('GET', organisationPath(organisationId, '/inbox'));
+}
+
+/** What needs attention in the organisation today. */
+export function getAttention(organisationId: string): Promise<Attention> {
+	return sendJson('GET', organisationPath(organisationId, '/attention'));
 }

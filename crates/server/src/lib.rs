@@ -5,6 +5,7 @@
 pub mod accounts;
 pub mod api;
 pub mod app;
+pub mod attention;
 pub mod auth;
 pub mod channels;
 pub mod contacts;

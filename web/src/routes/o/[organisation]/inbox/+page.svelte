@@ -3,6 +3,7 @@
 	import {
 		deleteMailDraft,
 		deleteWhisperDraft,
+		getAttention,
 		getInbox,
 		listMailboxes,
 		listTwitchAccounts,
@@ -11,6 +12,7 @@
 		updateMailDraft,
 		updateWhisperDraft
 	} from '#lib/api/client.ts';
+	import type { Attention } from '#lib/api/generated/Attention.ts';
 	import type { InboxItem } from '#lib/api/generated/InboxItem.ts';
 	import type { MailboxSummary } from '#lib/api/generated/MailboxSummary.ts';
 	import type { MailDraftInput } from '#lib/api/generated/MailDraftInput.ts';
@@ -19,12 +21,15 @@
 	import DraftCard from '#lib/contacts/DraftCard.svelte';
 	import MailDraftForm from '#lib/contacts/MailDraftForm.svelte';
 	import WhisperDraftForm from '#lib/contacts/WhisperDraftForm.svelte';
+	import { channelLabel, formatDateTime } from '#lib/contacts.ts';
+	import { formatDate } from '#lib/planning/timing.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();
 
 	let items: InboxItem[] | null = $state(null);
+	let attention: Attention | null = $state(null);
 	let mailboxes: MailboxSummary[] = $state([]);
 	let accounts: TwitchAccountSummary[] = $state([]);
 	/** The draft being rewritten, if any. */
@@ -44,16 +49,19 @@
 		if (organisation) {
 			const organisationId = organisation.id;
 			items = null;
+			attention = null;
 			editing = null;
 			error = null;
 			Promise.all([
 				getInbox(organisationId),
+				getAttention(organisationId),
 				listMailboxes(organisationId),
 				listTwitchAccounts(organisationId)
 			]).then(
-				([loadedItems, loadedMailboxes, loadedAccounts]) => {
+				([loadedItems, loadedAttention, loadedMailboxes, loadedAccounts]) => {
 					if (organisationId === params.organisation) {
 						items = loadedItems;
+						attention = loadedAttention;
 						mailboxes = loadedMailboxes;
 						accounts = loadedAccounts;
 					}
@@ -78,9 +86,13 @@
 			error = message(cause);
 		}
 		try {
-			const reloaded = await getInbox(organisationId);
+			const [reloadedItems, reloadedAttention] = await Promise.all([
+				getInbox(organisationId),
+				getAttention(organisationId)
+			]);
 			if (organisationId === params.organisation) {
-				items = reloaded;
+				items = reloadedItems;
+				attention = reloadedAttention;
 			}
 		} catch (cause) {
 			error = message(cause);
@@ -150,7 +162,61 @@
 		<p class="error" role="alert">{error}</p>
 	{/if}
 
+	{#if attention}
+		{@const nothing =
+			attention.unanswered.length === 0 &&
+			attention.deliverables_due.length === 0 &&
+			attention.not_contacted.length === 0}
+		<section class="attention" aria-label="Needs attention">
+			<h2>Needs attention</h2>
+			{#if nothing}
+				<p class="muted">Nothing needs attention.</p>
+			{/if}
+			<ul>
+				{#each attention.deliverables_due as due (due.deliverable_id)}
+					<li>
+						<a
+							href={resolve('/o/[organisation]/contracts', {
+								organisation: params.organisation
+							})}>{due.description}</a
+						>
+						for {due.party_name}
+						<span class={due.overdue ? 'error' : 'muted'}
+							>{due.overdue ? 'was due' : 'is due'} {formatDate(due.due_on)}</span
+						>
+					</li>
+				{/each}
+				{#each attention.unanswered as waiting (waiting.party_id)}
+					<li>
+						<a
+							href={resolve('/o/[organisation]/contacts/[party]', {
+								organisation: params.organisation,
+								party: waiting.party_id
+							})}>{waiting.name}</a
+						>
+						<span class="muted"
+							>is waiting for an answer on {channelLabel(waiting.channel)} since
+							{formatDateTime(waiting.since)}</span
+						>
+					</li>
+				{/each}
+				{#each attention.not_contacted as lead (lead.party_id)}
+					<li>
+						<a
+							href={resolve('/o/[organisation]/contacts/[party]', {
+								organisation: params.organisation,
+								party: lead.party_id
+							})}>{lead.name}</a
+						>
+						<span class="muted">is a lead nobody has written to yet</span>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
 	{#if items}
+		<h2>Waiting for approval</h2>
 		<section>
 			{#each items as item (item.draft.id)}
 				<div class="item">
@@ -220,6 +286,21 @@
 		border: 1px solid var(--border);
 		border-radius: 0.5rem;
 		padding: 0 1rem;
+	}
+
+	.attention {
+		padding: 0.75rem 1rem;
+		margin-bottom: 1.5rem;
+	}
+
+	.attention ul {
+		margin: 0;
+		padding-left: 1.25rem;
+	}
+
+	h2 {
+		margin: 0 0 0.5rem;
+		font-size: 1.25rem;
 	}
 
 	.item {

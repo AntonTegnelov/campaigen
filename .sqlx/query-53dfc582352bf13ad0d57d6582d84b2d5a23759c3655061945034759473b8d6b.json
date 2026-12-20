@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select last.party_id as \"party_id!\", p.name, last.channel as \"channel!\",\n                  last.sent_at as \"sent_at!\"\n           from (select distinct on (c.party_id) c.party_id, c.channel, c.direction, c.sent_at\n                 from conversations c\n                 where c.organisation_id = $1\n                 order by c.party_id, c.sent_at desc, c.logged_at desc nulls last, c.id) last\n           join parties p on p.id = last.party_id\n           where last.direction = 'inbound' and p.pipeline_stage is not null\n             and p.pipeline_stage <> 'declined'\n           order by last.sent_at, p.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "party_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "party_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "parties",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "channel!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "channel"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "sent_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "sent_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "53dfc582352bf13ad0d57d6582d84b2d5a23759c3655061945034759473b8d6b"
+}
