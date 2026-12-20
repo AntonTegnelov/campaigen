@@ -17,7 +17,7 @@ use crate::text::{Body, Name};
 #[ts(export)]
 pub enum DraftStatus {
     AwaitingApproval,
-    /// Approved, and being handed to the mail provider.
+    /// Approved, and being handed to the mail provider or Twitch.
     Sending,
     /// The provider refused or could not be reached; see `failure`.
     Failed,
@@ -27,7 +27,7 @@ pub enum DraftStatus {
 }
 
 impl DraftStatus {
-    fn stored(raw: &str) -> Self {
+    pub(crate) fn stored(raw: &str) -> Self {
         match raw {
             "awaiting_approval" => Self::AwaitingApproval,
             "sending" => Self::Sending,

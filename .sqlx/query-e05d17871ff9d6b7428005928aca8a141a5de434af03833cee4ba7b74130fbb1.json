@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from whisper_drafts where organisation_id = $1 and id = $2 and status <> 'sent'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e05d17871ff9d6b7428005928aca8a141a5de434af03833cee4ba7b74130fbb1"
+}

@@ -1,0 +1,79 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update whisper_drafts d set status = 'sending', approved_by = $3, failure = null\n         from twitch_accounts a\n         where d.organisation_id = $1 and d.id = $2 and a.id = d.twitch_account_id\n           and d.recipient = $4 and d.status in ('awaiting_approval', 'failed', 'unconfirmed')\n         returning d.party_id, d.twitch_account_id, a.user_id, a.access_grant, d.body",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "party_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "whisper_drafts",
+            "name": "party_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "twitch_account_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "whisper_drafts",
+            "name": "twitch_account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "user_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "twitch_accounts",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "access_grant",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "twitch_accounts",
+            "name": "access_grant"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "body",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "whisper_drafts",
+            "name": "body"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2facb56955e399d1bd250e8870f938fe1e26aacaa39c9964f9a1f98a4e875b1c"
+}

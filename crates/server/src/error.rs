@@ -7,6 +7,7 @@ use serde_json::json;
 use crate::channels::ChannelsError;
 use crate::channels::discord::PasteError;
 use crate::channels::drafts::DraftsError;
+use crate::channels::whispers::WhispersError;
 use crate::contacts::ContactsError;
 use crate::contracts::ContractsError;
 use crate::money::MoneyError;
@@ -111,6 +112,26 @@ impl From<PasteError> for AppError {
             PasteError::NotFound => Self::NotFound,
             PasteError::Database(error) => Self::Database(error),
             invalid => Self::Invalid(invalid.to_string()),
+        }
+    }
+}
+
+impl From<WhispersError> for AppError {
+    fn from(error: WhispersError) -> Self {
+        match error {
+            WhispersError::NotFound => Self::NotFound,
+            WhispersError::NotTheContactsLogin => {
+                Self::Invalid("Send to one of the contact's Twitch logins.".to_owned())
+            }
+            WhispersError::TooLong => Self::Invalid(error.to_string()),
+            WhispersError::AlreadySent => {
+                Self::Conflict("This whisper is being sent or was sent already.")
+            }
+            WhispersError::Twitch(error) => {
+                tracing::warn!(%error, "sending a whisper failed");
+                Self::Unavailable(format!("The whisper was not sent: {error}"))
+            }
+            WhispersError::Database(error) => Self::Database(error),
         }
     }
 }

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update whisper_drafts d set twitch_account_id = a.id, recipient = $4, body = $5\n         from twitch_accounts a\n         where d.organisation_id = $1 and d.id = $2 and a.organisation_id = $1 and a.id = $3\n           and d.status in ('awaiting_approval', 'failed', 'unconfirmed')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2160045b418af6d8a15bd1964b4237149f0f83ee829a37072ec66899ac2eda9c"
+}

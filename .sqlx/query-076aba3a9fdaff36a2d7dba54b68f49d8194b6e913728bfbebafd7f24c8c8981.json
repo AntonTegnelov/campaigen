@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select party_id from whisper_drafts where organisation_id = $1 and id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "party_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "whisper_drafts",
+            "name": "party_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "076aba3a9fdaff36a2d7dba54b68f49d8194b6e913728bfbebafd7f24c8c8981"
+}

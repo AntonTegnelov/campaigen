@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into messages\n                     (organisation_id, party_id, channel, direction, sent_at, body, logged_by)\n                 values ($1, $2, 'twitch', 'outbound', now(), $3, $4)\n                 returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5223b6c12f61788b7b1be227a346c6ceb3c03ca8bed9a68b629538a8fec36c4d"
+}

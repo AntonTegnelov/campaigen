@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select ($3::uuid is null or exists (select 1 from twitch_accounts a\n                                               where a.organisation_id = $1 and a.id = $3))\n                  as \"account_exists!\"\n           from whisper_drafts d where d.organisation_id = $1 and d.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "account_exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a0cb8676a5b897aafe9f7ccf3a1bc6e0df13a4600a0bf5d8fdcfeac40b2f46f5"
+}

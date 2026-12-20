@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into whisper_drafts (organisation_id, party_id, twitch_account_id, recipient,\n                                     body, created_by)\n         select $1, $2, a.id, $4, $5, $6 from twitch_accounts a\n         where a.organisation_id = $1 and a.id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "534a150fbb56e79db6fc89bccbf509e7ea2d6863a1100124c1a8a54344701d06"
+}

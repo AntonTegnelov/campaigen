@@ -24,6 +24,7 @@ pub mod grant;
 pub mod helix;
 pub mod mail;
 pub mod twitch;
+pub mod whispers;
 
 /// Which way a message went, seen from the organisation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
