@@ -254,6 +254,12 @@
 										{/if}
 									</div>
 									<div class="row-actions">
+										<a
+											href={resolve('/o/[organisation]/groups/[group]', {
+												organisation: params.organisation,
+												group: group.id
+											})}>Discovery</a
+										>
 										<button
 											type="button"
 											class="link"

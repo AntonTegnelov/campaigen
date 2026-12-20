@@ -13,6 +13,9 @@ import type { PastePreview } from './generated/PastePreview';
 import type { ContractBoard } from './generated/ContractBoard';
 import type { ContractInput } from './generated/ContractInput';
 import type { DeliverableInput } from './generated/DeliverableInput';
+import type { DiscoveryCriteria } from './generated/DiscoveryCriteria';
+import type { DiscoveryCriteriaInput } from './generated/DiscoveryCriteriaInput';
+import type { TwitchCategory } from './generated/TwitchCategory';
 import type { GroupInput } from './generated/GroupInput';
 import type { LedgerEntryInput } from './generated/LedgerEntryInput';
 import type { TaskBoard } from './generated/TaskBoard';
@@ -512,4 +515,29 @@ export function getInbox(organisationId: string): Promise<InboxItem[]> {
 /** What needs attention in the organisation today. */
 export function getAttention(organisationId: string): Promise<Attention> {
 	return sendJson('GET', organisationPath(organisationId, '/attention'));
+}
+
+/** What a campaign group looks for when creators are discovered for it. */
+export function getDiscoveryCriteria(
+	organisationId: string,
+	groupId: string
+): Promise<DiscoveryCriteria> {
+	return sendJson('GET', organisationPath(organisationId, `/groups/${groupId}/discovery`));
+}
+
+export function setDiscoveryCriteria(
+	organisationId: string,
+	groupId: string,
+	input: DiscoveryCriteriaInput
+): Promise<DiscoveryCriteria> {
+	return sendJson('PUT', organisationPath(organisationId, `/groups/${groupId}/discovery`), input);
+}
+
+/** Twitch's categories whose names match the query. */
+export function searchTwitchCategories(
+	organisationId: string,
+	query: string
+): Promise<TwitchCategory[]> {
+	const search = new URLSearchParams({ query });
+	return sendJson('GET', organisationPath(organisationId, `/twitch-categories?${search}`));
 }
