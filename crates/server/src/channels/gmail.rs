@@ -286,16 +286,7 @@ impl GmailMailbox {
             }
         };
 
-        let mut mail = Vec::with_capacity(ids.len());
-        for id in ids {
-            // Mail deleted since it was listed is gone; there is nothing to keep.
-            if let Some(message) = self
-                .read::<RawMessage>(&format!("messages/{id}"), &[("format", "raw")])
-                .await?
-            {
-                mail.push(parse_message(&message)?);
-            }
-        }
+        let mail = self.fetch_messages(ids).await?;
         Ok(MailPage {
             mail,
             next_cursor: serde_json::to_string(&next).expect("a cursor serializes"),
@@ -303,7 +294,48 @@ impl GmailMailbox {
         })
     }
 
+    /// The readable mail among the messages `ids`.
+    async fn fetch_messages(&self, ids: Vec<String>) -> Result<Vec<FetchedMail>, MailboxError> {
+        let mut mail = Vec::with_capacity(ids.len());
+        for id in ids {
+            // Mail deleted since it was listed is gone; there is nothing to keep.
+            if let Some(message) = self
+                .read::<RawMessage>(&format!("messages/{id}"), &[("format", "raw")])
+                .await?
+            {
+                // One unreadable message must not stop the mailbox from
+                // syncing: the cursor moves past it, and the log says which.
+                match parse_message(&message) {
+                    Ok(parsed) => mail.push(parsed),
+                    Err(reason) => tracing::warn!(
+                        mailbox = %self.address,
+                        message = %message.id,
+                        %reason,
+                        "skipped a Gmail message that could not be read"
+                    ),
+                }
+            }
+        }
+        Ok(mail)
+    }
+
     async fn send_mail(&self, outgoing: OutgoingMail) -> Result<String, MailboxError> {
+        // Mail goes only to the one approved address: anything that would
+        // add recipients or headers is refused before it reaches Gmail.
+        let has_separator = outgoing
+            .to
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || ",;<>\"".contains(c));
+        let single_address = !has_separator
+            && mailparse::addrparse(&outgoing.to).is_ok_and(|list| {
+                matches!(list.as_slice(), [MailAddr::Single(single)] if single.addr == outgoing.to)
+            });
+        if !single_address {
+            return Err(MailboxError::Provider(format!(
+                "{:?} is not a single address",
+                outgoing.to
+            )));
+        }
         let raw = BASE64URL.encode(compose(&self.address, &outgoing));
         let response = self
             .request(Method::POST, "messages/send")
@@ -345,10 +377,11 @@ impl Mailbox for GmailMailbox {
 }
 
 /// The error for a request Gmail refused.
+///
+/// A 401 is not taken as a revoked connection: Gmail answers it for an
+/// access token that has just expired too. A revoked grant shows when the
+/// token source can no longer get a token.
 async fn refusal(status: StatusCode, response: reqwest::Response) -> MailboxError {
-    if status == StatusCode::UNAUTHORIZED {
-        return MailboxError::Revoked;
-    }
     let detail = response.text().await.unwrap_or_default();
     MailboxError::Provider(format!("Gmail answered {status}: {detail}"))
 }
@@ -393,10 +426,12 @@ fn parse_message(message: &RawMessage) -> Result<FetchedMail, MailboxError> {
 /// The addresses in every header named `name`. A header that does not parse
 /// as addresses contributes none.
 fn addresses(mail: &ParsedMail<'_>, name: &str) -> Vec<String> {
+    // Each header is parsed before its encoded words are decoded, so a
+    // decoded name holding a comma or an `@` is not read as addresses.
     mail.headers
-        .get_all_values(name)
-        .iter()
-        .filter_map(|value| mailparse::addrparse(value).ok())
+        .get_all_headers(name)
+        .into_iter()
+        .filter_map(|header| mailparse::addrparse_header(header).ok())
         .flat_map(|list| list.iter().cloned().collect::<Vec<_>>())
         .flat_map(|address| match address {
             MailAddr::Single(single) => vec![single.addr],

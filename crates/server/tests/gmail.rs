@@ -41,7 +41,8 @@ struct Account {
     history: Option<Vec<(&'static str, &'static str)>>,
     /// The history id after the history above.
     latest_history_id: String,
-    messages: HashMap<&'static str, (&'static str, i64)>,
+    /// Each message's fixture file and the time Gmail received it.
+    messages: HashMap<&'static str, (&'static str, &'static str)>,
     list_queries: Vec<String>,
     history_starts: Vec<String>,
     sent: Vec<String>,
@@ -61,10 +62,12 @@ fn account() -> Account {
         history: Some(vec![("m3", "SENT"), ("d1", "DRAFT")]),
         latest_history_id: "105".to_owned(),
         messages: HashMap::from([
-            ("m1", ("m1", 1_796_058_240_000)),
-            ("m2", ("m2", 1_796_117_400_000)),
-            ("m3", ("m3", 1_796_205_600_000)),
-            ("d1", ("m3", 1_796_205_600_000)),
+            ("m1", ("m1", "1796058240000")),
+            ("m2", ("m2", "1796117400000")),
+            ("m3", ("m3", "1796205600000")),
+            ("m4", ("m4", "1796292000000")),
+            ("d1", ("m3", "1796205600000")),
+            ("broken", ("m3", "yesterday")),
         ]),
         list_queries: Vec::new(),
         history_starts: Vec::new(),
@@ -126,7 +129,7 @@ async fn message(
     };
     Json(json!({
         "id": id, "threadId": format!("t-{id}"), "labelIds": ["INBOX"],
-        "snippet": "", "historyId": "99", "internalDate": received.to_string(),
+        "snippet": "", "historyId": "99", "internalDate": received,
         "sizeEstimate": 1000, "raw": URL_SAFE.encode(fixture(file))
     }))
     .into_response()
@@ -330,7 +333,7 @@ async fn a_sent_mail_reaches_gmail_as_plain_text_from_the_mailbox() {
 async fn a_send_gmail_refuses_was_not_sent_and_one_it_failed_on_may_have_been() {
     let cases = [
         (StatusCode::BAD_REQUEST, "provider"),
-        (StatusCode::UNAUTHORIZED, "revoked"),
+        (StatusCode::UNAUTHORIZED, "provider"),
         (StatusCode::INTERNAL_SERVER_ERROR, "unconfirmed"),
         (StatusCode::SERVICE_UNAVAILABLE, "unconfirmed"),
     ];
@@ -353,4 +356,56 @@ async fn a_send_gmail_refuses_was_not_sent_and_one_it_failed_on_may_have_been() 
         };
         assert_eq!(kind, expected, "{answer}");
     }
+}
+
+#[tokio::test]
+async fn a_sender_is_read_correctly_when_their_encoded_name_holds_a_comma() {
+    let mut encoded = account();
+    encoded.list_pages = vec![vec!["m4"]];
+    let (_, mailbox) = gmail(encoded).await;
+
+    let page = mailbox.fetch(None).await.unwrap();
+
+    assert_eq!(page.mail[0].from, "yara@example.com");
+}
+
+#[tokio::test]
+async fn a_message_that_cannot_be_read_is_skipped_so_the_sync_moves_on() {
+    let mut broken = account();
+    broken.list_pages = vec![vec!["broken", "m1"]];
+    let (_, mailbox) = gmail(broken).await;
+
+    let page = mailbox.fetch(None).await.unwrap();
+
+    assert_eq!(ids(&page), ["m1"]);
+}
+
+#[tokio::test]
+async fn a_mail_to_anything_but_one_address_is_not_sent() {
+    let (account, mailbox) = gmail(account()).await;
+    let outgoing = OutgoingMail {
+        to: String::new(),
+        subject: "Hi".to_owned(),
+        body: "Hello".to_owned(),
+    };
+
+    for to in [
+        "yara@example.com, someone@else.test",
+        "yara@example.com\r\nBcc: someone@else.test",
+        "Yara <yara@example.com>",
+    ] {
+        let error = mailbox
+            .send(OutgoingMail {
+                to: to.to_owned(),
+                ..outgoing.clone()
+            })
+            .await
+            .unwrap_err();
+
+        assert!(
+            matches!(error, MailboxError::Provider(_)),
+            "{to}: {error:?}"
+        );
+    }
+    assert_eq!(account.lock().unwrap().sent, Vec::<String>::new());
 }
