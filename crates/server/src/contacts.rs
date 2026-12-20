@@ -28,7 +28,7 @@ impl PartyKind {
     const ALL: [Self; 2] = [Self::Person, Self::Company];
 
     /// The value stored in the database, matching the serialized name.
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Person => "person",
             Self::Company => "company",
@@ -68,7 +68,7 @@ impl PipelineStage {
     ];
 
     /// The value stored in the database, matching the serialized name.
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Lead => "lead",
             Self::Contacted => "contacted",
