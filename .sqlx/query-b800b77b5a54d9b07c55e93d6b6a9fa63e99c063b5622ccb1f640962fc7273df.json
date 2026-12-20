@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select p.id as party_id, p.name from parties p\n         where p.organisation_id = $1 and p.pipeline_stage = 'lead'\n           and not exists (select 1 from conversations c where c.party_id = p.id)\n         order by lower(p.name), p.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "party_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "parties",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "parties",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "b800b77b5a54d9b07c55e93d6b6a9fa63e99c063b5622ccb1f640962fc7273df"
+}
