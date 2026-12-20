@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into messages\n                 (organisation_id, party_id, channel, direction, sent_at, body, logged_by,\n                  logged_at)\n             values ($1, $2, 'discord', $3, $4, $5, $6, clock_timestamp())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e5e8fb4d9eff40d5f5a4410fd96c5bb39cfc50c15a9fb41b81209f20fe98aa7e"
+}

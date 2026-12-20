@@ -5,6 +5,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 use crate::channels::ChannelsError;
+use crate::channels::discord::PasteError;
 use crate::channels::drafts::DraftsError;
 use crate::contacts::ContactsError;
 use crate::contracts::ContractsError;
@@ -100,6 +101,16 @@ impl From<ChannelsError> for AppError {
         match error {
             ChannelsError::NotFound => Self::NotFound,
             ChannelsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<PasteError> for AppError {
+    fn from(error: PasteError) -> Self {
+        match error {
+            PasteError::NotFound => Self::NotFound,
+            PasteError::Database(error) => Self::Database(error),
+            invalid => Self::Invalid(invalid.to_string()),
         }
     }
 }

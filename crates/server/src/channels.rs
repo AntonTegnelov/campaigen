@@ -15,6 +15,7 @@ use crate::contacts::{self, Channel};
 use crate::db::violates;
 use crate::text::Body;
 
+pub mod discord;
 pub mod drafts;
 pub mod gmail;
 pub mod google;

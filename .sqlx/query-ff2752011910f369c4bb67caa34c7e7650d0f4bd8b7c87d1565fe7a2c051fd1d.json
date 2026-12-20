@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select lower(handle) as \"handle!\" from party_identities\n           where organisation_id = $1 and party_id = $2 and channel = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "handle!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ff2752011910f369c4bb67caa34c7e7650d0f4bd8b7c87d1565fe7a2c051fd1d"
+}

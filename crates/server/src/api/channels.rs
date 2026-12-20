@@ -8,6 +8,7 @@ use axum::{Json, Router};
 use super::{ItemPath, JsonBody, MemberOf};
 use crate::app::AppState;
 use crate::auth::CurrentSession;
+use crate::channels::discord::{self, DiscordFiling, DiscordPaste, PastePreview};
 use crate::channels::drafts::{self, MailDraft, MailDraftInput};
 use crate::channels::mail::{self, MailboxSummary};
 use crate::channels::{self, Message, MessageInput};
@@ -24,11 +25,50 @@ pub fn router() -> Router<AppState> {
         .route("/messages/{id}", delete(delete_message))
         .route("/mailboxes", get(list_mailboxes))
         .route(
+            "/parties/{id}/discord-paste/preview",
+            post(preview_discord_paste),
+        )
+        .route("/parties/{id}/discord-paste", post(file_discord_paste))
+        .route(
             "/parties/{id}/mail-drafts",
             get(drafts_of_party).post(create_draft),
         )
         .route("/mail-drafts/{id}", put(update_draft).delete(delete_draft))
         .route("/mail-drafts/{id}/send", post(send_draft))
+}
+
+/// What filing a pasted Discord conversation on the party would file.
+async fn preview_discord_paste(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id: party_id }): Path<ItemPath>,
+    JsonBody(paste): JsonBody<DiscordPaste>,
+) -> Result<Json<PastePreview>, AppError> {
+    Ok(Json(
+        discord::preview(&state.db, organisation_id, party_id, &paste).await?,
+    ))
+}
+
+/// Files previewed Discord messages on the party and answers with its
+/// conversation.
+async fn file_discord_paste(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    session: CurrentSession,
+    Path(ItemPath { id: party_id }): Path<ItemPath>,
+    JsonBody(filing): JsonBody<DiscordFiling>,
+) -> Result<Json<Vec<Message>>, AppError> {
+    discord::file(
+        &state.db,
+        organisation_id,
+        party_id,
+        session.user_id,
+        &filing,
+    )
+    .await?;
+    Ok(Json(
+        channels::of_party(&state.db, organisation_id, party_id).await?,
+    ))
 }
 
 async fn list_mailboxes(
