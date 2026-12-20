@@ -106,34 +106,23 @@ pub enum ChannelsError {
     Database(#[from] sqlx::Error),
 }
 
-/// The messages exchanged with a party, newest first: those logged for it,
-/// and the mail exchanged with any of its email addresses.
+/// The messages exchanged with a party, newest first: those filed under
+/// it, the mail exchanged with any of its email addresses and the whispers
+/// from any of its Twitch logins, as the `conversations` view gathers them.
 pub async fn of_party(
     db: &PgPool,
     organisation_id: Uuid,
     party_id: Uuid,
 ) -> Result<Vec<Message>, sqlx::Error> {
-    let addresses = contacts::email_addresses(db, organisation_id, party_id).await?;
-    let logins = contacts::handles(db, organisation_id, party_id, Channel::Twitch).await?;
     let rows = sqlx::query!(
-        r#"select m.id as "id!", m.channel as "channel!", m.direction as "direction!",
-                  m.sent_at as "sent_at!", m.body as "body!",
-                  u.email as "logged_by?", null::text as "subject?", m.logged_at as "logged_at?"
-           from messages m join users u on u.id = m.logged_by
-           where m.organisation_id = $1 and m.party_id = $2
-           union all
-           select ml.id, 'email', ml.direction, ml.sent_at, ml.body, null, ml.subject, null
-           from mail ml
-           where ml.organisation_id = $1 and ml.participants && $3::text[]
-           union all
-           select w.id, 'twitch', 'inbound', w.sent_at, w.body, null, null, null
-           from received_whispers w
-           where w.organisation_id = $1 and w.from_login = any($4::text[])
-           order by 4 desc, 8 desc nulls last, 1"#,
+        r#"select c.id as "id!", c.channel as "channel!", c.direction as "direction!",
+                  c.sent_at as "sent_at!", c.body as "body!", u.email as "logged_by?",
+                  c.subject as "subject?"
+           from conversations c left join users u on u.id = c.logged_by
+           where c.organisation_id = $1 and c.party_id = $2
+           order by c.sent_at desc, c.logged_at desc nulls last, c.id"#,
         organisation_id,
-        party_id,
-        &addresses,
-        &logins
+        party_id
     )
     .fetch_all(db)
     .await?;
@@ -144,7 +133,7 @@ pub async fn of_party(
                 (Some(by), None) => MessageSource::Logged { by },
                 (None, Some(subject)) => MessageSource::Mail { subject },
                 (None, None) => MessageSource::Whisper,
-                (Some(_), Some(_)) => unreachable!("no part of the union sets both"),
+                (Some(_), Some(_)) => unreachable!("no part of the view sets both"),
             };
             Message {
                 id: row.id,
