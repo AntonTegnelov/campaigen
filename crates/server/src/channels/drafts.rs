@@ -331,9 +331,6 @@ pub async fn approve(
             Ok(draft.party_id)
         }
         Err(error) => {
-            if matches!(error, MailboxError::Revoked) {
-                mail::mark_needs_reconnect(db, organisation_id, draft.mailbox_id).await?;
-            }
             let status = match error {
                 MailboxError::Unconfirmed(_) => "unconfirmed",
                 MailboxError::Revoked | MailboxError::Provider(_) => "failed",
@@ -346,6 +343,9 @@ pub async fn approve(
             )
             .execute(db)
             .await?;
+            if matches!(error, MailboxError::Revoked) {
+                mail::mark_needs_reconnect(db, organisation_id, draft.mailbox_id).await?;
+            }
             Err(DraftsError::Mailbox(error))
         }
     }
