@@ -19,6 +19,7 @@ import type { TaskBoard } from './generated/TaskBoard';
 import type { TaskInput } from './generated/TaskInput';
 import type { Me } from './generated/Me';
 import type { DraftsAndConversation } from './generated/DraftsAndConversation';
+import type { InboxItem } from './generated/InboxItem';
 import type { MailboxSummary } from './generated/MailboxSummary';
 import type { TwitchAccountSummary } from './generated/TwitchAccountSummary';
 import type { WhisperDraft } from './generated/WhisperDraft';
@@ -500,4 +501,9 @@ export function sendWhisperDraft(
 	id: string
 ): Promise<WhispersAndConversation> {
 	return sendJson('POST', organisationPath(organisationId, `/whisper-drafts/${id}/send`));
+}
+
+/** Every draft of the organisation that awaits a decision, oldest first. */
+export function getInbox(organisationId: string): Promise<InboxItem[]> {
+	return sendJson('GET', organisationPath(organisationId, '/inbox'));
 }

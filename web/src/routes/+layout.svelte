@@ -88,6 +88,9 @@
 		{/if}
 		{#if page.params.organisation}
 			<nav>
+				<a href={resolve('/o/[organisation]/inbox', { organisation: page.params.organisation })}
+					>Inbox</a
+				>
 				<a href={resolve('/o/[organisation]', { organisation: page.params.organisation })}>Plan</a>
 				<a href={resolve('/o/[organisation]/budget', { organisation: page.params.organisation })}
 					>Budget</a

@@ -11,7 +11,7 @@
 	import type { TwitchAccountSummary } from '#lib/api/generated/TwitchAccountSummary.ts';
 	import type { WhisperDraft } from '#lib/api/generated/WhisperDraft.ts';
 	import type { WhisperDraftInput } from '#lib/api/generated/WhisperDraftInput.ts';
-	import { draftStatusLabels, sendLabels } from '#lib/contacts.ts';
+	import DraftCard from '#lib/contacts/DraftCard.svelte';
 	import WhisperDraftForm from '#lib/contacts/WhisperDraftForm.svelte';
 
 	interface Props {
@@ -165,42 +165,25 @@
 				}}
 			/>
 		{:else}
-			<div class="whisper">
-				<span class="muted">
-					{draftStatusLabels[whisper.status]}: to {whisper.to} from {whisper.from}, written by
-					{whisper.written_by}
-				</span>
-				<div class="body">{whisper.body}</div>
-				{#if whisper.failure}
-					<p class="error">{whisper.failure}</p>
-				{/if}
-				<div class="actions">
-					{#if whisper.status !== 'sending'}
-						<button
-							type="button"
-							class="primary"
-							disabled={busy}
-							onclick={() => {
-								void send(whisper);
-							}}>{sendLabels[whisper.status]}</button
-						>
-						<button
-							type="button"
-							disabled={busy}
-							onclick={() => {
-								writing = { kind: 'draft', id: whisper.id };
-							}}>Edit</button
-						>
-					{/if}
-					<button
-						type="button"
-						disabled={busy}
-						onclick={() => {
-							void remove(whisper);
-						}}>Delete</button
-					>
-				</div>
-			</div>
+			<DraftCard
+				status={whisper.status}
+				body={whisper.body}
+				failure={whisper.failure}
+				{busy}
+				onsend={() => {
+					void send(whisper);
+				}}
+				onedit={() => {
+					writing = { kind: 'draft', id: whisper.id };
+				}}
+				ondelete={() => {
+					void remove(whisper);
+				}}
+			>
+				{#snippet heading()}
+					to {whisper.to} from {whisper.from}, written by {whisper.written_by}
+				{/snippet}
+			</DraftCard>
 		{/if}
 	{/each}
 </section>
@@ -217,24 +200,6 @@
 	h2 {
 		margin: 0 0 0.5rem;
 		font-size: 1.25rem;
-	}
-
-	.whisper {
-		padding: 0.75rem 0;
-		border-bottom: 1px solid var(--border);
-	}
-
-	.whisper:last-child {
-		border-bottom: none;
-	}
-
-	.body {
-		white-space: pre-wrap;
-	}
-
-	.actions {
-		display: flex;
-		gap: 0.5rem;
 	}
 
 	.error {

@@ -31,14 +31,13 @@
 	import type { PartyInput } from '#lib/api/generated/PartyInput.ts';
 	import MailDraftForm from '#lib/contacts/MailDraftForm.svelte';
 	import DiscordPasteForm from '#lib/contacts/DiscordPasteForm.svelte';
+	import DraftCard from '#lib/contacts/DraftCard.svelte';
 	import MessageForm from '#lib/contacts/MessageForm.svelte';
 	import PartyForm from '#lib/contacts/PartyForm.svelte';
 	import Whispers from '#lib/contacts/Whispers.svelte';
 	import {
 		channelLabel,
 		describeIdentity,
-		draftStatusLabels,
-		sendLabels,
 		formatDateTime,
 		kindLabel,
 		pipelineStages
@@ -358,45 +357,26 @@
 						}}
 					/>
 				{:else}
-					<div class="message">
-						<div class="message-head">
-							<span class="muted">
-								{draftStatusLabels[draft.status]}: to {draft.to} from {draft.from}, written by
-								{draft.written_by}
-							</span>
-						</div>
-						<strong class="subject">{draft.subject}</strong>
-						<div class="notes">{draft.body}</div>
-						{#if draft.failure}
-							<p class="error">{draft.failure}</p>
-						{/if}
-						<div class="actions">
-							{#if draft.status !== 'sending'}
-								<button
-									type="button"
-									class="primary"
-									disabled={busy}
-									onclick={() => {
-										void sendDraft(draft);
-									}}>{sendLabels[draft.status]}</button
-								>
-								<button
-									type="button"
-									disabled={busy}
-									onclick={() => {
-										writing = { kind: 'draft', id: draft.id };
-									}}>Edit</button
-								>
-							{/if}
-							<button
-								type="button"
-								disabled={busy}
-								onclick={() => {
-									void removeDraft(draft);
-								}}>Delete</button
-							>
-						</div>
-					</div>
+					<DraftCard
+						status={draft.status}
+						subject={draft.subject}
+						body={draft.body}
+						failure={draft.failure}
+						{busy}
+						onsend={() => {
+							void sendDraft(draft);
+						}}
+						onedit={() => {
+							writing = { kind: 'draft', id: draft.id };
+						}}
+						ondelete={() => {
+							void removeDraft(draft);
+						}}
+					>
+						{#snippet heading()}
+							to {draft.to} from {draft.from}, written by {draft.written_by}
+						{/snippet}
+					</DraftCard>
 				{/if}
 			{/each}
 		</section>
