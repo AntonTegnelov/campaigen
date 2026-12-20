@@ -409,6 +409,36 @@ async fn next_frame(socket: &mut Socket, silence: Duration) -> Result<Frame, Lis
     }
 }
 
+/// How long the old connection is read after a reconnect, for what Twitch
+/// delivered to it before the new one was welcomed; Twitch closes it
+/// sooner.
+const OLD_CONNECTION_GRACE: Duration = Duration::from_secs(5);
+
+/// Hands the whisper in a notification to `received`; notifications of
+/// other subscriptions are skipped.
+async fn hand_over(
+    frame: Frame,
+    received: &mpsc::Sender<ReceivedWhisper>,
+) -> Result<(), ListenError> {
+    if frame.metadata.subscription_type.as_deref() != Some("user.whisper.message") {
+        return Ok(());
+    }
+    let notification: WhisperNotification = serde_json::from_value(frame.payload)
+        .map_err(|error| lost("an unreadable whisper", &error))?;
+    let event = notification.event;
+    let whisper = ReceivedWhisper {
+        whisper_id: event.whisper_id,
+        from_user_id: event.from_user_id,
+        from_login: event.from_user_login,
+        body: event.whisper.text,
+        sent_at: frame.metadata.message_timestamp,
+    };
+    received
+        .send(whisper)
+        .await
+        .map_err(|_| ListenError::Lost("nothing keeps received whispers any more".to_owned()))
+}
+
 /// Connects to `url` and reads the session from Twitch's welcome.
 async fn welcomed(url: &str) -> Result<(Socket, Session), ListenError> {
     let (mut socket, _) = tokio_tungstenite::connect_async(url)
@@ -476,25 +506,7 @@ impl HelixAccount {
         loop {
             let frame = next_frame(&mut socket, silence).await?;
             match frame.metadata.message_type.as_str() {
-                "notification"
-                    if frame.metadata.subscription_type.as_deref()
-                        == Some("user.whisper.message") =>
-                {
-                    let notification: WhisperNotification =
-                        serde_json::from_value(frame.payload)
-                            .map_err(|error| lost("an unreadable whisper", &error))?;
-                    let event = notification.event;
-                    let whisper = ReceivedWhisper {
-                        whisper_id: event.whisper_id,
-                        from_user_id: event.from_user_id,
-                        from_login: event.from_user_login,
-                        body: event.whisper.text,
-                        sent_at: frame.metadata.message_timestamp,
-                    };
-                    received.send(whisper).await.map_err(|_| {
-                        ListenError::Lost("nothing keeps received whispers any more".to_owned())
-                    })?;
-                }
+                "notification" => hand_over(frame, &received).await?,
                 "session_reconnect" => {
                     // Twitch moves the subscriptions to the new connection;
                     // the old one closes once the new one is welcomed.
@@ -505,6 +517,17 @@ impl HelixAccount {
                         .reconnect_url
                         .ok_or_else(|| ListenError::Lost("a reconnect without a URL".to_owned()))?;
                     let (new_socket, new_session) = welcomed(&reconnect_url).await?;
+                    // Whispers delivered to the old connection meanwhile.
+                    tokio::time::timeout(OLD_CONNECTION_GRACE, async {
+                        while let Ok(frame) = next_frame(&mut socket, OLD_CONNECTION_GRACE).await {
+                            if frame.metadata.message_type == "notification" {
+                                hand_over(frame, &received).await?;
+                            }
+                        }
+                        Ok::<(), ListenError>(())
+                    })
+                    .await
+                    .unwrap_or(Ok(()))?;
                     socket = new_socket;
                     silence = silence_allowed(&new_session);
                 }

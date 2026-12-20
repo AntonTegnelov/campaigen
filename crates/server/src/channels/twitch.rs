@@ -252,9 +252,13 @@ pub async fn receive_whispers(
         keep_received(db, account, &whisper).await?;
     }
     if matches!(ended, ListenError::Revoked) {
+        // Only while the account still holds the grant listened with: an
+        // account connected again since has a grant Twitch accepts.
         sqlx::query!(
-            "update twitch_accounts set needs_reconnect = true where id = $1",
-            account.id
+            "update twitch_accounts set needs_reconnect = true
+             where id = $1 and access_grant = $2",
+            account.id,
+            account.grant
         )
         .execute(db)
         .await?;

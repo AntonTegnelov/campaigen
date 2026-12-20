@@ -304,3 +304,20 @@ async fn a_search_finds_a_received_whisper_under_the_contact_with_its_login(db: 
     assert!(yara.ends_with(hits[0]["party_id"].as_str().unwrap()));
     assert_eq!(hits[0]["found_in"]["channel"], "twitch");
 }
+
+#[sqlx::test]
+async fn a_listener_on_a_replaced_grant_does_not_mark_the_reconnected_account(db: PgPool) {
+    let twitch = Arc::new(WhisperingTwitch {
+        revoked: Some("1001".to_owned()),
+        ..WhisperingTwitch::default()
+    });
+    let studio = studio(&db, Arc::clone(&twitch)).await;
+    let before = studio.connect(&db, "1001", "parabelstudio").await;
+    studio.connect(&db, "1001", "parabel_studio").await;
+
+    twitch::receive_whispers(&db, &Whispering(twitch), &before)
+        .await
+        .unwrap();
+
+    assert_eq!(studio.needs_reconnect().await, [false]);
+}

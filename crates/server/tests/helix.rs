@@ -557,3 +557,41 @@ async fn a_connection_silent_past_its_keepalive_is_taken_as_lost() {
 
     assert!(matches!(ended, ListenError::Lost(_)), "{ended:?}");
 }
+
+#[tokio::test]
+async fn whispers_the_old_connection_delivers_during_a_reconnect_are_kept() {
+    let (listener, url) = eventsub_address().await;
+    let moved = Step::Send(frame(
+        "session_reconnect",
+        None,
+        json!({ "session": {
+            "id": "session-1", "status": "reconnecting", "connected_at": "2026-12-20T10:15:00Z",
+            "keepalive_timeout_seconds": null, "reconnect_url": url.to_string()
+        }}),
+    ));
+    serve_eventsub(
+        listener,
+        vec![
+            vec![
+                welcome("session-1", 10),
+                moved,
+                whispered("w-1", "Still here"),
+                Step::Close,
+            ],
+            vec![
+                welcome("session-2", 10),
+                whispered("w-2", "Moved"),
+                Step::Close,
+            ],
+        ],
+    );
+    let (_, provider) = start_with_eventsub(twitch(), url).await;
+
+    let (whispers, _) = listened(&provider).await;
+
+    let bodies: Vec<&str> = whispers
+        .iter()
+        .map(|whisper| whisper.body.as_str())
+        .collect();
+    assert_eq!(bodies, ["Still here", "Moved"]);
+}
