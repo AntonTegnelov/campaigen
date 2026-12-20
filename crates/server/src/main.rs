@@ -9,9 +9,8 @@ use std::sync::Arc;
 use campaigen_server::accounts::{self, Email};
 use campaigen_server::app::{self, AppState};
 use campaigen_server::auth::google::GoogleIdentityProvider;
-use campaigen_server::channels::google::{
-    GmailProvider, GoogleEndpoints, GrantKey, InvalidGrantKey, OAuthClient,
-};
+use campaigen_server::channels::google::{GmailProvider, GoogleEndpoints, OAuthClient};
+use campaigen_server::channels::grant::{GrantKey, InvalidGrantKey};
 use campaigen_server::channels::mail::{self, MailProvider, NoMailProvider};
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
@@ -51,10 +50,11 @@ struct ServeArgs {
     google_client_id: String,
     #[arg(long, env = "GOOGLE_CLIENT_SECRET", hide_env_values = true)]
     google_client_secret: String,
-    /// 32 random bytes in base64 that Gmail refresh tokens are sealed with.
-    /// Without it, no mailbox can be connected or reached.
-    #[arg(long, env = "MAIL_GRANT_KEY", hide_env_values = true)]
-    mail_grant_key: Option<String>,
+    /// 32 random bytes in base64 that the tokens of connected accounts
+    /// (Gmail, Twitch) are sealed with. Without it, no account can be
+    /// connected or reached.
+    #[arg(long, env = "GRANT_KEY", hide_env_values = true)]
+    grant_key: Option<String>,
 }
 
 /// How long the server waits between rounds of syncing every mailbox.
@@ -123,7 +123,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         args.public_url.join("/auth/callback")?,
     )
     .await?;
-    let mail: Arc<dyn MailProvider> = if let Some(key) = &args.mail_grant_key {
+    let mail: Arc<dyn MailProvider> = if let Some(key) = &args.grant_key {
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::none())
@@ -146,7 +146,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         ));
         gmail
     } else {
-        tracing::warn!("MAIL_GRANT_KEY is not set: no mailbox can be connected");
+        tracing::warn!("GRANT_KEY is not set: no mailbox can be connected");
         Arc::new(NoMailProvider)
     };
     let state = AppState {

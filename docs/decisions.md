@@ -12,7 +12,7 @@ The adapter's tests run against a fake Gmail API on localhost that answers in th
 
 ## Gmail: the refresh token is sealed with a key from the environment
 
-A connected mailbox's refresh token is the one secret the database holds that reaches outside it, so `GmailProvider` seals it with AES-256-GCM (from `ring`, already in the build through `rustls`) under `MAIL_GRANT_KEY` before it is stored. The rest of the server stores the sealed grant without reading it. A grant that no longer opens, because the key changed, counts as revoked: the mailbox asks to be connected again. Connecting uses the sign-in OAuth client with its own redirect, `<PUBLIC_URL>/mail/callback`, and asks for offline access with a fresh consent each time, so connecting again always yields a new refresh token.
+A connected mailbox's refresh token is the one secret the database holds that reaches outside it, so `GmailProvider` seals it with AES-256-GCM (from `ring`, already in the build through `rustls`) under `GRANT_KEY` before it is stored. The rest of the server stores the sealed grant without reading it. A grant that no longer opens, because the key changed, counts as revoked: the mailbox asks to be connected again. Connecting uses the sign-in OAuth client with its own redirect, `<PUBLIC_URL>/mail/callback`, and asks for offline access with a fresh consent each time, so connecting again always yields a new refresh token.
 
 ## Discord: conversations are pasted in by hand
 
