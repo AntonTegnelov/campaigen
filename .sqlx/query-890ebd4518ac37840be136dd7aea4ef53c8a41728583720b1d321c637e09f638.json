@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select sent_at, body from messages\n         where organisation_id = $1 and party_id = $2 and channel = 'discord'\n           and sent_at = any($3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sent_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "sent_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "body",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "messages",
+            "name": "body"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "890ebd4518ac37840be136dd7aea4ef53c8a41728583720b1d321c637e09f638"
+}

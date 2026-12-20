@@ -7,4 +7,8 @@ export type PastedMessage = {
 /**
  * The name Discord showed for the author.
  */
-author: string, sent_at: string, body: string, };
+author: string, 
+/**
+ * When it was sent on the member's clock, as `2026-12-19T14:02`.
+ */
+local_time: string, body: string, };

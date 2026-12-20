@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { DiscordFiling } from '#lib/api/generated/DiscordFiling.ts';
 	import type { DiscordPaste } from '#lib/api/generated/DiscordPaste.ts';
 	import type { PastePreview } from '#lib/api/generated/PastePreview.ts';
 	import { formatDateTime } from '#lib/contacts.ts';
@@ -7,7 +8,7 @@
 		/** The contact's name. */
 		name: string;
 		onpreview: (paste: DiscordPaste) => Promise<PastePreview>;
-		onfile: (paste: DiscordPaste) => Promise<void>;
+		onfile: (filing: DiscordFiling) => Promise<void>;
 		oncancel: () => void;
 	}
 
@@ -19,13 +20,20 @@
 	let error: string | null = $state(null);
 	let working = $state(false);
 
-	/** The paste with the browser's own UTC offset, which Discord's times are in. */
-	function paste(): DiscordPaste {
-		return {
-			text,
-			utc_offset_minutes: -new Date().getTimezoneOffset(),
-			contact_author: contactAuthor
-		};
+	/** Today on the member's clock, which Discord's "Today" and "Yesterday" mean. */
+	function today(): string {
+		const now = new Date();
+		const pad = (value: number) => String(value).padStart(2, '0');
+		return `${String(now.getFullYear())}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+	}
+
+	/**
+	 * A time on the member's clock as an instant. The browser applies the
+	 * UTC offset its time zone had on that date, so times from before a
+	 * daylight saving change are filed correctly.
+	 */
+	function instant(localTime: string): string {
+		return new Date(localTime).toISOString();
 	}
 
 	async function run(action: () => Promise<void>) {
@@ -43,14 +51,29 @@
 	function onread(event: SubmitEvent) {
 		event.preventDefault();
 		void run(async () => {
-			preview = await onpreview(paste());
+			const paste: DiscordPaste = { text, today: today() };
+			preview = await onpreview(paste);
 			contactAuthor = preview.contact_author;
 		});
 	}
 
 	function onsubmitFile(event: SubmitEvent) {
 		event.preventDefault();
-		void run(() => onfile(paste()));
+		const shown = preview;
+		const author = contactAuthor;
+		if (shown === null || author === null) {
+			return;
+		}
+		void run(() =>
+			onfile({
+				contact_author: author,
+				messages: shown.messages.map((pasted) => ({
+					author: pasted.author,
+					sent_at: instant(pasted.local_time),
+					body: pasted.body
+				}))
+			})
+		);
 	}
 </script>
 
@@ -70,7 +93,7 @@
 				<li>
 					<span class="muted"
 						>{pasted.author === contactAuthor ? name : 'We'} ({pasted.author}), {formatDateTime(
-							pasted.sent_at
+							instant(pasted.local_time)
 						)}</span
 					>
 					<div class="body">{pasted.body}</div>

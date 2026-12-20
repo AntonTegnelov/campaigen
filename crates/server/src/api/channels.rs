@@ -8,7 +8,7 @@ use axum::{Json, Router};
 use super::{ItemPath, JsonBody, MemberOf};
 use crate::app::AppState;
 use crate::auth::CurrentSession;
-use crate::channels::discord::{self, DiscordPaste, PastePreview};
+use crate::channels::discord::{self, DiscordFiling, DiscordPaste, PastePreview};
 use crate::channels::drafts::{self, MailDraft, MailDraftInput};
 use crate::channels::mail::{self, MailboxSummary};
 use crate::channels::{self, Message, MessageInput};
@@ -49,21 +49,21 @@ async fn preview_discord_paste(
     ))
 }
 
-/// Files a pasted Discord conversation on the party and answers with its
+/// Files previewed Discord messages on the party and answers with its
 /// conversation.
 async fn file_discord_paste(
     State(state): State<AppState>,
     MemberOf(organisation_id): MemberOf,
     session: CurrentSession,
     Path(ItemPath { id: party_id }): Path<ItemPath>,
-    JsonBody(paste): JsonBody<DiscordPaste>,
+    JsonBody(filing): JsonBody<DiscordFiling>,
 ) -> Result<Json<Vec<Message>>, AppError> {
     discord::file(
         &state.db,
         organisation_id,
         party_id,
         session.user_id,
-        &paste,
+        &filing,
     )
     .await?;
     Ok(Json(

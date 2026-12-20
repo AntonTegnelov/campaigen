@@ -7,6 +7,7 @@ import type { Campaign } from './generated/Campaign';
 import type { CampaignDetail } from './generated/CampaignDetail';
 import type { CampaignInput } from './generated/CampaignInput';
 import type { Contract } from './generated/Contract';
+import type { DiscordFiling } from './generated/DiscordFiling';
 import type { DiscordPaste } from './generated/DiscordPaste';
 import type { PastePreview } from './generated/PastePreview';
 import type { ContractBoard } from './generated/ContractBoard';
@@ -407,12 +408,12 @@ export function previewDiscordPaste(
 export function fileDiscordPaste(
 	organisationId: string,
 	partyId: string,
-	paste: DiscordPaste
+	filing: DiscordFiling
 ): Promise<Message[]> {
 	return sendJson(
 		'POST',
 		organisationPath(organisationId, `/parties/${partyId}/discord-paste`),
-		paste
+		filing
 	);
 }
 

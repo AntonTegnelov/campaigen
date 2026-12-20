@@ -20,6 +20,7 @@
 		updateParty
 	} from '#lib/api/client.ts';
 	import type { Contract } from '#lib/api/generated/Contract.ts';
+	import type { DiscordFiling } from '#lib/api/generated/DiscordFiling.ts';
 	import type { DiscordPaste } from '#lib/api/generated/DiscordPaste.ts';
 	import type { MailboxSummary } from '#lib/api/generated/MailboxSummary.ts';
 	import type { MailDraft } from '#lib/api/generated/MailDraft.ts';
@@ -109,6 +110,7 @@
 			mailboxes = [];
 			writing = null;
 			logging = false;
+			pasting = false;
 			missing = false;
 			editing = false;
 			error = null;
@@ -224,10 +226,10 @@
 	}
 
 	/** Files a pasted Discord conversation, through the form that shows errors. */
-	async function filePaste(paste: DiscordPaste) {
+	async function filePaste(filing: DiscordFiling) {
 		const organisationId = params.organisation;
 		const partyId = params.party;
-		const filed = await fileDiscordPaste(organisationId, partyId, paste);
+		const filed = await fileDiscordPaste(organisationId, partyId, filing);
 		if (organisationId === params.organisation && partyId === params.party) {
 			messages = filed;
 			pasting = false;

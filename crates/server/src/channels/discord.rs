@@ -7,10 +7,17 @@
 //! member's own time zone: `Today at 14:02`, `Yesterday at 2:02 PM`, or a
 //! date (`2026-12-19`, `19/12/2026`, `19.12.2026`, or `12/19/2026` when the
 //! time has AM or PM) and a time.
+//!
+//! The server reads those as the member's wall-clock times. Which UTC
+//! offset applied on each message's date is known to the member's browser,
+//! which files the previewed messages with their instants.
 
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
-use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time, UtcOffset};
+use std::collections::HashMap;
+
+use time::macros::format_description;
+use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time};
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -26,25 +33,22 @@ pub const MAX_PASTE_CHARS: usize = 200_000;
 pub struct PastedMessage {
     /// The name Discord showed for the author.
     pub author: String,
-    #[serde(with = "time::serde::rfc3339")]
-    #[ts(type = "string")]
-    pub sent_at: OffsetDateTime,
+    /// When it was sent on the member's clock, as `2026-12-19T14:02`.
+    pub local_time: String,
     pub body: String,
 }
 
-/// A pasted conversation, with the member's UTC offset at the time they
-/// pasted, which Discord's times are in.
+/// A conversation copied from Discord, and the member's date as they paste
+/// it, which `Today` and `Yesterday` are relative to.
 #[derive(Debug, Clone, Deserialize, TS)]
 #[ts(export)]
 pub struct DiscordPaste {
     pub text: String,
-    pub utc_offset_minutes: i16,
-    /// The author name that is the contact; everyone else is the studio.
-    /// Needed only to file.
-    pub contact_author: Option<String>,
+    #[ts(type = "string")]
+    pub today: Date,
 }
 
-/// What filing a paste would do.
+/// What a paste would file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct PastePreview {
@@ -57,12 +61,31 @@ pub struct PastePreview {
     pub contact_author: Option<String>,
 }
 
+/// A previewed message with the instant it was sent.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[ts(export)]
+pub struct DiscordMessage {
+    pub author: String,
+    #[serde(with = "time::serde::rfc3339")]
+    #[ts(type = "string")]
+    pub sent_at: OffsetDateTime,
+    #[ts(as = "String")]
+    pub body: Body,
+}
+
+/// Previewed messages to file, and which author is the contact; everyone
+/// else is the studio.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[ts(export)]
+pub struct DiscordFiling {
+    pub contact_author: String,
+    pub messages: Vec<DiscordMessage>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum PasteError {
     #[error("the paste is longer than {MAX_PASTE_CHARS} characters")]
     TooLong,
-    #[error("the UTC offset is not a valid offset")]
-    InvalidOffset,
     #[error("Line {line} is not part of a Discord conversation as Discord copies it: {text:?}")]
     NotUnderstood { line: usize, text: String },
     #[error("a message from {author} is longer than {MAX_BODY_CHARS} characters")]
@@ -80,29 +103,35 @@ pub enum PasteError {
 /// A message being read: its author, time and lines so far.
 struct Reading {
     author: String,
-    sent_at: OffsetDateTime,
+    sent_at: PrimitiveDateTime,
     lines: Vec<String>,
 }
 
 impl Reading {
     fn finish(self) -> Option<PastedMessage> {
         let body = self.lines.join("\n").trim().to_owned();
-        (!body.is_empty()).then_some(PastedMessage {
+        (!body.is_empty()).then(|| PastedMessage {
             author: self.author,
-            sent_at: self.sent_at,
+            local_time: self
+                .sent_at
+                .format(format_description!("[year]-[month]-[day]T[hour]:[minute]"))
+                .expect("a date and time always format"),
             body,
         })
     }
 }
 
 /// Reads the messages of a pasted conversation, oldest first, with `today`
-/// the member's date and `offset` their UTC offset. Messages without text,
-/// such as an image alone, are left out.
-pub fn parse(text: &str, today: Date, offset: UtcOffset) -> Result<Vec<PastedMessage>, PasteError> {
+/// the member's date. Messages without text, such as an image alone, are
+/// left out.
+pub fn parse(text: &str, today: Date) -> Result<Vec<PastedMessage>, PasteError> {
+    if text.chars().count() > MAX_PASTE_CHARS {
+        return Err(PasteError::TooLong);
+    }
     let mut messages = Vec::new();
     let mut current: Option<Reading> = None;
     for (index, line) in text.lines().enumerate() {
-        if let Some((author, sent_at)) = header(line, today, offset) {
+        if let Some((author, sent_at)) = header(line, today) {
             messages.extend(current.take().and_then(Reading::finish));
             current = Some(Reading {
                 author,
@@ -113,12 +142,18 @@ pub fn parse(text: &str, today: Date, offset: UtcOffset) -> Result<Vec<PastedMes
             match continuation(line) {
                 Some((time, rest)) => {
                     let author = reading.author.clone();
-                    let date = reading.sent_at.date();
+                    // Discord leaves the date out within a group, which
+                    // can run past midnight.
+                    let date = if time < reading.sent_at.time() {
+                        reading.sent_at.date().next_day().unwrap_or(Date::MAX)
+                    } else {
+                        reading.sent_at.date()
+                    };
                     let previous = std::mem::replace(
                         reading,
                         Reading {
                             author,
-                            sent_at: PrimitiveDateTime::new(date, time).assume_offset(offset),
+                            sent_at: PrimitiveDateTime::new(date, time),
                             lines: vec![rest.to_owned()],
                         },
                     );
@@ -149,13 +184,13 @@ pub fn parse(text: &str, today: Date, offset: UtcOffset) -> Result<Vec<PastedMes
 }
 
 /// A header line, `name — when`, as its author and time.
-fn header(line: &str, today: Date, offset: UtcOffset) -> Option<(String, OffsetDateTime)> {
+fn header(line: &str, today: Date) -> Option<(String, PrimitiveDateTime)> {
     let (author, when) = line.split_once(" — ").or_else(|| line.split_once(" – "))?;
     let author = author.trim();
     if author.is_empty() {
         return None;
     }
-    let sent_at = when_of(when.trim(), today)?.assume_offset(offset);
+    let sent_at = when_of(when.trim(), today)?;
     Some((author.to_owned(), sent_at))
 }
 
@@ -248,22 +283,11 @@ fn date_of(text: &str, twelve_hour: bool) -> Option<Date> {
     .ok()
 }
 
-/// The paste read in the member's time zone.
-fn read(paste: &DiscordPaste) -> Result<Vec<PastedMessage>, PasteError> {
-    if paste.text.chars().count() > MAX_PASTE_CHARS {
-        return Err(PasteError::TooLong);
-    }
-    let offset = UtcOffset::from_whole_seconds(i32::from(paste.utc_offset_minutes) * 60)
-        .map_err(|_| PasteError::InvalidOffset)?;
-    let today = OffsetDateTime::now_utc().to_offset(offset).date();
-    parse(&paste.text, today, offset)
-}
-
-fn authors_of(messages: &[PastedMessage]) -> Vec<String> {
+fn authors_of<'a>(names: impl Iterator<Item = &'a String>) -> Vec<String> {
     let mut authors: Vec<String> = Vec::new();
-    for message in messages {
-        if !authors.contains(&message.author) {
-            authors.push(message.author.clone());
+    for name in names {
+        if !authors.contains(name) {
+            authors.push(name.clone());
         }
     }
     authors
@@ -277,8 +301,8 @@ pub async fn preview(
     party_id: Uuid,
     paste: &DiscordPaste,
 ) -> Result<PastePreview, PasteError> {
-    let messages = read(paste)?;
-    let authors = authors_of(&messages);
+    let messages = parse(&paste.text, paste.today)?;
+    let authors = authors_of(messages.iter().map(|message| &message.author));
     let handles = contacts::handles(db, organisation_id, party_id, Channel::Discord).await?;
     let mut matching = authors.iter().filter(|author| {
         let name = author.trim_start_matches('@').to_lowercase();
@@ -297,49 +321,74 @@ pub async fn preview(
     })
 }
 
-/// Files the paste as Discord messages of the party: the contact author's
-/// as received, everyone else's as sent. A message filed before, with the
-/// same time and text, is not filed again. Returns how many were filed.
+/// Files previewed messages as Discord messages of the party: the contact
+/// author's as received, everyone else's as sent. Messages filed before
+/// with the same time and text are not filed again, so filing an
+/// overlapping stretch of a conversation adds only what is new. Returns how
+/// many were filed.
 pub async fn file(
     db: &PgPool,
     organisation_id: Uuid,
     party_id: Uuid,
     user_id: Uuid,
-    paste: &DiscordPaste,
+    filing: &DiscordFiling,
 ) -> Result<usize, PasteError> {
-    let messages = read(paste)?;
-    let contact = paste
-        .contact_author
-        .as_ref()
-        .filter(|author| messages.iter().any(|message| &message.author == *author))
-        .ok_or(PasteError::UnknownAuthor)?;
+    if filing.messages.is_empty() {
+        return Err(PasteError::NoMessages);
+    }
+    if !filing
+        .messages
+        .iter()
+        .any(|message| message.author == filing.contact_author)
+    {
+        return Err(PasteError::UnknownAuthor);
+    }
+    let times: Vec<OffsetDateTime> = filing
+        .messages
+        .iter()
+        .map(|message| message.sent_at)
+        .collect();
     let mut tx = db.begin().await?;
+    // How often each (time, text) was filed before; a message repeated
+    // within the same minute is filed as often as it was sent.
+    let mut filed_before: HashMap<(OffsetDateTime, String), usize> = HashMap::new();
+    let earlier = sqlx::query!(
+        "select sent_at, body from messages
+         where organisation_id = $1 and party_id = $2 and channel = 'discord'
+           and sent_at = any($3)",
+        organisation_id,
+        party_id,
+        &times
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for row in earlier {
+        *filed_before.entry((row.sent_at, row.body)).or_default() += 1;
+    }
     let mut filed = 0;
-    for message in &messages {
-        let direction = if &message.author == contact {
+    for message in &filing.messages {
+        let key = (message.sent_at, message.body.as_str().to_owned());
+        if let Some(count) = filed_before.get_mut(&key).filter(|count| **count > 0) {
+            *count -= 1;
+            continue;
+        }
+        let direction = if message.author == filing.contact_author {
             "inbound"
         } else {
             "outbound"
         };
-        let body = Body::parse(&message.body).map_err(|_| PasteError::MessageTooLong {
-            author: message.author.clone(),
-        })?;
         // `clock_timestamp()`, not the transaction's `now()`, so messages
-        // filed in one paste keep their order when their minutes are equal.
-        let inserted = sqlx::query!(
+        // filed together keep their order when their minutes are equal.
+        sqlx::query!(
             "insert into messages
                  (organisation_id, party_id, channel, direction, sent_at, body, logged_by,
                   logged_at)
-             select $1, $2, 'discord', $3, $4, $5, $6, clock_timestamp()
-             where not exists (
-                 select 1 from messages
-                 where organisation_id = $1 and party_id = $2 and channel = 'discord'
-                   and sent_at = $4 and body = $5)",
+             values ($1, $2, 'discord', $3, $4, $5, $6, clock_timestamp())",
             organisation_id,
             party_id,
             direction,
             message.sent_at,
-            body.as_str(),
+            message.body.as_str(),
             user_id
         )
         .execute(&mut *tx)
@@ -352,9 +401,7 @@ pub async fn file(
             }
             _ => PasteError::Database(error),
         })?;
-        if inserted.rows_affected() > 0 {
-            filed += 1;
-        }
+        filed += 1;
     }
     tx.commit().await?;
     Ok(filed)
@@ -362,27 +409,22 @@ pub async fn file(
 
 #[cfg(test)]
 mod tests {
-    use time::macros::{date, datetime, offset};
+    use time::macros::date;
 
     use super::*;
 
     const TODAY: Date = date!(2026 - 12 - 20);
-    const STOCKHOLM: UtcOffset = offset!(+1);
 
-    fn read(text: &str) -> Vec<(String, OffsetDateTime, String)> {
-        parse(text, TODAY, STOCKHOLM)
+    fn read(text: &str) -> Vec<(String, String, String)> {
+        parse(text, TODAY)
             .unwrap()
             .into_iter()
-            .map(|message| (message.author, message.sent_at, message.body))
+            .map(|message| (message.author, message.local_time, message.body))
             .collect()
     }
 
-    fn message(
-        author: &str,
-        sent_at: OffsetDateTime,
-        body: &str,
-    ) -> (String, OffsetDateTime, String) {
-        (author.to_owned(), sent_at, body.to_owned())
+    fn message(author: &str, local_time: &str, body: &str) -> (String, String, String) {
+        (author.to_owned(), local_time.to_owned(), body.to_owned())
     }
 
     #[test]
@@ -393,15 +435,11 @@ mod tests {
         assert_eq!(
             read(text),
             [
-                message(
-                    "Yara",
-                    datetime!(2026-12-20 14:02 +1),
-                    "Hey! Got a key for the demo?"
-                ),
-                message("Yara", datetime!(2026-12-20 14:03 +1), "I stream Fridays."),
+                message("Yara", "2026-12-20T14:02", "Hey! Got a key for the demo?"),
+                message("Yara", "2026-12-20T14:03", "I stream Fridays."),
                 message(
                     "Parabel Studio",
-                    datetime!(2026-12-20 14:10 +1),
+                    "2026-12-20T14:10",
                     "Sure, here it is:\nABC-123"
                 ),
             ]
@@ -411,13 +449,13 @@ mod tests {
     #[test]
     fn dates_are_read_in_each_form_discord_shows() {
         let cases = [
-            ("Yesterday at 9:05 PM", datetime!(2026-12-19 21:05 +1)),
-            ("2026-12-01 08:30", datetime!(2026-12-01 08:30 +1)),
-            ("01.12.2026 08:30", datetime!(2026-12-01 08:30 +1)),
-            ("01/12/2026 08:30", datetime!(2026-12-01 08:30 +1)),
-            ("12/01/2026 8:30 AM", datetime!(2026-12-01 08:30 +1)),
-            ("12/01/26, 12:30 AM", datetime!(2026-12-01 00:30 +1)),
-            ("12/01/2026 12:30 PM", datetime!(2026-12-01 12:30 +1)),
+            ("Yesterday at 9:05 PM", "2026-12-19T21:05"),
+            ("2026-12-01 08:30", "2026-12-01T08:30"),
+            ("01.12.2026 08:30", "2026-12-01T08:30"),
+            ("01/12/2026 08:30", "2026-12-01T08:30"),
+            ("12/01/2026 8:30 AM", "2026-12-01T08:30"),
+            ("12/01/26, 12:30 AM", "2026-12-01T00:30"),
+            ("12/01/2026 12:30 PM", "2026-12-01T12:30"),
         ];
         for (when, expected) in cases {
             let text = format!("Yara — {when}\nHello");
@@ -434,7 +472,7 @@ mod tests {
             read(text),
             [message(
                 "Yara",
-                datetime!(2026-12-20 14:02 +1),
+                "2026-12-20T14:02",
                 "The build — the new one — crashes\n[not a time] either"
             )]
         );
@@ -446,26 +484,19 @@ mod tests {
 
         assert_eq!(
             read(text),
-            [message(
-                "Yara",
-                datetime!(2026-12-20 14:03 +1),
-                "There you go"
-            )]
+            [message("Yara", "2026-12-20T14:03", "There you go")]
         );
     }
 
     #[test]
     fn text_that_is_not_a_conversation_is_refused_with_its_line() {
-        let refused = parse("\nhello there\nYara — Today at 14:02\nHi", TODAY, STOCKHOLM);
+        let refused = parse("\nhello there\nYara — Today at 14:02\nHi", TODAY);
 
         assert!(
             matches!(refused, Err(PasteError::NotUnderstood { line: 2, ref text }) if text == "hello there"),
             "{refused:?}"
         );
-        assert!(matches!(
-            parse("  \n", TODAY, STOCKHOLM),
-            Err(PasteError::NoMessages)
-        ));
+        assert!(matches!(parse("  \n", TODAY), Err(PasteError::NoMessages)));
     }
 
     #[test]
@@ -478,7 +509,20 @@ mod tests {
         ] {
             let text = format!("Yara — {when}\nHello");
 
-            assert!(parse(&text, TODAY, STOCKHOLM).is_err(), "{when}");
+            assert!(parse(&text, TODAY).is_err(), "{when}");
         }
+    }
+
+    #[test]
+    fn a_group_that_runs_past_midnight_moves_to_the_next_day() {
+        let text = "Yara — Yesterday at 11:58 PM\nStill up?\n[12:01 AM]\nhi";
+
+        assert_eq!(
+            read(text),
+            [
+                message("Yara", "2026-12-19T23:58", "Still up?"),
+                message("Yara", "2026-12-20T00:01", "hi"),
+            ]
+        );
     }
 }

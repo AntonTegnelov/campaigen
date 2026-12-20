@@ -9,7 +9,7 @@ use support::{Member, Response};
 
 const PARABEL: &str = "Parabel Game Studio";
 
-/// Times are in the member's zone, UTC+1 here; the files say when.
+/// Times are on the member's clock; the tests file them at UTC+1.
 const PASTE: &str = "Yara Plays — 2026-12-18 14:02\nHey! Got a key for the demo?\n[14:02]\nI stream Fridays.\n\
                      Parabel Studio — 2026-12-18 14:10\nSure, here it is:\nABC-123\n";
 
@@ -37,8 +37,25 @@ async fn contact(db: &PgPool, discord_handle: &str) -> Contact {
     }
 }
 
-fn paste(text: &str, contact_author: Option<&str>) -> Value {
-    json!({ "text": text, "utc_offset_minutes": 60, "contact_author": contact_author })
+fn paste(text: &str) -> Value {
+    json!({ "text": text, "today": "2026-12-20" })
+}
+
+/// Previewed messages as the browser files them, at UTC+1.
+fn filing(preview: &Value, contact_author: &str) -> Value {
+    let messages: Vec<Value> = preview["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| {
+            json!({
+                "author": message["author"],
+                "sent_at": format!("{}:00+01:00", message["local_time"].as_str().unwrap()),
+                "body": message["body"]
+            })
+        })
+        .collect();
+    json!({ "contact_author": contact_author, "messages": messages })
 }
 
 impl Contact {
@@ -50,19 +67,26 @@ impl Contact {
                     "{}/parties/{}/discord-paste/preview",
                     self.parabel, self.party
                 ),
-                Some(paste(text, None)),
+                Some(paste(text)),
             )
             .await
     }
 
-    async fn file(&self, text: &str, contact_author: Option<&str>) -> Response {
+    async fn file(&self, filing: Value) -> Response {
         self.member
             .call(
                 "POST",
                 &format!("{}/parties/{}/discord-paste", self.parabel, self.party),
-                Some(paste(text, contact_author)),
+                Some(filing),
             )
             .await
+    }
+
+    /// Previews the paste and files it with `contact_author` as the contact.
+    async fn paste_and_file(&self, text: &str, contact_author: &str) -> Response {
+        let preview = self.preview(text).await;
+        assert_eq!(preview.status, StatusCode::OK, "{}", preview.body);
+        self.file(filing(&preview.body, contact_author)).await
     }
 
     /// The conversation as (direction, time, text), newest first.
@@ -113,8 +137,8 @@ async fn a_preview_shows_the_messages_and_picks_the_author_that_is_the_contact(d
         "Sure, here it is:\nABC-123"
     );
     assert_eq!(
-        preview.body["messages"][0]["sent_at"],
-        "2026-12-18T14:02:00+01:00"
+        preview.body["messages"][0]["local_time"],
+        "2026-12-18T14:02"
     );
 }
 
@@ -131,7 +155,7 @@ async fn a_preview_picks_no_author_when_no_name_is_a_handle_of_the_contact(db: P
 async fn a_filed_paste_joins_the_conversation_as_received_and_sent_messages_in_order(db: PgPool) {
     let yara = contact(&db, "yara_streams").await;
 
-    let filed = yara.file(PASTE, Some("Yara Plays")).await;
+    let filed = yara.paste_and_file(PASTE, "Yara Plays").await;
 
     assert_eq!(filed.status, StatusCode::OK, "{}", filed.body);
     assert_eq!(
@@ -155,10 +179,10 @@ async fn a_filed_paste_joins_the_conversation_as_received_and_sent_messages_in_o
 #[sqlx::test]
 async fn pasting_a_conversation_again_files_only_what_is_new(db: PgPool) {
     let yara = contact(&db, "yara plays").await;
-    yara.file(PASTE, Some("Yara Plays")).await;
+    yara.paste_and_file(PASTE, "Yara Plays").await;
     let longer = format!("{PASTE}Yara Plays — 2026-12-18 15:00\nThanks!\n");
 
-    yara.file(&longer, Some("Yara Plays")).await;
+    yara.paste_and_file(&longer, "Yara Plays").await;
 
     let conversation = yara.conversation().await;
     assert_eq!(conversation.len(), 4, "{conversation:?}");
@@ -169,18 +193,19 @@ async fn pasting_a_conversation_again_files_only_what_is_new(db: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_paste_is_filed_only_with_an_author_from_it_as_the_contact(db: PgPool) {
+async fn messages_are_filed_only_with_an_author_from_them_as_the_contact(db: PgPool) {
     let yara = contact(&db, "yara plays").await;
 
-    for author in [None, Some("Someone Else")] {
-        let refused = yara.file(PASTE, author).await;
+    let preview = yara.preview(PASTE).await;
 
-        assert_eq!(
-            refused.status,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "{author:?}"
-        );
-    }
+    let refused = yara.file(filing(&preview.body, "Someone Else")).await;
+
+    assert_eq!(
+        refused.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        refused.body
+    );
     assert_eq!(yara.conversation().await, []);
 }
 
@@ -208,9 +233,26 @@ async fn a_paste_cannot_be_filed_on_a_party_of_another_organisation(db: PgPool) 
         .call(
             "POST",
             &format!("{norclin}/parties/{}/discord-paste", yara.party),
-            Some(paste(PASTE, Some("Yara Plays"))),
+            Some(filing(&yara.preview(PASTE).await.body, "Yara Plays")),
         )
         .await;
 
     assert_eq!(filed.status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test]
+async fn a_message_sent_twice_in_the_same_minute_is_filed_twice(db: PgPool) {
+    let yara = contact(&db, "yara plays").await;
+    let repeated = "Yara Plays — 2026-12-18 14:02\nok\n[14:02]\nok\n";
+
+    yara.paste_and_file(repeated, "Yara Plays").await;
+    yara.paste_and_file(repeated, "Yara Plays").await;
+
+    assert_eq!(
+        yara.conversation().await,
+        [
+            entry("inbound", "2026-12-18T13:02:00Z", "ok"),
+            entry("inbound", "2026-12-18T13:02:00Z", "ok"),
+        ]
+    );
 }

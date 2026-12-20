@@ -2,7 +2,7 @@
 import type { PastedMessage } from "./PastedMessage";
 
 /**
- * What filing a paste would do.
+ * What a paste would file.
  */
 export type PastePreview = { 
 /**
