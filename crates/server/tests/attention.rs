@@ -124,8 +124,15 @@ async fn a_contact_waits_for_an_answer_when_their_message_is_last_on_any_channel
         .contact(
             "Dag",
             Some("contacted"),
-            json!([{ "channel": "email", "handle": "Dag@Example.com" }]),
+            json!([
+                { "channel": "email", "handle": "Dag@Example.com" },
+                { "channel": "email", "handle": "dag@work.example" }
+            ]),
         )
+        .await;
+    let declined = studio.contact("Eir", Some("declined"), json!([])).await;
+    studio
+        .log(declined, "inbound", "discord", "2027-03-06T10:00:00Z")
         .await;
     let ads = studio
         .contact(
@@ -185,7 +192,7 @@ async fn a_contact_waits_for_an_answer_when_their_message_is_last_on_any_channel
         FetchedMail {
             provider_id: "m-2".to_owned(),
             from: "dag@example.com".to_owned(),
-            to: vec![STUDIO.to_owned()],
+            to: vec![STUDIO.to_owned(), "dag@work.example".to_owned()],
             subject: "Collab?".to_owned(),
             body: "Interested in a stream?".to_owned(),
             sent_at: datetime!(2027-03-05 10:00 UTC),
@@ -210,6 +217,51 @@ async fn a_contact_waits_for_an_answer_when_their_message_is_last_on_any_channel
             .iter()
             .all(|waiting| waiting.party_id != bo)
     );
+}
+
+#[sqlx::test]
+async fn a_mail_to_two_addresses_of_one_contact_is_in_their_conversation_once(db: PgPool) {
+    let studio = studio(&db).await;
+    let dag = studio
+        .contact(
+            "Dag",
+            Some("contacted"),
+            json!([
+                { "channel": "email", "handle": "dag@example.com" },
+                { "channel": "email", "handle": "Dag@Work.example" }
+            ]),
+        )
+        .await;
+    let mailbox = ConnectedMailbox {
+        address: Email::parse(STUDIO).unwrap(),
+        grant: "grant".to_owned(),
+    };
+    let mailbox_id = mail::connect_mailbox(&db, studio.organisation_id, &mailbox)
+        .await
+        .unwrap();
+    let synced = FetchOnce(vec![FetchedMail {
+        provider_id: "m-1".to_owned(),
+        from: STUDIO.to_owned(),
+        to: vec!["dag@example.com".to_owned(), "dag@work.example".to_owned()],
+        subject: "Keys".to_owned(),
+        body: "Here you go.".to_owned(),
+        sent_at: datetime!(2027-03-04 10:00 UTC),
+    }]);
+    mail::sync(&db, studio.organisation_id, mailbox_id, &synced)
+        .await
+        .unwrap();
+
+    let conversation = studio
+        .member
+        .call(
+            "GET",
+            &format!("{}/parties/{dag}/messages", studio.parabel),
+            None,
+        )
+        .await;
+
+    assert_eq!(conversation.status, StatusCode::OK, "{}", conversation.body);
+    assert_eq!(conversation.body.as_array().unwrap().len(), 1);
 }
 
 #[sqlx::test]

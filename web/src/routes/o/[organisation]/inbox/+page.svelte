@@ -86,9 +86,13 @@
 			error = message(cause);
 		}
 		try {
-			const reloaded = await getInbox(organisationId);
+			const [reloadedItems, reloadedAttention] = await Promise.all([
+				getInbox(organisationId),
+				getAttention(organisationId)
+			]);
 			if (organisationId === params.organisation) {
-				items = reloaded;
+				items = reloadedItems;
+				attention = reloadedAttention;
 			}
 		} catch (cause) {
 			error = message(cause);

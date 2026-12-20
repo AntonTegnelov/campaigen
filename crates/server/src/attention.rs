@@ -63,8 +63,8 @@ pub struct Attention {
 }
 
 /// What needs attention in the organisation on `today`. Only contacts
-/// followed through the pipeline count: one kept off it, such as an ad
-/// platform, sends mail nobody answers.
+/// followed through the pipeline and not declined count: one kept off it,
+/// such as an ad platform, sends mail nobody answers.
 pub async fn of_organisation(
     db: &PgPool,
     organisation_id: Uuid,
@@ -79,6 +79,7 @@ pub async fn of_organisation(
                  order by c.party_id, c.sent_at desc, c.logged_at desc nulls last, c.id) last
            join parties p on p.id = last.party_id
            where last.direction = 'inbound' and p.pipeline_stage is not null
+             and p.pipeline_stage <> 'declined'
            order by last.sent_at, p.id"#,
         organisation_id
     )
