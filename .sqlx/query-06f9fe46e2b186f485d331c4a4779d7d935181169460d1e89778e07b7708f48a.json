@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id, address from mailboxes where organisation_id = $1 order by address",
+  "query": "select id, address, needs_reconnect from mailboxes where organisation_id = $1\n         order by address",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "address"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "needs_reconnect",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "mailboxes",
+            "name": "needs_reconnect"
+          }
+        }
       }
     ],
     "parameters": {
@@ -33,8 +44,9 @@
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "ff420215c2745a723b29485ae7e384d85b48637baeb590668eebb9eacb349fd2"
+  "hash": "06f9fe46e2b186f485d331c4a4779d7d935181169460d1e89778e07b7708f48a"
 }

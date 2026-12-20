@@ -71,13 +71,12 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 The rest of phase 3 of [plan.md](plan.md), channels, split into pull-request-sized tasks. Take them from the top.
 
-1. **Connecting a Gmail mailbox.** A member connects the organisation's Gmail account through Google's consent screen for the Gmail read and send scopes, with the same OAuth client as sign-in. The refresh token is stored encrypted with a key from the server's environment, access tokens are refreshed from it, and a revoked connection shows as needing to be connected again. A `GmailProvider` implements `MailProvider` with `channels::gmail::GmailMailbox` and replaces `NoMailProvider` in `main.rs` when the key is configured. The live run waits for Anton.
-2. **Background mail sync.** A job in the server syncs each connected mailbox every few minutes, logging failures with the mailbox and leaving the cursor where the last kept page put it.
-3. **Discord conversations.** Paste a Discord conversation on a contact's page and file it as messages (see the Discord decision in `decisions.md`).
-4. **Twitch messages.** Whatever Twitch's API allows for messaging creators, behind a trait, with the same approval rule for sending.
+1. **Background mail sync.** A job in the server syncs each connected mailbox every few minutes, logging failures with the mailbox and leaving the cursor where the last kept page put it.
+2. **Discord conversations.** Paste a Discord conversation on a contact's page and file it as messages (see the Discord decision in `decisions.md`).
+3. **Twitch messages.** Whatever Twitch's API allows for messaging creators, behind a trait, with the same approval rule for sending.
 
 When the queue is empty, splitting the next phase of `plan.md` into tasks here is the next task, and the run continues.
 
 ## Where the run stands
 
-Phases 0, 1 and 2 are merged. Of phase 3, the knowledge record (search over contacts and their conversations) and inbound mail sync behind the `Mailbox` trait, with mail in the search, outbound mail sent only on approval, and the Gmail mailbox client (fetch and send, tested against a fake Gmail API) are merged; the remaining channel tasks follow.
+Phases 0, 1 and 2 are merged. Of phase 3, the knowledge record (search over contacts and their conversations) and inbound mail sync behind the `Mailbox` trait, with mail in the search, outbound mail sent only on approval, the Gmail mailbox client (fetch and send, tested against a fake Gmail API), and connecting a Gmail account through Google's consent with its refresh token sealed (tested against a fake Google; the live run waits for Anton) are merged; the remaining channel tasks follow.

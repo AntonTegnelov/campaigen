@@ -5,6 +5,7 @@
 	import type { Party } from '#lib/api/generated/Party.ts';
 	import type { PartyInput } from '#lib/api/generated/PartyInput.ts';
 	import type { PipelineStage } from '#lib/api/generated/PipelineStage.ts';
+	import Mailboxes from '#lib/contacts/Mailboxes.svelte';
 	import PartyForm from '#lib/contacts/PartyForm.svelte';
 	import type { SearchHit } from '#lib/api/generated/SearchHit.ts';
 	import {
@@ -179,6 +180,8 @@
 	<p class="muted">This organisation does not exist, or you are not a member of it.</p>
 {:else}
 	<h1>Contacts</h1>
+
+	<Mailboxes organisationId={organisation.id} />
 
 	{#if error}
 		<p class="error" role="alert">{error}</p>

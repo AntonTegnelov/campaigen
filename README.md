@@ -35,7 +35,7 @@ Web app:
 cd web
 pnpm install
 pnpm lint && pnpm check && pnpm test
-pnpm dev                       # proxies /api and /auth to the server on :8080
+pnpm dev                       # proxies /api, /auth and /mail to the server on :8080
 ```
 
 Running the server needs a Google OAuth client (web application type) with `<PUBLIC_URL>/auth/callback` as an authorised redirect URI:
@@ -44,6 +44,8 @@ Running the server needs a Google OAuth client (web application type) with `<PUB
 campaigen-server serve --public-url http://localhost:8080 \
   --google-client-id ... --google-client-secret ...
 ```
+
+Connecting a Gmail account to an organisation also needs, on the same OAuth client, the Gmail API enabled, the scopes `gmail.readonly` and `gmail.send`, and `<PUBLIC_URL>/mail/callback` as a second redirect URI, and the server needs `MAIL_GRANT_KEY`, 32 random bytes in base64 (`openssl rand -base64 32`) that refresh tokens are sealed with. Without it the server runs, and connecting Gmail is unavailable.
 
 ## Access
 

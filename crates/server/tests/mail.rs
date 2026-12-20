@@ -5,8 +5,8 @@ use std::sync::Mutex;
 use axum::http::StatusCode;
 use campaigen_server::accounts::Email;
 use campaigen_server::channels::mail::{
-    self, FetchedMail, MailPage, Mailbox, MailboxError, MailboxFuture, OutgoingMail, SendFuture,
-    SyncError,
+    self, ConnectedMailbox, FetchedMail, MailPage, Mailbox, MailboxError, MailboxFuture,
+    OutgoingMail, SendFuture, SyncError,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -76,6 +76,19 @@ impl Mailbox for FakeMailbox {
     }
 }
 
+/// A mailbox whose access the provider no longer accepts.
+struct RevokedMailbox;
+
+impl Mailbox for RevokedMailbox {
+    fn fetch(&self, _cursor: Option<String>) -> MailboxFuture<'_> {
+        Box::pin(async { Err(MailboxError::Revoked) })
+    }
+
+    fn send(&self, _mail: OutgoingMail) -> SendFuture<'_> {
+        unreachable!("the sync tests send no mail")
+    }
+}
+
 fn mail(id: &str, from: &str, to: &[&str], body: &str) -> FetchedMail {
     FetchedMail {
         provider_id: id.to_owned(),
@@ -98,7 +111,7 @@ async fn studio(db: &PgPool) -> Studio {
     let member = Member::of(db, &[PARABEL]).await;
     let parabel = member.organisation(PARABEL).await;
     let organisation_id: Uuid = parabel.rsplit('/').next().unwrap().parse().unwrap();
-    let mailbox_id = mail::add_mailbox(db, organisation_id, &Email::parse(STUDIO).unwrap())
+    let mailbox_id = mail::connect_mailbox(db, organisation_id, &connected(STUDIO))
         .await
         .unwrap();
     Studio {
@@ -423,4 +436,76 @@ async fn mail_with_a_contact_on_it_is_found_however_much_other_mail_matches(db: 
         .map(|hit| hit["party_id"].as_str().unwrap())
         .collect();
     assert_eq!(parties, [yara.as_str()]);
+}
+
+/// A mailbox at `address` as a connection gives it.
+fn connected(address: &str) -> ConnectedMailbox {
+    ConnectedMailbox {
+        address: Email::parse(address).unwrap(),
+        grant: format!("grant-for-{address}"),
+    }
+}
+
+#[sqlx::test]
+async fn a_sync_the_provider_says_was_revoked_marks_the_mailbox_to_connect_again(db: PgPool) {
+    let studio = studio(&db).await;
+
+    let synced = mail::sync(
+        &db,
+        studio.organisation_id,
+        studio.mailbox_id,
+        &RevokedMailbox,
+    )
+    .await;
+
+    assert!(
+        matches!(synced, Err(SyncError::Mailbox(MailboxError::Revoked))),
+        "{synced:?}"
+    );
+    let mailboxes = studio
+        .member
+        .call("GET", &format!("{}/mailboxes", studio.parabel), None)
+        .await;
+    assert_eq!(
+        mailboxes.body[0]["needs_reconnect"], true,
+        "{}",
+        mailboxes.body
+    );
+}
+
+#[sqlx::test]
+async fn connecting_a_mailbox_again_restores_it_and_keeps_its_mail_and_position(db: PgPool) {
+    let studio = studio(&db).await;
+    let mailbox = FakeMailbox::new(vec![vec![mail("m1", "yara@example.com", &[STUDIO], "Hi")]]);
+    studio.sync(&db, &mailbox).await.unwrap();
+    mail::sync(
+        &db,
+        studio.organisation_id,
+        studio.mailbox_id,
+        &RevokedMailbox,
+    )
+    .await
+    .unwrap_err();
+
+    let again = mail::connect_mailbox(
+        &db,
+        studio.organisation_id,
+        &ConnectedMailbox {
+            address: Email::parse(STUDIO).unwrap(),
+            grant: "a new grant".to_owned(),
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(again, studio.mailbox_id);
+    assert_eq!(studio.sync(&db, &mailbox).await.unwrap(), 0);
+    let mailboxes = studio
+        .member
+        .call("GET", &format!("{}/mailboxes", studio.parabel), None)
+        .await;
+    assert_eq!(
+        mailboxes.body,
+        json!([{ "id": studio.mailbox_id, "address": STUDIO, "needs_reconnect": false }])
+    );
 }

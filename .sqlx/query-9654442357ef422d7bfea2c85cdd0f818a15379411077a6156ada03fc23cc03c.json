@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "update mail_drafts d set status = 'sending', approved_by = $3, failure = null\n         from mailboxes b\n         where d.organisation_id = $1 and d.id = $2 and b.id = d.mailbox_id\n           and d.recipient = $4 and d.status in ('awaiting_approval', 'failed', 'unconfirmed')\n         returning d.party_id, d.mailbox_id, b.address, d.recipient, d.subject, d.body",
+  "query": "update mail_drafts d set status = 'sending', approved_by = $3, failure = null\n         from mailboxes b\n         where d.organisation_id = $1 and d.id = $2 and b.id = d.mailbox_id\n           and d.recipient = $4 and d.status in ('awaiting_approval', 'failed', 'unconfirmed')\n         returning d.party_id, d.mailbox_id, b.address, b.access_grant, d.recipient, d.subject,\n                   d.body",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,17 @@
       },
       {
         "ordinal": 3,
+        "name": "access_grant",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mailboxes",
+            "name": "access_grant"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "recipient",
         "type_info": "Text",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "subject",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "body",
         "type_info": "Text",
         "origin": {
@@ -84,8 +95,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "6ac940294ccb637d4a6414d1a718d9db5a47b9e1d9d3d6926b09bc2d525c5026"
+  "hash": "9654442357ef422d7bfea2c85cdd0f818a15379411077a6156ada03fc23cc03c"
 }

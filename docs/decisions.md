@@ -10,6 +10,10 @@ A send that Gmail refused (a 4xx answer, or no connection) is reported as not se
 
 The adapter's tests run against a fake Gmail API on localhost that answers in the documented shapes, with hand-written mail in `tests/fixtures/gmail`. Nothing was captured from a live account: there is no access to one.
 
+## Gmail: the refresh token is sealed with a key from the environment
+
+A connected mailbox's refresh token is the one secret the database holds that reaches outside it, so `GmailProvider` seals it with AES-256-GCM (from `ring`, already in the build through `rustls`) under `MAIL_GRANT_KEY` before it is stored. The rest of the server stores the sealed grant without reading it. A grant that no longer opens, because the key changed, counts as revoked: the mailbox asks to be connected again. Connecting uses the sign-in OAuth client with its own redirect, `<PUBLIC_URL>/mail/callback`, and asks for offline access with a fresh consent each time, so connecting again always yields a new refresh token.
+
 ## Discord: conversations are pasted in by hand
 
 Discord gives a bot only the servers it is in and the messages sent to the bot itself; reading a person's own DMs needs a self-bot, which breaks Discord's terms and risks the account ([plan.md](plan.md), "Integration realities"). Creators talk to people, not to a studio bot, so a bot would see little of the real conversation. Campaigen therefore files a Discord conversation that a member pastes on the contact's page. A studio bot can be added beside it later without changing how messages are stored. Open decision 1 of `plan.md` is answered with this default; Anton can overrule it in [questions.md](questions.md).

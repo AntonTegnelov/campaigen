@@ -261,7 +261,8 @@ async fn unchanged(
 /// "sending" before the provider is called, so of two approvals at once
 /// only one sends. When the provider fails, the draft is left "failed", or
 /// "unconfirmed" when the mail may have gone out, with the reason, and the
-/// error is returned.
+/// error is returned. A mailbox whose access was revoked is marked as
+/// needing to be connected again.
 pub async fn approve(
     db: &PgPool,
     provider: &dyn MailProvider,
@@ -287,7 +288,8 @@ pub async fn approve(
          from mailboxes b
          where d.organisation_id = $1 and d.id = $2 and b.id = d.mailbox_id
            and d.recipient = $4 and d.status in ('awaiting_approval', 'failed', 'unconfirmed')
-         returning d.party_id, d.mailbox_id, b.address, d.recipient, d.subject, d.body",
+         returning d.party_id, d.mailbox_id, b.address, b.access_grant, d.recipient, d.subject,
+                   d.body",
         organisation_id,
         id,
         user_id,
@@ -299,7 +301,7 @@ pub async fn approve(
         return Err(unchanged(db, organisation_id, id, None).await?);
     };
 
-    let mailbox = provider.open(draft.mailbox_id, &draft.address);
+    let mailbox = provider.open(&draft.address, &draft.access_grant);
     let outgoing = OutgoingMail {
         to: draft.recipient.clone(),
         subject: draft.subject.clone(),
@@ -341,6 +343,9 @@ pub async fn approve(
             )
             .execute(db)
             .await?;
+            if matches!(error, MailboxError::Revoked) {
+                mail::mark_needs_reconnect(db, organisation_id, draft.mailbox_id).await?;
+            }
             Err(DraftsError::Mailbox(error))
         }
     }

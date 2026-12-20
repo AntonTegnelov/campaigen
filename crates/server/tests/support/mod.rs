@@ -197,6 +197,13 @@ impl Member {
             .await
     }
 
+    /// A browser navigation to `uri` with the session and `cookies`.
+    pub async fn navigate(&self, uri: &str, cookies: &[(&str, &str)]) -> Response {
+        let mut all = vec![("campaigen_session", self.session.as_str())];
+        all.extend_from_slice(cookies);
+        self.app.request("GET", uri, &all, None).await
+    }
+
     /// The API path prefix of one of the member's organisations, such as
     /// `/api/v1/organisations/<id>`.
     pub async fn organisation(&self, name: &str) -> String {

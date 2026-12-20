@@ -4,6 +4,7 @@
 mod channels;
 mod contacts;
 mod contracts;
+mod mail_connection;
 mod money;
 mod planning;
 mod tasks;
@@ -31,6 +32,7 @@ pub fn router() -> Router<AppState> {
             "/api/v1/session/active-organisation",
             put(switch_organisation),
         )
+        .merge(mail_connection::router())
         .nest(
             "/api/v1/organisations/{organisation_id}",
             planning::router()
