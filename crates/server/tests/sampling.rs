@@ -3,7 +3,11 @@
 mod support;
 
 use axum::http::StatusCode;
-use campaigen_server::discovery::sampling::{PAGES_PER_CATEGORY, sample_round};
+use std::collections::HashSet;
+
+use campaigen_server::discovery::sampling::{
+    CATEGORY_PAGES_PER_ROUND, PAGES_PER_CATEGORY, sample_round,
+};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use support::directory::{FakeDirectory, PAGE_SIZE, stream};
@@ -92,8 +96,9 @@ async fn samples(db: &PgPool) -> Vec<(String, String, i32)> {
     .unwrap()
 }
 
-async fn checked_rounds(db: &PgPool, channel: &str) -> i32 {
-    sqlx::query_scalar("select checked_rounds from tracked_channels where channel_id = $1")
+/// The rounds that looked for a channel, and how many found it live.
+async fn looks(db: &PgPool, channel: &str) -> (i32, i32) {
+    sqlx::query_as("select checked_rounds, live_rounds from tracked_channels where channel_id = $1")
         .bind(channel)
         .fetch_one(db)
         .await
@@ -164,7 +169,9 @@ async fn languages_are_asked_for_only_when_every_group_naming_the_category_names
 
     sample_round(&db, &twitch).await.unwrap();
 
-    assert_eq!(twitch.asks(), ["category 1 en,sv -", "category 2  -"]);
+    let mut asks = twitch.asks();
+    asks.sort();
+    assert_eq!(asks, ["category 1 en,sv -", "category 2  -"]);
 }
 
 #[sqlx::test]
@@ -186,7 +193,7 @@ async fn a_found_channel_is_followed_whatever_it_streams_and_counted_when_offlin
             ("a".to_owned(), "9".to_owned(), 120)
         ]
     );
-    assert_eq!(checked_rounds(&db, "a").await, 3);
+    assert_eq!(looks(&db, "a").await, (3, 2));
     assert_eq!((elsewhere.checked, elsewhere.live), (1, 1));
     assert_eq!((offline.checked, offline.live), (1, 0));
 }
@@ -221,4 +228,32 @@ async fn without_criteria_nothing_is_sampled(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(rounds, 0);
+}
+
+#[sqlx::test]
+async fn categories_a_round_cannot_reach_are_read_first_in_a_later_round(db: PgPool) {
+    let busy = CATEGORY_PAGES_PER_ROUND / PAGES_PER_CATEGORY + 1;
+    let categories: Vec<String> = (0..busy).map(|index| format!("{}", 100 + index)).collect();
+    let names: Vec<&str> = categories.iter().map(String::as_str).collect();
+    studio_with_groups(&db, &[criteria(&names, &[], None)]).await;
+    let twitch = FakeDirectory::default();
+    let streams = categories
+        .iter()
+        .flat_map(|category| {
+            (0..PAGE_SIZE * (PAGES_PER_CATEGORY + 1))
+                .map(move |index| stream(&format!("{category}-{index}"), category, 1000, "en"))
+        })
+        .collect();
+    twitch.set_live(streams);
+
+    sample_round(&db, &twitch).await.unwrap();
+    sample_round(&db, &twitch).await.unwrap();
+
+    let asked: HashSet<String> = twitch
+        .asks()
+        .iter()
+        .filter_map(|ask| ask.strip_prefix("category "))
+        .map(|ask| ask.split(' ').next().unwrap().to_owned())
+        .collect();
+    assert_eq!(asked.len(), busy);
 }

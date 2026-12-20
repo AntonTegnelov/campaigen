@@ -97,23 +97,20 @@ fn viewers(stream: &LiveStream) -> i32 {
     i32::try_from(stream.viewers).unwrap_or(i32::MAX)
 }
 
-/// Records a stream found live in a category: the channel is tracked from
-/// now on, and counts as checked in this round.
+/// Records a stream found live in a category, and tracks its channel from
+/// now on.
 async fn record_found(
     db: &mut PgConnection,
     round_id: i64,
     stream: &LiveStream,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "insert into tracked_channels (channel_id, login, display_name, checked_rounds,
-                                       last_checked_at)
-         values ($1, $2, $3, 1, now())
+        "insert into tracked_channels (channel_id, login, display_name)
+         values ($1, $2, $3)
          on conflict (channel_id) do update set
              login = excluded.login,
              display_name = excluded.display_name,
-             last_found_at = now(),
-             checked_rounds = tracked_channels.checked_rounds + 1,
-             last_checked_at = now()",
+             last_found_at = now()",
         stream.channel_id,
         stream.login,
         stream.display_name
@@ -148,7 +145,8 @@ async fn record_sample(
 
 /// Reads the categories groups look for and records the streams in them
 /// with at least the fewest viewers a group wants. Returns the channels
-/// found.
+/// found. Each round starts one category further along, so a page budget
+/// that runs out leaves a different category unread each time.
 async fn sample_categories(
     db: &PgPool,
     directory: &dyn StreamDirectory,
@@ -158,7 +156,8 @@ async fn sample_categories(
 ) -> Result<HashSet<String>, SamplingError> {
     let mut found = HashSet::new();
     let mut pages_left = CATEGORY_PAGES_PER_ROUND;
-    for target in targets {
+    let start = usize::try_from(round_id).expect("round ids count up from 1") % targets.len();
+    for target in targets[start..].iter().chain(&targets[..start]) {
         let mut after: Option<String> = None;
         let mut pages = 0;
         loop {
@@ -193,9 +192,12 @@ async fn sample_categories(
     Ok(found)
 }
 
-/// Looks up the tracked channels not found in this round's categories,
-/// longest unchecked first, and records those that are live, whatever they
-/// stream.
+/// Looks for the tracked channels, longest unlooked-for first and as many
+/// as the round allows. Which channels are looked for does not depend on
+/// whether they are live, so the share of looks that find a channel live
+/// is its share of time live. Channels found in this round's categories
+/// are known to be live; the others are asked about, and those live are
+/// recorded, whatever they stream.
 async fn sample_tracked_channels(
     db: &PgPool,
     directory: &dyn StreamDirectory,
@@ -203,38 +205,36 @@ async fn sample_tracked_channels(
     found: &HashSet<String>,
     summary: &mut RoundSummary,
 ) -> Result<(), SamplingError> {
-    let found: Vec<String> = found.iter().cloned().collect();
     let limit =
         i64::try_from(CHANNEL_ASKS_PER_ROUND * MAX_CHANNELS_PER_ASK).expect("a small constant");
-    let channels = sqlx::query_scalar!(
+    let mut looked_for = sqlx::query_scalar!(
         "select channel_id from tracked_channels
          where last_found_at > now() - make_interval(days => $1)
-           and channel_id <> all($2)
          order by last_checked_at nulls first, channel_id
-         limit $3",
+         limit $2",
         TRACKED_DAYS,
-        &found,
         limit + 1
     )
     .fetch_all(db)
     .await?;
-    if channels.len() > CHANNEL_ASKS_PER_ROUND * MAX_CHANNELS_PER_ASK {
+    if looked_for.len() > CHANNEL_ASKS_PER_ROUND * MAX_CHANNELS_PER_ASK {
+        looked_for.pop();
         summary.cut_short = true;
     }
-    for ask in channels
-        .chunks(MAX_CHANNELS_PER_ASK)
-        .take(CHANNEL_ASKS_PER_ROUND)
-    {
+    let (known_live, to_ask): (Vec<String>, Vec<String>) = looked_for
+        .into_iter()
+        .partition(|channel| found.contains(channel));
+    count_looks(db, &known_live, &known_live).await?;
+    summary.checked += known_live.len();
+    summary.live += known_live.len();
+    for ask in to_ask.chunks(MAX_CHANNELS_PER_ASK) {
         let live = directory.live_channels(ask).await?;
+        let live_ids: Vec<String> = live
+            .iter()
+            .map(|stream| stream.channel_id.clone())
+            .collect();
         let mut tx = db.begin().await?;
-        sqlx::query!(
-            "update tracked_channels
-             set checked_rounds = checked_rounds + 1, last_checked_at = now()
-             where channel_id = any($1)",
-            ask
-        )
-        .execute(&mut *tx)
-        .await?;
+        count_looks(&mut *tx, ask, &live_ids).await?;
         for stream in &live {
             sqlx::query!(
                 "update tracked_channels set login = $2, display_name = $3 where channel_id = $1",
@@ -245,11 +245,32 @@ async fn sample_tracked_channels(
             .execute(&mut *tx)
             .await?;
             record_sample(&mut tx, round_id, stream).await?;
-            summary.live += 1;
         }
         tx.commit().await?;
         summary.checked += ask.len();
+        summary.live += live.len();
     }
+    Ok(())
+}
+
+/// Counts a look for each of `looked_for`, and a live round for each of
+/// `live`.
+async fn count_looks(
+    db: impl sqlx::PgExecutor<'_>,
+    looked_for: &[String],
+    live: &[String],
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "update tracked_channels
+         set checked_rounds = checked_rounds + 1,
+             live_rounds = live_rounds + (channel_id = any($2))::integer,
+             last_checked_at = now()
+         where channel_id = any($1)",
+        looked_for,
+        live
+    )
+    .execute(db)
+    .await?;
     Ok(())
 }
 

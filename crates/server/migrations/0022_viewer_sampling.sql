@@ -17,9 +17,11 @@ create table tracked_channels (
     display_name text not null,
     first_found_at timestamptz not null default now(),
     last_found_at timestamptz not null default now(),
-    -- The rounds in which the channel was looked for, live or not. With the
-    -- rounds it was found live in, this gives its hours streamed a week.
+    -- The rounds that looked for the channel, chosen without regard to
+    -- whether it was live, and how many of them found it live. Their ratio
+    -- gives its hours streamed a week.
     checked_rounds integer not null default 0,
+    live_rounds integer not null default 0 check (live_rounds <= checked_rounds),
     -- When a round last looked for it; rounds that cannot look for every
     -- channel look for the longest unchecked first.
     last_checked_at timestamptz

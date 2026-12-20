@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select channel_id from tracked_channels\n         where last_found_at > now() - make_interval(days => $1)\n           and channel_id <> all($2)\n         order by last_checked_at nulls first, channel_id\n         limit $3",
+  "query": "select channel_id from tracked_channels\n         where last_found_at > now() - make_interval(days => $1)\n         order by last_checked_at nulls first, channel_id\n         limit $2",
   "describe": {
     "columns": [
       {
@@ -18,7 +18,6 @@
     "parameters": {
       "Left": [
         "Int4",
-        "TextArray",
         "Int8"
       ]
     },
@@ -26,5 +25,5 @@
       false
     ]
   },
-  "hash": "58bb020d0f2b0bd57dbfc493170fdb0557cee61ab8b89019297aa5b3246d8fd6"
+  "hash": "01c12188ac925d5ec622bc94853910835745c0c13759c4dffedee216a0a02ae3"
 }
