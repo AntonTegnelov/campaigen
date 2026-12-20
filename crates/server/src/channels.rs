@@ -22,6 +22,7 @@ pub mod gmail;
 pub mod google;
 pub mod grant;
 pub mod helix;
+pub mod inbox;
 pub mod mail;
 pub mod twitch;
 pub mod whispers;

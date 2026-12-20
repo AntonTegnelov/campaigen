@@ -3,7 +3,7 @@
 //! server sends a whisper.
 
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -19,6 +19,8 @@ use crate::text::{Body, Name};
 #[ts(export)]
 pub struct WhisperDraft {
     pub id: Uuid,
+    /// The contact it is written to.
+    pub party_id: Uuid,
     pub account_id: Uuid,
     /// The login of the Twitch account it is sent from.
     pub from: String,
@@ -71,13 +73,31 @@ pub async fn of_party(
     organisation_id: Uuid,
     party_id: Uuid,
 ) -> Result<Vec<WhisperDraft>, sqlx::Error> {
+    unsent(&mut *db.acquire().await?, organisation_id, Some(party_id)).await
+}
+
+/// Every whisper of the organisation that is not sent, oldest first.
+pub async fn of_organisation(
+    db: &mut PgConnection,
+    organisation_id: Uuid,
+) -> Result<Vec<WhisperDraft>, sqlx::Error> {
+    unsent(db, organisation_id, None).await
+}
+
+/// The whispers not sent, to `party_id` or to anyone.
+async fn unsent(
+    db: &mut PgConnection,
+    organisation_id: Uuid,
+    party_id: Option<Uuid>,
+) -> Result<Vec<WhisperDraft>, sqlx::Error> {
     let rows = sqlx::query!(
-        "select d.id, d.twitch_account_id, a.login, d.recipient, d.body, d.status, d.failure,
-                u.email, d.created_at
+        "select d.id, d.party_id, d.twitch_account_id, a.login, d.recipient, d.body, d.status,
+                d.failure, u.email, d.created_at
          from whisper_drafts d
          join twitch_accounts a on a.id = d.twitch_account_id
          join users u on u.id = d.created_by
-         where d.organisation_id = $1 and d.party_id = $2 and d.status <> 'sent'
+         where d.organisation_id = $1 and ($2::uuid is null or d.party_id = $2)
+           and d.status <> 'sent'
          order by d.created_at, d.id",
         organisation_id,
         party_id
@@ -88,6 +108,7 @@ pub async fn of_party(
         .into_iter()
         .map(|row| WhisperDraft {
             id: row.id,
+            party_id: row.party_id,
             account_id: row.twitch_account_id,
             from: row.login,
             to: row.recipient,

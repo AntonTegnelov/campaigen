@@ -4,7 +4,11 @@ import type { DraftStatus } from "./DraftStatus";
 /**
  * A draft not sent yet.
  */
-export type MailDraft = { id: string, mailbox_id: string, 
+export type MailDraft = { id: string, 
+/**
+ * The contact it is written to.
+ */
+party_id: string, mailbox_id: string, 
 /**
  * The address of the mailbox it is sent from.
  */
