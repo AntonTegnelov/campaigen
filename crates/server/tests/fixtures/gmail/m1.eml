@@ -1,0 +1,22 @@
+From: "Yara Stone" <Yara@Example.com>
+To: studio@parabel.test
+Cc: Alva <alva@example.com>, agent@agency.example
+Subject: =?UTF-8?Q?Demo_key_f=C3=B6r_my_stream?=
+Date: Mon, 30 Nov 2026 18:04:00 +0100
+Message-ID: <m1@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+Hi! Could I get a key for the demo? I stream roguelikes three nights a w=
+eek.
+
+Yara
+--b1
+Content-Type: text/html; charset=UTF-8
+
+<p>Hi! Could I get a key for the demo?</p>
+--b1--
