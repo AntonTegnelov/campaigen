@@ -47,7 +47,7 @@ campaigen-server serve --public-url http://localhost:8080 \
 
 Connecting a Gmail account to an organisation also needs, on the same OAuth client, the Gmail API enabled, the scopes `gmail.readonly` and `gmail.send`, and `<PUBLIC_URL>/mail/callback` as a second redirect URI, and the server needs `GRANT_KEY`, 32 random bytes in base64 (`openssl rand -base64 32`) that refresh tokens are sealed with. Without it the server runs, and connecting Gmail is unavailable.
 
-Connecting a Twitch account, which whispers to contacts are sent from, needs a Twitch application (from the Twitch developer console) with `<PUBLIC_URL>/twitch/callback` as its OAuth redirect URL, given to the server as `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, together with `GRANT_KEY`. The account itself needs a verified phone number to send whispers. Without these the server runs, and connecting Twitch is unavailable.
+Connecting a Twitch account, which whispers to contacts are sent from, needs a Twitch application (from the Twitch developer console) with `<PUBLIC_URL>/twitch/callback` as its OAuth redirect URL, given to the server as `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, together with `GRANT_KEY`. The account itself needs a verified phone number to send whispers. Without these the server runs, and connecting Twitch is unavailable. The client id and secret alone are enough for discovery to search Twitch's categories.
 
 The daily planning run drafts replies to contacts and first messages to leads with Claude, which needs `ANTHROPIC_API_KEY`, an API key from the Claude Console. Without it the server runs, the planning run makes its tasks, and no message is drafted.
 
