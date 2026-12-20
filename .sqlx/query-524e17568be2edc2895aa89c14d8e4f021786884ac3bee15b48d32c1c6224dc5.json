@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select d.id, d.party_id, d.twitch_account_id, a.login, d.recipient, d.body, d.status,\n                d.failure, u.email, d.created_at\n         from whisper_drafts d\n         join twitch_accounts a on a.id = d.twitch_account_id\n         join users u on u.id = d.created_by\n         where d.organisation_id = $1 and ($2::uuid is null or d.party_id = $2)\n           and d.status <> 'sent'\n         order by d.created_at, d.id",
+  "query": "select d.id, d.party_id, d.mailbox_id, b.address, d.recipient, d.subject, d.body,\n                d.status, d.failure, u.email as \"email?\", d.created_at\n         from mail_drafts d\n         join mailboxes b on b.id = d.mailbox_id\n         left join users u on u.id = d.created_by\n         where d.organisation_id = $1 and ($2::uuid is null or d.party_id = $2)\n           and d.status <> 'sent'\n         order by d.created_at, d.id",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "whisper_drafts",
+            "table": "mail_drafts",
             "name": "id"
           }
         }
@@ -20,30 +20,30 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "whisper_drafts",
+            "table": "mail_drafts",
             "name": "party_id"
           }
         }
       },
       {
         "ordinal": 2,
-        "name": "twitch_account_id",
+        "name": "mailbox_id",
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "whisper_drafts",
-            "name": "twitch_account_id"
+            "table": "mail_drafts",
+            "name": "mailbox_id"
           }
         }
       },
       {
         "ordinal": 3,
-        "name": "login",
+        "name": "address",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "twitch_accounts",
-            "name": "login"
+            "table": "mailboxes",
+            "name": "address"
           }
         }
       },
@@ -53,47 +53,58 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "whisper_drafts",
+            "table": "mail_drafts",
             "name": "recipient"
           }
         }
       },
       {
         "ordinal": 5,
-        "name": "body",
+        "name": "subject",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "whisper_drafts",
-            "name": "body"
+            "table": "mail_drafts",
+            "name": "subject"
           }
         }
       },
       {
         "ordinal": 6,
-        "name": "status",
+        "name": "body",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "whisper_drafts",
-            "name": "status"
+            "table": "mail_drafts",
+            "name": "body"
           }
         }
       },
       {
         "ordinal": 7,
-        "name": "failure",
+        "name": "status",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "whisper_drafts",
-            "name": "failure"
+            "table": "mail_drafts",
+            "name": "status"
           }
         }
       },
       {
         "ordinal": 8,
-        "name": "email",
+        "name": "failure",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail_drafts",
+            "name": "failure"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "email?",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -103,12 +114,12 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "whisper_drafts",
+            "table": "mail_drafts",
             "name": "created_at"
           }
         }
@@ -128,10 +139,11 @@
       false,
       false,
       false,
+      false,
       true,
       false,
       false
     ]
   },
-  "hash": "6aa7f4ad2c72cc29c67ded3dc81a75e1c8bdf02f4589dd5fc3cbd7197c7b46b2"
+  "hash": "524e17568be2edc2895aa89c14d8e4f021786884ac3bee15b48d32c1c6224dc5"
 }

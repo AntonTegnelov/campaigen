@@ -1,3 +1,4 @@
+import type { Author } from '#lib/api/generated/Author.ts';
 import type { DraftStatus } from '#lib/api/generated/DraftStatus.ts';
 import type { Channel } from '#lib/api/generated/Channel.ts';
 import type { Identity } from '#lib/api/generated/Identity.ts';
@@ -58,6 +59,11 @@ const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
 /** A moment in the user's own time zone, such as "Feb 1, 2027, 6:30 PM". */
 export function formatDateTime(iso: string): string {
 	return dateTimeFormat.format(new Date(iso));
+}
+
+/** Who wrote a draft, as "written by" reads it. */
+export function describeAuthor(author: Author): string {
+	return author.kind === 'member' ? author.email : 'the planning agent';
 }
 
 export function describeIdentity(identity: Identity): string {

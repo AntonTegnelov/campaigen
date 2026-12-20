@@ -49,6 +49,8 @@ Connecting a Gmail account to an organisation also needs, on the same OAuth clie
 
 Connecting a Twitch account, which whispers to contacts are sent from, needs a Twitch application (from the Twitch developer console) with `<PUBLIC_URL>/twitch/callback` as its OAuth redirect URL, given to the server as `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, together with `GRANT_KEY`. The account itself needs a verified phone number to send whispers. Without these the server runs, and connecting Twitch is unavailable.
 
+The daily planning run drafts replies and follow-ups with Claude, which needs `ANTHROPIC_API_KEY`, an API key from the Claude Console. Without it the server runs, the planning run makes its tasks, and no message is drafted.
+
 ## Access
 
 Only members of an organisation can sign in. Organisations and memberships are managed from the command line:

@@ -37,6 +37,7 @@
 	import Whispers from '#lib/contacts/Whispers.svelte';
 	import {
 		channelLabel,
+		describeAuthor,
 		describeIdentity,
 		formatDateTime,
 		kindLabel,
@@ -374,7 +375,7 @@
 						}}
 					>
 						{#snippet heading()}
-							to {draft.to} from {draft.from}, written by {draft.written_by}
+							to {draft.to} from {draft.from}, written by {describeAuthor(draft.written_by)}
 						{/snippet}
 					</DraftCard>
 				{/if}

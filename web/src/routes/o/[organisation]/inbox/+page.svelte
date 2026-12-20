@@ -21,7 +21,7 @@
 	import DraftCard from '#lib/contacts/DraftCard.svelte';
 	import MailDraftForm from '#lib/contacts/MailDraftForm.svelte';
 	import WhisperDraftForm from '#lib/contacts/WhisperDraftForm.svelte';
-	import { channelLabel, formatDateTime } from '#lib/contacts.ts';
+	import { channelLabel, describeAuthor, formatDateTime } from '#lib/contacts.ts';
 	import { formatDate } from '#lib/planning/timing.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import type { PageProps } from './$types';
@@ -264,7 +264,7 @@
 						>
 							{#snippet heading()}
 								{item.kind === 'mail' ? 'Mail' : 'Twitch whisper'} to {item.draft.to} from
-								{item.draft.from}, written by {item.draft.written_by}
+								{item.draft.from}, written by {describeAuthor(item.draft.written_by)}
 							{/snippet}
 						</DraftCard>
 					{/if}

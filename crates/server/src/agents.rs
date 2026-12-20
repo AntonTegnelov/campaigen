@@ -4,6 +4,7 @@
 //! is what keeps it from being sent.
 
 pub mod claude;
+pub mod run;
 
 use std::future::Future;
 use std::pin::Pin;

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update planning_runs set finished_at = now() where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "351ebc6626e2b3f33313c8311ac848780fdaeb383b7873824278f86fa7ad4098"
+}

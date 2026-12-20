@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into planning_run_contacts (run_id, party_id, outcome, detail,\n                                                    answers_through)\n                 values ($1, $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c09ccc2dfcf0ef6a3cc3b7c80373e4ffd7ecdd0b97f9953457a0f819914b67ab"
+}

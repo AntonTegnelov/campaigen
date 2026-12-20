@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into tasks (organisation_id, campaign_id, title, due_on, deliverable_id)\n         select c.organisation_id, g.campaign_id, $2, $3, $4\n         from contracts c join campaign_groups g on g.id = c.group_id\n         where c.id = $1\n         on conflict (deliverable_id) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Date",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7e63db48465426f63ddcfcae3a45060b856ee93bedac8017690073850d81240e"
+}

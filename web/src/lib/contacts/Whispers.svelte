@@ -11,6 +11,7 @@
 	import type { TwitchAccountSummary } from '#lib/api/generated/TwitchAccountSummary.ts';
 	import type { WhisperDraft } from '#lib/api/generated/WhisperDraft.ts';
 	import type { WhisperDraftInput } from '#lib/api/generated/WhisperDraftInput.ts';
+	import { describeAuthor } from '#lib/contacts.ts';
 	import DraftCard from '#lib/contacts/DraftCard.svelte';
 	import WhisperDraftForm from '#lib/contacts/WhisperDraftForm.svelte';
 
@@ -181,7 +182,7 @@
 				}}
 			>
 				{#snippet heading()}
-					to {whisper.to} from {whisper.from}, written by {whisper.written_by}
+					to {whisper.to} from {whisper.from}, written by {describeAuthor(whisper.written_by)}
 				{/snippet}
 			</DraftCard>
 		{/if}
