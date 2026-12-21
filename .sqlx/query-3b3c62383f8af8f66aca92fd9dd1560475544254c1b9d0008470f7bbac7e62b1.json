@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update tracked_channels set login = $2, display_name = $3 where channel_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3b3c62383f8af8f66aca92fd9dd1560475544254c1b9d0008470f7bbac7e62b1"
+}

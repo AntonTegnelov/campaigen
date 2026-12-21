@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into stream_samples (round_id, channel_id, viewers, language, category_id,\n                                     category_name, title)\n         values ($1, $2, $3, $4, $5, $6, $7)\n         on conflict (channel_id, round_id) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int4",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cf9321bd4325d8a5dfbedf6ce297b40fc7dfb62bb35654ebe513784f9c78c5c0"
+}

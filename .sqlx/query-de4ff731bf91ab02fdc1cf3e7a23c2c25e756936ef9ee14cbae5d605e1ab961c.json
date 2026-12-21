@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update tracked_channels\n         set checked_rounds = checked_rounds + 1,\n             live_rounds = live_rounds + (channel_id = any($2))::integer,\n             last_checked_at = now()\n         where channel_id = any($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "de4ff731bf91ab02fdc1cf3e7a23c2c25e756936ef9ee14cbae5d605e1ab961c"
+}

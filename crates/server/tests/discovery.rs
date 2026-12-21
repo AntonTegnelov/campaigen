@@ -6,32 +6,12 @@ mod support;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use campaigen_server::discovery::{
-    DirectoryError, DirectoryFuture, StreamDirectory, TwitchCategory,
-};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use support::directory::FakeDirectory;
 use support::{Member, Providers, Response};
 
 const PARABEL: &str = "Parabel Game Studio";
-
-/// A directory that knows two categories.
-struct FakeDirectory;
-
-impl StreamDirectory for FakeDirectory {
-    fn search_categories<'a>(&'a self, query: &'a str) -> DirectoryFuture<'a, Vec<TwitchCategory>> {
-        let found = ["Slay the Spire", "Slime Rancher"]
-            .iter()
-            .enumerate()
-            .filter(|(_, name)| name.to_lowercase().contains(&query.to_lowercase()))
-            .map(|(index, name)| TwitchCategory {
-                id: (1000 + index).to_string(),
-                name: (*name).to_owned(),
-            })
-            .collect();
-        Box::pin(async move { Ok::<_, DirectoryError>(found) })
-    }
-}
 
 struct Studio {
     member: Member,
@@ -207,7 +187,10 @@ async fn a_group_of_another_organisation_is_not_found(db: PgPool) {
 #[sqlx::test]
 async fn categories_are_searched_by_name(db: PgPool) {
     let providers = Providers {
-        directory: Arc::new(FakeDirectory),
+        directory: Arc::new(FakeDirectory::with_categories(&[
+            ("1000", "Slay the Spire"),
+            ("1001", "Slime Rancher"),
+        ])),
         ..Providers::default()
     };
     let studio =

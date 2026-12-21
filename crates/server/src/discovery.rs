@@ -2,6 +2,7 @@
 //! creators who fit it.
 
 pub mod helix;
+pub mod sampling;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -123,10 +124,53 @@ pub enum DirectoryError {
 pub type DirectoryFuture<'a, T> =
     Pin<Box<dyn Future<Output = Result<T, DirectoryError>> + Send + 'a>>;
 
+/// A stream that is live now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveStream {
+    /// Twitch's id for the channel, which stays when its login changes.
+    pub channel_id: String,
+    pub login: String,
+    pub display_name: String,
+    pub viewers: u32,
+    pub language: String,
+    pub category_id: String,
+    pub category_name: String,
+    pub title: String,
+}
+
+/// One page of the live streams in a category, most watched first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamPage {
+    pub streams: Vec<LiveStream>,
+    /// Where the next page starts; none after the last page.
+    pub next: Option<String>,
+}
+
+/// The most channels [`StreamDirectory::live_channels`] is asked about at
+/// once.
+pub const MAX_CHANNELS_PER_ASK: usize = 100;
+
 /// The streams on a streaming platform, as discovery reads them.
 pub trait StreamDirectory: Send + Sync {
     /// The categories whose names match `query`, best match first.
     fn search_categories<'a>(&'a self, query: &'a str) -> DirectoryFuture<'a, Vec<TwitchCategory>>;
+
+    /// A page of the live streams in a category, most watched first,
+    /// starting where `after` says, in any of `languages` (any language when
+    /// empty).
+    fn live_in_category<'a>(
+        &'a self,
+        category_id: &'a str,
+        languages: &'a [String],
+        after: Option<&'a str>,
+    ) -> DirectoryFuture<'a, StreamPage>;
+
+    /// The live streams of those of the channels that are live, for at most
+    /// [`MAX_CHANNELS_PER_ASK`] channels.
+    fn live_channels<'a>(
+        &'a self,
+        channel_ids: &'a [String],
+    ) -> DirectoryFuture<'a, Vec<LiveStream>>;
 }
 
 /// The directory of a server without a Twitch application.
@@ -137,6 +181,22 @@ impl StreamDirectory for NoStreamDirectory {
         &'a self,
         _query: &'a str,
     ) -> DirectoryFuture<'a, Vec<TwitchCategory>> {
+        Box::pin(async { Err(DirectoryError::Unavailable) })
+    }
+
+    fn live_in_category<'a>(
+        &'a self,
+        _category_id: &'a str,
+        _languages: &'a [String],
+        _after: Option<&'a str>,
+    ) -> DirectoryFuture<'a, StreamPage> {
+        Box::pin(async { Err(DirectoryError::Unavailable) })
+    }
+
+    fn live_channels<'a>(
+        &'a self,
+        _channel_ids: &'a [String],
+    ) -> DirectoryFuture<'a, Vec<LiveStream>> {
         Box::pin(async { Err(DirectoryError::Unavailable) })
     }
 }

@@ -18,7 +18,7 @@ use campaigen_server::channels::helix::{HelixProvider, TwitchEndpoints};
 use campaigen_server::channels::mail::{self, MailProvider, NoMailProvider};
 use campaigen_server::channels::twitch::{self, NoTwitchProvider, TwitchProvider};
 use campaigen_server::discovery::helix::HelixDirectory;
-use campaigen_server::discovery::{NoStreamDirectory, StreamDirectory};
+use campaigen_server::discovery::{NoStreamDirectory, StreamDirectory, sampling};
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -155,6 +155,9 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
     let directory = stream_directory(&http, &args);
+    if let Some(directory) = &directory {
+        tokio::spawn(sampling::keep_sampling(db.clone(), Arc::clone(directory)));
+    }
     let twitch: Arc<dyn TwitchProvider> = if let (Some(key), Some(id), Some(secret)) = (
         &args.grant_key,
         args.twitch_client_id,
@@ -215,7 +218,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         identity: Arc::new(identity),
         mail,
         twitch,
-        directory,
+        directory: directory.unwrap_or_else(|| Arc::new(NoStreamDirectory)),
         secure_cookies: args.public_url.scheme() == "https",
     };
     let listener = tokio::net::TcpListener::bind(args.bind).await?;
@@ -232,19 +235,19 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
 
 /// Twitch's directory for discovery, when the server has a Twitch
 /// application.
-fn stream_directory(http: &reqwest::Client, args: &ServeArgs) -> Arc<dyn StreamDirectory> {
+fn stream_directory(http: &reqwest::Client, args: &ServeArgs) -> Option<Arc<dyn StreamDirectory>> {
     if let (Some(id), Some(secret)) = (&args.twitch_client_id, &args.twitch_client_secret) {
-        Arc::new(HelixDirectory::new(
+        Some(Arc::new(HelixDirectory::new(
             http.clone(),
             TwitchEndpoints::twitch(),
             id.clone(),
             secret.clone(),
-        ))
+        )))
     } else {
         tracing::warn!(
-            "TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET is not set: Twitch cannot be searched for discovery"
+            "TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET is not set: discovery cannot search Twitch, and no viewers are sampled"
         );
-        Arc::new(NoStreamDirectory)
+        None
     }
 }
 
