@@ -55,6 +55,8 @@ pub struct ScanSummary {
     pub videos: usize,
     /// Whether a limit stopped the scan before it read everything.
     pub cut_short: bool,
+    /// The asks YouTube failed, each logged; the scan went on without them.
+    pub failures: usize,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -95,17 +97,23 @@ async fn search_terms(
     let since = OffsetDateTime::now_utc() - time::Duration::days(SEARCH_DAYS);
     let start = usize::try_from(scan_id).expect("identity ids are positive") % terms.len();
     let mut pages = 0;
-    for term in terms[start..].iter().chain(&terms[..start]) {
+    'terms: for term in terms[start..].iter().chain(&terms[..start]) {
         let mut page = None;
         for _ in 0..PAGES_PER_TERM {
             if pages == SEARCH_PAGES_PER_SCAN {
                 summary.cut_short = true;
                 return Ok(());
             }
-            let found = directory
-                .search_videos(term, since, page.as_deref())
-                .await?;
+            let found = directory.search_videos(term, since, page.as_deref()).await;
             pages += 1;
+            let found = match found {
+                Ok(found) => found,
+                Err(error) => {
+                    tracing::warn!(%error, term, "searching YouTube failed; the term is searched again in the next scan");
+                    summary.failures += 1;
+                    continue 'terms;
+                }
+            };
             for video in &found.videos {
                 sqlx::query!(
                     "insert into youtube_channels (channel_id, title) values ($1, $2)
@@ -170,6 +178,53 @@ async fn keep_video(db: &PgPool, video: &Video) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
+/// Refreshes up to [`MAX_IDS_PER_ASK`] channels and their latest uploads.
+/// A channel whose uploads were read keeps only the videos among them.
+async fn refresh_chunk(
+    db: &PgPool,
+    directory: &dyn VideoDirectory,
+    chunk: &[String],
+    summary: &mut ScanSummary,
+) -> Result<(), ScanningError> {
+    let channels = directory.channels(chunk).await?;
+    let mut read = Vec::new();
+    let mut uploads = HashSet::new();
+    for channel in &channels {
+        keep_channel(db, channel).await?;
+        let Some(playlist) = &channel.uploads_playlist else {
+            continue;
+        };
+        match directory.latest_uploads(playlist, LATEST_UPLOADS).await {
+            Ok(latest) => {
+                read.push(channel.channel_id.clone());
+                uploads.extend(latest);
+            }
+            Err(error) => {
+                tracing::warn!(%error, channel = channel.channel_id, "reading a YouTube channel's uploads failed");
+                summary.failures += 1;
+            }
+        }
+    }
+    let uploads: Vec<String> = uploads.into_iter().collect();
+    let mut seen = Vec::new();
+    for videos in uploads.chunks(MAX_IDS_PER_ASK) {
+        for video in directory.videos(videos).await? {
+            keep_video(db, &video).await?;
+            seen.push(video.video_id);
+            summary.videos += 1;
+        }
+    }
+    sqlx::query!(
+        "delete from youtube_videos
+         where channel_id = any($1) and not (video_id = any($2))",
+        &read,
+        &seen
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Refreshes the channels found lately that were refreshed longest ago,
 /// and the views of their latest uploads.
 async fn refresh_channels(
@@ -195,27 +250,15 @@ async fn refresh_channels(
         summary.cut_short = true;
     }
     for chunk in due.chunks(MAX_IDS_PER_ASK) {
-        let channels = directory.channels(chunk).await?;
-        let mut uploads = Vec::new();
-        for channel in &channels {
-            keep_channel(db, channel).await?;
-            if let Some(playlist) = &channel.uploads_playlist {
-                uploads.extend(directory.latest_uploads(playlist, LATEST_UPLOADS).await?);
-            }
+        if let Err(error) = refresh_chunk(db, directory, chunk, summary).await {
+            let ScanningError::Directory(error) = error else {
+                return Err(error);
+            };
+            tracing::warn!(%error, "refreshing YouTube channels failed; they are refreshed again in the next scan");
+            summary.failures += 1;
         }
-        let uploads: Vec<String> = uploads
-            .into_iter()
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-        for videos in uploads.chunks(MAX_IDS_PER_ASK) {
-            for video in directory.videos(videos).await? {
-                keep_video(db, &video).await?;
-                summary.videos += 1;
-            }
-        }
-        // A channel YouTube no longer has counts as refreshed too, so it
-        // does not hold back the others.
+        // A channel YouTube no longer has, or failed to describe, counts as
+        // refreshed too, so it does not hold back the others.
         sqlx::query!(
             "update youtube_channels set refreshed_at = now() where channel_id = any($1)",
             chunk
@@ -249,6 +292,7 @@ pub async fn scan(
         refreshed: 0,
         videos: 0,
         cut_short: false,
+        failures: 0,
     };
     if terms.is_empty() {
         return Ok(summary);
@@ -302,6 +346,7 @@ pub async fn keep_scanning(db: PgPool, directory: Arc<dyn VideoDirectory>) {
                 refreshed = summary.refreshed,
                 videos = summary.videos,
                 cut_short = summary.cut_short,
+                failures = summary.failures,
                 "YouTube scan done"
             ),
             Err(error) => tracing::warn!(%error, "YouTube scan failed"),

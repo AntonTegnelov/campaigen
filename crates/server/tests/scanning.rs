@@ -99,7 +99,7 @@ async fn the_channels_found_are_refreshed_with_their_latest_uploads(db: PgPool) 
             vec![found("v1", "a"), found("v2", "b")],
         )],
         channels: vec![channel("a", Some(1200)), channel("b", None)],
-        videos: uploads,
+        videos: uploads.into(),
         ..FakeVideos::default()
     };
 
@@ -210,4 +210,72 @@ async fn without_terms_nothing_is_scanned(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(scans, 0);
+}
+
+#[sqlx::test]
+async fn a_term_youtube_fails_to_search_does_not_stop_the_others(db: PgPool) {
+    studio_with_groups(&db, &[criteria(&["broken", "Aeriasong"])]).await;
+    let youtube = FakeVideos {
+        found: vec![("aeriasong".to_owned(), vec![found("v1", "a")])],
+        channels: vec![channel("a", Some(10))],
+        failing: vec!["broken".to_owned()],
+        ..FakeVideos::default()
+    };
+
+    let summary = scan(&db, &youtube).await.unwrap();
+
+    assert_eq!(summary.failures, 1);
+    assert_eq!(summary.terms, 1);
+    assert_eq!(summary.refreshed, 1);
+    assert_eq!(channels(&db).await[0].3, Some(10));
+}
+
+#[sqlx::test]
+async fn a_channel_whose_uploads_cannot_be_read_does_not_hold_back_the_others(db: PgPool) {
+    studio_with_groups(&db, &[criteria(&["Aeriasong"])]).await;
+    let youtube = FakeVideos {
+        found: vec![(
+            "aeriasong".to_owned(),
+            vec![found("v1", "a"), found("v2", "b")],
+        )],
+        channels: vec![channel("a", Some(10)), channel("b", Some(20))],
+        videos: vec![video("a1", "a", 100), video("b1", "b", 200)].into(),
+        failing: vec!["uploads-a".to_owned()],
+        ..FakeVideos::default()
+    };
+
+    let summary = scan(&db, &youtube).await.unwrap();
+
+    let videos: Vec<String> = sqlx::query_scalar("select video_id from youtube_videos")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(videos, ["b1"]);
+    assert_eq!(summary.failures, 1);
+    assert_eq!(summary.refreshed, 2);
+}
+
+#[sqlx::test]
+async fn a_video_no_longer_among_the_latest_uploads_is_forgotten(db: PgPool) {
+    studio_with_groups(&db, &[criteria(&["Aeriasong"])]).await;
+    let youtube = FakeVideos {
+        found: vec![("aeriasong".to_owned(), vec![found("v1", "a")])],
+        channels: vec![channel("a", Some(10))],
+        videos: vec![video("old", "a", 9000)].into(),
+        ..FakeVideos::default()
+    };
+    scan(&db, &youtube).await.unwrap();
+    youtube.set_videos(vec![video("new", "a", 100)]);
+    sqlx::query("update youtube_channels set refreshed_at = now() - interval '1 day'")
+        .execute(&db)
+        .await
+        .unwrap();
+
+    scan(&db, &youtube).await.unwrap();
+
+    let videos: Vec<(String, i64)> = sqlx::query_as("select video_id, views from youtube_videos")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(videos, [("new".to_owned(), 100)]);
 }

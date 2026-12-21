@@ -3,10 +3,10 @@
 
 use std::sync::Mutex;
 
-use campaigen_server::discovery::DirectoryFuture;
 use campaigen_server::discovery::videos::{
     FoundVideo, SearchPage, Video, VideoChannel, VideoDirectory,
 };
+use campaigen_server::discovery::{DirectoryError, DirectoryFuture};
 use time::OffsetDateTime;
 use time::macros::datetime;
 
@@ -19,7 +19,9 @@ pub struct FakeVideos {
     pub found: Vec<(String, Vec<FoundVideo>)>,
     pub channels: Vec<VideoChannel>,
     /// Every video, newest first within its channel.
-    pub videos: Vec<Video>,
+    pub videos: Mutex<Vec<Video>>,
+    /// Search terms and playlists YouTube fails to answer for.
+    pub failing: Vec<String>,
     /// Every ask, as "search <term> <page or ->", "channels <ids>",
     /// "uploads <playlist>" or "videos <ids>".
     pub asks: Mutex<Vec<String>>,
@@ -64,6 +66,14 @@ impl FakeVideos {
     fn ask(&self, ask: String) {
         self.asks.lock().unwrap().push(ask);
     }
+
+    pub fn set_videos(&self, videos: Vec<Video>) {
+        *self.videos.lock().unwrap() = videos;
+    }
+
+    fn fails(&self, what: &str) -> bool {
+        self.failing.iter().any(|failing| failing == what)
+    }
 }
 
 impl VideoDirectory for FakeVideos {
@@ -74,6 +84,9 @@ impl VideoDirectory for FakeVideos {
         page: Option<&'a str>,
     ) -> DirectoryFuture<'a, SearchPage> {
         self.ask(format!("search {term} {}", page.unwrap_or("-")));
+        if self.fails(term) {
+            return Box::pin(async { Err(DirectoryError::Failed("503".to_owned())) });
+        }
         let matching = self
             .found
             .iter()
@@ -105,8 +118,13 @@ impl VideoDirectory for FakeVideos {
         count: usize,
     ) -> DirectoryFuture<'a, Vec<String>> {
         self.ask(format!("uploads {playlist_id}"));
+        if self.fails(playlist_id) {
+            return Box::pin(async { Err(DirectoryError::Failed("403".to_owned())) });
+        }
         let uploads = self
             .videos
+            .lock()
+            .unwrap()
             .iter()
             .filter(|video| format!("uploads-{}", video.channel_id) == playlist_id)
             .take(count)
@@ -121,6 +139,8 @@ impl VideoDirectory for FakeVideos {
         self.ask(format!("videos {}", sorted.join(",")));
         let known = self
             .videos
+            .lock()
+            .unwrap()
             .iter()
             .filter(|video| video_ids.contains(&video.video_id))
             .cloned()
