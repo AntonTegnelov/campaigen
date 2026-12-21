@@ -294,6 +294,10 @@ pub enum LeadError {
 /// [`DiscoveryError::Invalid`] when Twitch's name for it cannot be a
 /// contact's, and [`ContactsError::IdentityTaken`] when the login is
 /// already on a contact.
+///
+/// # Panics
+///
+/// Never: an empty note is a note.
 pub async fn add_as_lead(
     db: &PgPool,
     organisation_id: Uuid,
