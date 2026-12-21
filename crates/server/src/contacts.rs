@@ -79,7 +79,7 @@ impl PipelineStage {
         }
     }
 
-    fn stored(raw: &str) -> Self {
+    pub(crate) fn stored(raw: &str) -> Self {
         Self::ALL
             .into_iter()
             .find(|stage| stage.as_str() == raw)

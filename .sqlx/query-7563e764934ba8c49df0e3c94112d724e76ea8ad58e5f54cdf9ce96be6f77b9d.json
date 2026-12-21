@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.min_average_viewers, d.max_average_viewers, d.min_hours_per_week\n         from campaign_groups g left join discovery_criteria d on d.group_id = g.id\n         where g.organisation_id = $1 and g.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "min_average_viewers",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "discovery_criteria",
+            "name": "min_average_viewers"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "max_average_viewers",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "discovery_criteria",
+            "name": "max_average_viewers"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "min_hours_per_week",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "discovery_criteria",
+            "name": "min_hours_per_week"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "7563e764934ba8c49df0e3c94112d724e76ea8ad58e5f54cdf9ce96be6f77b9d"
+}

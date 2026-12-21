@@ -2,7 +2,6 @@
 
 mod support;
 
-use axum::http::StatusCode;
 use std::collections::HashSet;
 
 use campaigen_server::discovery::sampling::{
@@ -10,67 +9,7 @@ use campaigen_server::discovery::sampling::{
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::directory::{FakeDirectory, PAGE_SIZE, stream};
-use support::{Member, Response};
-
-const PARABEL: &str = "Parabel Game Studio";
-
-fn id_of(response: &Response) -> String {
-    assert_eq!(response.status, StatusCode::CREATED, "{}", response.body);
-    response.body["id"].as_str().unwrap().to_owned()
-}
-
-/// A studio whose groups look for streams with the given criteria.
-async fn studio_with_groups(db: &PgPool, criteria: &[Value]) {
-    let member = Member::of(db, &[PARABEL]).await;
-    let parabel = member.organisation(PARABEL).await;
-    let brand = member
-        .call(
-            "POST",
-            &format!("{parabel}/brands"),
-            Some(json!({ "name": "Aeriasong" })),
-        )
-        .await;
-    let campaign = member
-        .call(
-            "POST",
-            &format!("{parabel}/campaigns"),
-            Some(json!({
-                "brand_id": id_of(&brand),
-                "name": "Launch",
-                "goal": "",
-                "timing": { "kind": "undated" }
-            })),
-        )
-        .await;
-    let campaign = id_of(&campaign);
-    for (index, input) in criteria.iter().enumerate() {
-        let detail = member
-            .call(
-                "POST",
-                &format!("{parabel}/campaigns/{campaign}/groups"),
-                Some(json!({ "name": format!("Group {index}"), "criteria": "" })),
-            )
-            .await;
-        let group = detail.body["groups"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|group| group["name"] == format!("Group {index}"))
-            .unwrap()["id"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        let response = member
-            .call(
-                "PUT",
-                &format!("{parabel}/groups/{group}/discovery"),
-                Some(input.clone()),
-            )
-            .await;
-        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
-    }
-}
+use support::directory::{FakeDirectory, PAGE_SIZE, stream, studio_with_groups};
 
 fn criteria(categories: &[&str], languages: &[&str], min_viewers: Option<u32>) -> Value {
     json!({

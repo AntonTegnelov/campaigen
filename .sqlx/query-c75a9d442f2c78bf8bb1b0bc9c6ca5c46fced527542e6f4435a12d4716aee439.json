@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select min(started_at) as since, count(*) as \"rounds!\" from sampling_rounds",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "since",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "rounds!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "c75a9d442f2c78bf8bb1b0bc9c6ca5c46fced527542e6f4435a12d4716aee439"
+}

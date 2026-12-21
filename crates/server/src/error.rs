@@ -10,6 +10,7 @@ use crate::channels::drafts::DraftsError;
 use crate::channels::whispers::WhispersError;
 use crate::contacts::ContactsError;
 use crate::contracts::ContractsError;
+use crate::discovery::suggestions::LeadError;
 use crate::discovery::{DirectoryError, DiscoveryError};
 use crate::money::MoneyError;
 use crate::planning::PlanningError;
@@ -162,6 +163,15 @@ impl From<DiscoveryError> for AppError {
             DiscoveryError::NotFound => Self::NotFound,
             DiscoveryError::Invalid(reason) => Self::Invalid(reason),
             DiscoveryError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<LeadError> for AppError {
+    fn from(error: LeadError) -> Self {
+        match error {
+            LeadError::Discovery(error) => error.into(),
+            LeadError::Contacts(error) => error.into(),
         }
     }
 }

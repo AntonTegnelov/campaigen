@@ -3,6 +3,7 @@
 
 pub mod helix;
 pub mod sampling;
+pub mod suggestions;
 
 use std::future::Future;
 use std::pin::Pin;
