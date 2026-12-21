@@ -9,6 +9,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::DiscoveryError;
+use super::scanning::FOUND_DAYS;
 use super::suggestions::{LeadError, MAX_SUGGESTIONS, SuggestedContact, misfit};
 use crate::contacts::{self, Channel, IdentityInput, PartyInput, PartyKind, PipelineStage};
 use crate::text::{Name, Note};
@@ -116,7 +117,8 @@ pub async fn youtube_suggestions(
         sqlx::query!(r#"select min(started_at) as since, count(*) as "scans!" from youtube_scans"#)
             .fetch_one(&mut *tx)
             .await?;
-    // A channel is found for the group by one of its terms. When the group
+    // A channel is found for the group by one of its terms, within the days
+    // a scan keeps refreshing it, so its numbers are current. When the group
     // names languages, a channel qualifies when one of its latest videos
     // is in one of them, or none of them states a language. A channel
     // without known views yet is left out.
@@ -145,7 +147,8 @@ pub async fn youtube_suggestions(
            ) contact on true
            where d.group_id = $2
              and c.channel_id in (select f.channel_id from youtube_finds f
-                                  join wanted w on w.term = f.term)
+                                  join wanted w on w.term = f.term
+                                  where f.last_found_at > now() - make_interval(days => $3))
              and not exists (select 1 from youtube_dismissals x
                              where x.group_id = $2 and x.channel_id = c.channel_id)
            group by c.channel_id, d.languages, contact.id, contact.pipeline_stage
@@ -153,7 +156,8 @@ pub async fn youtube_suggestions(
                or bool_and(v.language is null)
                or bool_or(lower(split_part(v.language, '-', 1)) = any(d.languages))"#,
         organisation_id,
-        group_id
+        group_id,
+        FOUND_DAYS
     )
     .fetch_all(&mut *tx)
     .await?;

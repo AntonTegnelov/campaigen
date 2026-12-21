@@ -286,3 +286,29 @@ async fn another_organisations_group_is_not_found(db: PgPool) {
     assert_eq!(read.status, StatusCode::NOT_FOUND);
     assert_eq!(dismiss.status, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test]
+async fn a_channel_no_term_has_found_for_four_weeks_is_no_longer_suggested(db: PgPool) {
+    let studio = studio_with_groups(&db, &[criteria(&["Aeriasong"], &[], (None, None))]).await;
+    scanned(
+        &db,
+        "aeriasong",
+        vec![channel("current", None), channel("stale", None)],
+        vec![
+            video("c1", "current", 900, 1, None),
+            video("s1", "stale", 100, 1, None),
+        ],
+    )
+    .await;
+    sqlx::query(
+        "update youtube_finds set last_found_at = now() - interval '29 days'
+         where channel_id = 'stale'",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let found = suggestions(&studio, 0).await;
+
+    assert_eq!(ids(&found), ["current"]);
+}

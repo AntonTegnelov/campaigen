@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "with wanted as (\n               select lower(btrim(term)) as term\n               from discovery_criteria d, unnest(d.youtube_terms) as term\n               where d.group_id = $2\n           )\n           select c.channel_id, c.title, c.handle, c.subscribers,\n                  avg(v.views)::float8 as \"average_views!\",\n                  count(*) as \"videos!\",\n                  (count(*) / greatest(extract(epoch from now() - min(v.published_at)) / 604800, 1))::float8\n                      as \"videos_per_week!\",\n                  max(v.published_at) as \"last_upload!\",\n                  contact.id as \"party_id?\", contact.pipeline_stage\n           from discovery_criteria d\n           join youtube_channels c on true\n           join youtube_videos v on v.channel_id = c.channel_id\n           left join lateral (\n               select p.id, p.pipeline_stage\n               from party_identities i join parties p on p.id = i.party_id\n               where i.organisation_id = $1 and i.channel = 'youtube'\n                 and (lower(i.handle) = lower(c.handle) or i.handle = c.channel_id)\n               order by p.id limit 1\n           ) contact on true\n           where d.group_id = $2\n             and c.channel_id in (select f.channel_id from youtube_finds f\n                                  join wanted w on w.term = f.term)\n             and not exists (select 1 from youtube_dismissals x\n                             where x.group_id = $2 and x.channel_id = c.channel_id)\n           group by c.channel_id, d.languages, contact.id, contact.pipeline_stage\n           having cardinality(d.languages) = 0\n               or bool_and(v.language is null)\n               or bool_or(lower(split_part(v.language, '-', 1)) = any(d.languages))",
+  "query": "with wanted as (\n               select lower(btrim(term)) as term\n               from discovery_criteria d, unnest(d.youtube_terms) as term\n               where d.group_id = $2\n           )\n           select c.channel_id, c.title, c.handle, c.subscribers,\n                  avg(v.views)::float8 as \"average_views!\",\n                  count(*) as \"videos!\",\n                  (count(*) / greatest(extract(epoch from now() - min(v.published_at)) / 604800, 1))::float8\n                      as \"videos_per_week!\",\n                  max(v.published_at) as \"last_upload!\",\n                  contact.id as \"party_id?\", contact.pipeline_stage\n           from discovery_criteria d\n           join youtube_channels c on true\n           join youtube_videos v on v.channel_id = c.channel_id\n           left join lateral (\n               select p.id, p.pipeline_stage\n               from party_identities i join parties p on p.id = i.party_id\n               where i.organisation_id = $1 and i.channel = 'youtube'\n                 and (lower(i.handle) = lower(c.handle) or i.handle = c.channel_id)\n               order by p.id limit 1\n           ) contact on true\n           where d.group_id = $2\n             and c.channel_id in (select f.channel_id from youtube_finds f\n                                  join wanted w on w.term = f.term\n                                  where f.last_found_at > now() - make_interval(days => $3))\n             and not exists (select 1 from youtube_dismissals x\n                             where x.group_id = $2 and x.channel_id = c.channel_id)\n           group by c.channel_id, d.languages, contact.id, contact.pipeline_stage\n           having cardinality(d.languages) = 0\n               or bool_and(v.language is null)\n               or bool_or(lower(split_part(v.language, '-', 1)) = any(d.languages))",
   "describe": {
     "columns": [
       {
@@ -97,7 +97,8 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid"
+        "Uuid",
+        "Int4"
       ]
     },
     "nullable": [
@@ -113,5 +114,5 @@
       true
     ]
   },
-  "hash": "36a725854eca89cb69ed24a077830ecd7cdd733c0aea2efda6d702d2bd0b789b"
+  "hash": "23dc26aeb7b15adc31d3209aafc1715b62d3ec6d286256fab08c85d3f19767c7"
 }
