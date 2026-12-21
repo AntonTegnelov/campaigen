@@ -15,6 +15,7 @@ import type { ContractInput } from './generated/ContractInput';
 import type { DeliverableInput } from './generated/DeliverableInput';
 import type { DiscoveryCriteria } from './generated/DiscoveryCriteria';
 import type { DiscoveryCriteriaInput } from './generated/DiscoveryCriteriaInput';
+import type { Suggestions } from './generated/Suggestions';
 import type { TwitchCategory } from './generated/TwitchCategory';
 import type { GroupInput } from './generated/GroupInput';
 import type { LedgerEntryInput } from './generated/LedgerEntryInput';
@@ -540,4 +541,39 @@ export function searchTwitchCategories(
 ): Promise<TwitchCategory[]> {
 	const search = new URLSearchParams({ query });
 	return sendJson('GET', organisationPath(organisationId, `/twitch-categories?${search}`));
+}
+
+/** The channels sampling found for a group, best fit first. */
+export function getSuggestions(organisationId: string, groupId: string): Promise<Suggestions> {
+	return sendJson('GET', organisationPath(organisationId, `/groups/${groupId}/suggestions`));
+}
+
+/** Leaves a channel out of a group's suggestions; returns them. */
+export function dismissSuggestion(
+	organisationId: string,
+	groupId: string,
+	channelId: string
+): Promise<Suggestions> {
+	return sendJson(
+		'POST',
+		organisationPath(
+			organisationId,
+			`/groups/${groupId}/suggestions/${encodeURIComponent(channelId)}/dismiss`
+		)
+	);
+}
+
+/** Makes a suggested channel a contact at stage lead; returns the suggestions. */
+export function addSuggestionAsLead(
+	organisationId: string,
+	groupId: string,
+	channelId: string
+): Promise<Suggestions> {
+	return sendJson(
+		'POST',
+		organisationPath(
+			organisationId,
+			`/groups/${groupId}/suggestions/${encodeURIComponent(channelId)}/lead`
+		)
+	);
 }

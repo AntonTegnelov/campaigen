@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into discovery_dismissals (group_id, organisation_id, channel_id)\n         select g.id, g.organisation_id, t.channel_id\n         from campaign_groups g, tracked_channels t\n         where g.organisation_id = $1 and g.id = $2 and t.channel_id = $3\n         on conflict (group_id, channel_id) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "142f5729ea9bd32a8f3aa11b0a37dd84d27b17e604c5e0c100383fca82a7e4be"
+}

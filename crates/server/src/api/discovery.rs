@@ -1,10 +1,12 @@
 use axum::extract::{Path, Query, State};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
+use uuid::Uuid;
 
 use super::{ItemPath, JsonBody, MemberOf};
 use crate::app::AppState;
+use crate::discovery::suggestions::{self, Suggestions};
 use crate::discovery::{self, DiscoveryCriteria, DiscoveryCriteriaInput, TwitchCategory};
 use crate::error::AppError;
 
@@ -14,6 +16,15 @@ pub fn router() -> Router<AppState> {
         .route(
             "/groups/{id}/discovery",
             get(get_criteria).put(set_criteria),
+        )
+        .route("/groups/{id}/suggestions", get(get_suggestions))
+        .route(
+            "/groups/{id}/suggestions/{channel_id}/dismiss",
+            post(dismiss),
+        )
+        .route(
+            "/groups/{id}/suggestions/{channel_id}/lead",
+            post(add_as_lead),
         )
         .route("/twitch-categories", get(search_categories))
 }
@@ -37,6 +48,47 @@ async fn set_criteria(
     discovery::set_criteria(&state.db, organisation_id, id, &input).await?;
     Ok(Json(
         discovery::criteria(&state.db, organisation_id, id).await?,
+    ))
+}
+
+async fn get_suggestions(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Suggestions>, AppError> {
+    Ok(Json(
+        suggestions::suggestions(&state.db, organisation_id, id).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct SuggestionPath {
+    id: Uuid,
+    channel_id: String,
+}
+
+/// Leaves the channel out of the group's suggestions, and returns them.
+async fn dismiss(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(SuggestionPath { id, channel_id }): Path<SuggestionPath>,
+) -> Result<Json<Suggestions>, AppError> {
+    suggestions::dismiss(&state.db, organisation_id, id, &channel_id).await?;
+    Ok(Json(
+        suggestions::suggestions(&state.db, organisation_id, id).await?,
+    ))
+}
+
+/// Makes the channel a contact at stage lead, and returns the group's
+/// suggestions, which now show it as one.
+async fn add_as_lead(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(SuggestionPath { id, channel_id }): Path<SuggestionPath>,
+) -> Result<Json<Suggestions>, AppError> {
+    suggestions::add_as_lead(&state.db, organisation_id, id, &channel_id).await?;
+    Ok(Json(
+        suggestions::suggestions(&state.db, organisation_id, id).await?,
     ))
 }
 

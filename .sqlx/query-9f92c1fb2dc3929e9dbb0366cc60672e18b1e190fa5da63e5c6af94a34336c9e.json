@@ -1,0 +1,136 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "with wanted as (\n               select c.category_id, d.languages\n               from discovery_categories c join discovery_criteria d on d.group_id = c.group_id\n               where c.group_id = $2\n           ),\n           found as (\n               select distinct s.channel_id from stream_samples s\n               join wanted w on w.category_id = s.category_id\n               where cardinality(w.languages) = 0 or s.language = any(w.languages)\n           )\n           select t.channel_id, t.login, t.display_name, t.checked_rounds, t.live_rounds,\n                  avg(s.viewers)::float8 as \"average_viewers!\",\n                  max(s.viewers) as \"peak_viewers!\",\n                  count(*) filter (where s.category_id in (select category_id from wanted))\n                      as \"in_categories!\",\n                  count(*) as \"samples!\",\n                  max(r.started_at) as \"last_seen!\",\n                  p.id as \"party_id?\", p.pipeline_stage\n           from found f\n           join tracked_channels t on t.channel_id = f.channel_id\n           join stream_samples s on s.channel_id = t.channel_id\n           join sampling_rounds r on r.id = s.round_id\n           left join party_identities i\n               on i.organisation_id = $1 and i.channel = 'twitch' and lower(i.handle) = lower(t.login)\n           left join parties p on p.id = i.party_id\n           where t.checked_rounds > 0\n             and not exists (select 1 from discovery_dismissals x\n                             where x.group_id = $2 and x.channel_id = t.channel_id)\n           group by t.channel_id, p.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "channel_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tracked_channels",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "login",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tracked_channels",
+            "name": "login"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tracked_channels",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "checked_rounds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "tracked_channels",
+            "name": "checked_rounds"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "live_rounds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "tracked_channels",
+            "name": "live_rounds"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "average_viewers!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "peak_viewers!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "in_categories!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "samples!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "last_seen!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "party_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "parties",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "pipeline_stage",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "parties",
+            "name": "pipeline_stage"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      true
+    ]
+  },
+  "hash": "9f92c1fb2dc3929e9dbb0366cc60672e18b1e190fa5da63e5c6af94a34336c9e"
+}

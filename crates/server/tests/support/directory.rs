@@ -3,9 +3,15 @@
 
 use std::sync::Mutex;
 
+use axum::http::StatusCode;
+
 use campaigen_server::discovery::{
     DirectoryError, DirectoryFuture, LiveStream, StreamDirectory, StreamPage, TwitchCategory,
 };
+use serde_json::{Value, json};
+use sqlx::PgPool;
+
+use super::{Member, Response};
 
 /// The streams per page; small, so tests reach several pages.
 pub const PAGE_SIZE: usize = 2;
@@ -117,5 +123,78 @@ impl StreamDirectory for FakeDirectory {
             .cloned()
             .collect();
         Box::pin(async move { Ok(live) })
+    }
+}
+
+/// A studio with one campaign, whose groups look for streams with the
+/// given criteria.
+pub struct Studio {
+    pub member: Member,
+    /// The path of the studio's organisation.
+    pub organisation: String,
+    /// The groups' ids, in the order of their criteria.
+    pub groups: Vec<String>,
+}
+
+fn id_of(response: &Response) -> String {
+    assert_eq!(response.status, StatusCode::CREATED, "{}", response.body);
+    response.body["id"].as_str().unwrap().to_owned()
+}
+
+pub async fn studio_with_groups(db: &PgPool, criteria: &[Value]) -> Studio {
+    let member = Member::of(db, &["Parabel Game Studio"]).await;
+    let parabel = member.organisation("Parabel Game Studio").await;
+    let brand = member
+        .call(
+            "POST",
+            &format!("{parabel}/brands"),
+            Some(json!({ "name": "Aeriasong" })),
+        )
+        .await;
+    let campaign = member
+        .call(
+            "POST",
+            &format!("{parabel}/campaigns"),
+            Some(json!({
+                "brand_id": id_of(&brand),
+                "name": "Launch",
+                "goal": "",
+                "timing": { "kind": "undated" }
+            })),
+        )
+        .await;
+    let campaign = id_of(&campaign);
+    let mut groups = Vec::new();
+    for (index, input) in criteria.iter().enumerate() {
+        let detail = member
+            .call(
+                "POST",
+                &format!("{parabel}/campaigns/{campaign}/groups"),
+                Some(json!({ "name": format!("Group {index}"), "criteria": "" })),
+            )
+            .await;
+        let group = detail.body["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|group| group["name"] == format!("Group {index}"))
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let response = member
+            .call(
+                "PUT",
+                &format!("{parabel}/groups/{group}/discovery"),
+                Some(input.clone()),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        groups.push(group);
+    }
+    Studio {
+        member,
+        organisation: parabel,
+        groups,
     }
 }

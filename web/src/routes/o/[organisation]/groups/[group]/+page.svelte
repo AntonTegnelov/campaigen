@@ -8,6 +8,7 @@
 	} from '#lib/api/client.ts';
 	import type { DiscoveryCriteria } from '#lib/api/generated/DiscoveryCriteria.ts';
 	import type { TwitchCategory } from '#lib/api/generated/TwitchCategory.ts';
+	import SuggestionList from '#lib/discovery/SuggestionList.svelte';
 	import { session } from '#lib/session.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -18,6 +19,8 @@
 	let error: string | null = $state(null);
 	let busy = $state(false);
 	let saved = $state(false);
+	/** Counts the saves; the suggestions are read again after each. */
+	let criteriaVersion = $state(0);
 
 	/** The criteria being edited. */
 	let categories: TwitchCategory[] = $state([]);
@@ -118,6 +121,7 @@
 			if (organisationId === params.organisation && groupId === params.group) {
 				edit(kept);
 				saved = true;
+				criteriaVersion += 1;
 			}
 		} catch (cause) {
 			error = message(cause);
@@ -230,6 +234,10 @@
 			{/if}
 		{/if}
 	</form>
+
+	{#key criteriaVersion}
+		<SuggestionList organisationId={params.organisation} groupId={params.group} />
+	{/key}
 {:else if error}
 	<p class="error" role="alert">{error}</p>
 {:else}
