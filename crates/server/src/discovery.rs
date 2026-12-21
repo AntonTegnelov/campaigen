@@ -14,6 +14,7 @@ use std::pin::Pin;
 
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -150,6 +151,9 @@ pub struct LiveStream {
     pub category_id: String,
     pub category_name: String,
     pub title: String,
+    /// Twitch's id for the broadcast, the same in every look at it.
+    pub stream_id: String,
+    pub started_at: OffsetDateTime,
 }
 
 /// One page of the live streams in a category, most watched first.
@@ -160,8 +164,8 @@ pub struct StreamPage {
     pub next: Option<String>,
 }
 
-/// The most channels [`StreamDirectory::live_channels`] is asked about at
-/// once.
+/// The most channels [`StreamDirectory::live_channels`] or
+/// [`StreamDirectory::live_logins`] is asked about at once.
 pub const MAX_CHANNELS_PER_ASK: usize = 100;
 
 /// The streams on a streaming platform, as discovery reads them.
@@ -185,6 +189,10 @@ pub trait StreamDirectory: Send + Sync {
         &'a self,
         channel_ids: &'a [String],
     ) -> DirectoryFuture<'a, Vec<LiveStream>>;
+
+    /// The live streams of those of the channels with these logins that are
+    /// live, for at most [`MAX_CHANNELS_PER_ASK`] logins.
+    fn live_logins<'a>(&'a self, logins: &'a [String]) -> DirectoryFuture<'a, Vec<LiveStream>>;
 }
 
 /// The directory of a server without a Twitch application.
@@ -211,6 +219,10 @@ impl StreamDirectory for NoStreamDirectory {
         &'a self,
         _channel_ids: &'a [String],
     ) -> DirectoryFuture<'a, Vec<LiveStream>> {
+        Box::pin(async { Err(DirectoryError::Unavailable) })
+    }
+
+    fn live_logins<'a>(&'a self, _logins: &'a [String]) -> DirectoryFuture<'a, Vec<LiveStream>> {
         Box::pin(async { Err(DirectoryError::Unavailable) })
     }
 }

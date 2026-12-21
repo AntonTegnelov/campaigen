@@ -5,6 +5,10 @@ import type { Money } from "./Money";
 
 export type Contract = { id: string, party_id: string, party_name: string, group_id: string, group_name: string, campaign_id: string, campaign_name: string, brand_name: string, fee: Money, terms: string, status: ContractStatus, 
 /**
+ * When it was last signed; none unless it is signed.
+ */
+signed_at: string | null, 
+/**
  * Ordered by due date with undated ones last, then by when they were
  * added.
  */

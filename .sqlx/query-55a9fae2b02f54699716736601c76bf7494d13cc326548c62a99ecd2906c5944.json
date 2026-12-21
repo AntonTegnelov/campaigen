@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select c.id, c.party_id, p.name as party_name, c.group_id, g.name as group_name,\n                g.campaign_id, ca.name as campaign_name, ca.starts_on as campaign_starts_on,\n                b.name as brand_name, c.fee_minor, c.currency, c.terms, c.status\n         from contracts c\n         join parties p on p.id = c.party_id\n         join campaign_groups g on g.id = c.group_id\n         join campaigns ca on ca.id = g.campaign_id\n         join brands b on b.id = ca.brand_id\n         where c.organisation_id = $1\n           and ($2::uuid is null or c.party_id = $2)\n         order by lower(b.name), lower(ca.name), lower(g.name), lower(p.name), c.created_at, c.id",
+  "query": "select c.id, c.party_id, p.name as party_name, c.group_id, g.name as group_name,\n                g.campaign_id, ca.name as campaign_name, ca.starts_on as campaign_starts_on,\n                b.name as brand_name, c.fee_minor, c.currency, c.terms, c.status, c.signed_at\n         from contracts c\n         join parties p on p.id = c.party_id\n         join campaign_groups g on g.id = c.group_id\n         join campaigns ca on ca.id = g.campaign_id\n         join brands b on b.id = ca.brand_id\n         where c.organisation_id = $1\n           and ($2::uuid is null or c.party_id = $2)\n         order by lower(b.name), lower(ca.name), lower(g.name), lower(p.name), c.created_at, c.id",
   "describe": {
     "columns": [
       {
@@ -145,6 +145,17 @@
             "name": "status"
           }
         }
+      },
+      {
+        "ordinal": 13,
+        "name": "signed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "contracts",
+            "name": "signed_at"
+          }
+        }
       }
     ],
     "parameters": {
@@ -166,8 +177,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "e0e2a35f3cd98fd38437427bccef2ea324999d03fd768bf1fd50837f3a6c8220"
+  "hash": "55a9fae2b02f54699716736601c76bf7494d13cc326548c62a99ecd2906c5944"
 }

@@ -60,6 +60,9 @@ struct Pagination {
 
 #[derive(Deserialize)]
 struct Stream {
+    id: String,
+    #[serde(with = "time::serde::rfc3339")]
+    started_at: time::OffsetDateTime,
     user_id: String,
     user_login: String,
     user_name: String,
@@ -81,6 +84,8 @@ impl From<Stream> for LiveStream {
             category_id: stream.game_id,
             category_name: stream.game_name,
             title: stream.title,
+            stream_id: stream.id,
+            started_at: stream.started_at,
         }
     }
 }
@@ -169,6 +174,28 @@ impl HelixDirectory {
         }
         unreachable!("the second attempt returns")
     }
+
+    /// The live streams of the channels whose `key` (`user_id` or
+    /// `user_login`) is one of `values`.
+    async fn live_streams(
+        &self,
+        key: &str,
+        values: &[String],
+    ) -> Result<Vec<LiveStream>, DirectoryError> {
+        assert!(
+            values.len() <= MAX_CHANNELS_PER_ASK,
+            "at most {MAX_CHANNELS_PER_ASK} channels are asked about at once"
+        );
+        let mut query = vec![("first", STREAMS_PER_PAGE)];
+        query.extend(values.iter().map(|value| (key, value.as_str())));
+        let streams: Streams = self
+            .get("helix/streams", &query)
+            .await?
+            .json()
+            .await
+            .map_err(|error| failed("Twitch's streams were not readable", &error))?;
+        Ok(streams.data.into_iter().map(LiveStream::from).collect())
+    }
 }
 
 impl StreamDirectory for HelixDirectory {
@@ -221,20 +248,10 @@ impl StreamDirectory for HelixDirectory {
         &'a self,
         channel_ids: &'a [String],
     ) -> DirectoryFuture<'a, Vec<LiveStream>> {
-        Box::pin(async move {
-            assert!(
-                channel_ids.len() <= MAX_CHANNELS_PER_ASK,
-                "at most {MAX_CHANNELS_PER_ASK} channels are asked about at once"
-            );
-            let mut query = vec![("first", STREAMS_PER_PAGE)];
-            query.extend(channel_ids.iter().map(|id| ("user_id", id.as_str())));
-            let streams: Streams = self
-                .get("helix/streams", &query)
-                .await?
-                .json()
-                .await
-                .map_err(|error| failed("Twitch's streams were not readable", &error))?;
-            Ok(streams.data.into_iter().map(LiveStream::from).collect())
-        })
+        Box::pin(self.live_streams("user_id", channel_ids))
+    }
+
+    fn live_logins<'a>(&'a self, logins: &'a [String]) -> DirectoryFuture<'a, Vec<LiveStream>> {
+        Box::pin(self.live_streams("user_login", logins))
     }
 }

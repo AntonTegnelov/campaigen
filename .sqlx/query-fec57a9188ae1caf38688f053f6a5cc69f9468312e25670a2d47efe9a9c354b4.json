@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select signed_at from contracts where organisation_id = $1 and id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "signed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "contracts",
+            "name": "signed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "fec57a9188ae1caf38688f053f6a5cc69f9468312e25670a2d47efe9a9c354b4"
+}

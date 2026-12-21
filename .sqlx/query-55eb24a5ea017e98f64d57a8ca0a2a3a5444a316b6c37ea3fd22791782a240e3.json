@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update contracts\n         set party_id = $3, group_id = $4, fee_minor = $5, currency = $6, terms = $7, status = $8,\n             signed_at = case when $8 = 'signed' then coalesce(signed_at, now()) end\n         where organisation_id = $1 and id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "55eb24a5ea017e98f64d57a8ca0a2a3a5444a316b6c37ea3fd22791782a240e3"
+}

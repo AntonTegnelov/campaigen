@@ -16,6 +16,7 @@
 	import type { Deliverable } from '#lib/api/generated/Deliverable.ts';
 	import type { DeliverableInput } from '#lib/api/generated/DeliverableInput.ts';
 	import ContractForm from '#lib/contracts/ContractForm.svelte';
+	import ContractStreams from '#lib/contracts/ContractStreams.svelte';
 	import DeliverableForm from '#lib/contracts/DeliverableForm.svelte';
 	import {
 		contractStatusLabel,
@@ -253,6 +254,12 @@
 							editing = { kind: 'new-deliverable', contractId: contract.id };
 						}}>Add deliverable</button
 					>
+				{/if}
+
+				{#if contract.signed_at}
+					{#key contract.signed_at}
+						<ContractStreams organisationId={params.organisation} contractId={contract.id} />
+					{/key}
 				{/if}
 			</section>
 		{/each}

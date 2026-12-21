@@ -13,6 +13,7 @@ use campaigen_server::discovery::{
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use time::macros::datetime;
 use url::Url;
 
 /// The fake's state: the tokens it granted, which it accepts, and every
@@ -196,6 +197,8 @@ fn twitchdev() -> LiveStream {
         category_id: "1000".to_owned(),
         category_name: "Slay the Spire".to_owned(),
         title: "Climbing".to_owned(),
+        stream_id: "40001".to_owned(),
+        started_at: datetime!(2027-03-10 12:00 UTC),
     }
 }
 
@@ -241,5 +244,19 @@ async fn channels_are_asked_about_together() {
     assert_eq!(
         twitch.lock().unwrap().stream_asks,
         ["first=100&user_id=141981764&user_id=12826"]
+    );
+}
+
+#[tokio::test]
+async fn channels_are_asked_about_by_login_too() {
+    let (twitch, directory) = start(Twitch::default()).await;
+    let logins = ["twitchdev".to_owned(), "yara".to_owned()];
+
+    let live = directory.live_logins(&logins).await.unwrap();
+
+    assert_eq!(live, [twitchdev()]);
+    assert_eq!(
+        twitch.lock().unwrap().stream_asks,
+        ["first=100&user_login=twitchdev&user_login=yara"]
     );
 }

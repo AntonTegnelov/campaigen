@@ -17,3 +17,4 @@ pub mod error;
 pub mod money;
 pub mod planning;
 pub mod text;
+pub mod verification;

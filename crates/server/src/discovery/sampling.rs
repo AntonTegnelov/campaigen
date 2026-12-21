@@ -2,7 +2,8 @@
 //! the past, so every round records the live streams in the categories
 //! groups look for, and then looks up the channels found that way wherever
 //! they stream. The averages, peaks and hours a week of discovery are read
-//! from these samples.
+//! from these samples. Every round also looks up the creators under a
+//! contract that is still to be delivered, so their streams are on record.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -42,6 +43,10 @@ pub struct RoundSummary {
     pub checked: usize,
     /// How many of those were live.
     pub live: usize,
+    /// The channels of creators under contract looked up by login.
+    pub contracted: usize,
+    /// How many of those were live.
+    pub contracted_live: usize,
     /// Whether a page limit stopped the round before it read everything.
     pub cut_short: bool,
 }
@@ -127,8 +132,8 @@ async fn record_sample(
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "insert into stream_samples (round_id, channel_id, viewers, language, category_id,
-                                     category_name, title)
-         values ($1, $2, $3, $4, $5, $6, $7)
+                                     category_name, title, stream_id, started_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          on conflict (channel_id, round_id) do nothing",
         round_id,
         stream.channel_id,
@@ -136,7 +141,9 @@ async fn record_sample(
         stream.language,
         stream.category_id,
         stream.category_name,
-        stream.title
+        stream.title,
+        stream.stream_id,
+        stream.started_at
     )
     .execute(db)
     .await?;
@@ -253,6 +260,57 @@ async fn sample_tracked_channels(
     Ok(())
 }
 
+/// The Twitch logins of the parties with a signed contract that has a
+/// deliverable still pending.
+async fn contracted_logins(db: &PgPool) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"select distinct lower(i.handle) as "login!"
+           from contracts c
+           join party_identities i on i.party_id = c.party_id and i.channel = 'twitch'
+           where c.status = 'signed'
+             and exists (select 1 from deliverables d
+                         where d.contract_id = c.id and d.status = 'pending')
+           order by 1"#
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// Looks up the channels of creators under contract by login, and records
+/// those live whatever they stream. A channel not tracked yet is tracked
+/// from now on, as if found in a category.
+async fn sample_contracted_channels(
+    db: &PgPool,
+    directory: &dyn StreamDirectory,
+    round_id: i64,
+    logins: &[String],
+    summary: &mut RoundSummary,
+) -> Result<(), SamplingError> {
+    for ask in logins.chunks(MAX_CHANNELS_PER_ASK) {
+        let live = directory.live_logins(ask).await?;
+        let mut tx = db.begin().await?;
+        for stream in &live {
+            sqlx::query!(
+                "insert into tracked_channels (channel_id, login, display_name)
+                 values ($1, $2, $3)
+                 on conflict (channel_id) do update set
+                     login = excluded.login,
+                     display_name = excluded.display_name",
+                stream.channel_id,
+                stream.login,
+                stream.display_name
+            )
+            .execute(&mut *tx)
+            .await?;
+            record_sample(&mut tx, round_id, stream).await?;
+        }
+        tx.commit().await?;
+        summary.contracted += ask.len();
+        summary.contracted_live += live.len();
+    }
+    Ok(())
+}
+
 /// Counts a look for each of `looked_for`, and a live round for each of
 /// `live`.
 async fn count_looks(
@@ -285,21 +343,27 @@ pub async fn sample_round(
     directory: &dyn StreamDirectory,
 ) -> Result<RoundSummary, SamplingError> {
     let targets = targets(db).await?;
+    let contracted = contracted_logins(db).await?;
     let mut summary = RoundSummary {
         categories: 0,
         found: 0,
         checked: 0,
         live: 0,
+        contracted: 0,
+        contracted_live: 0,
         cut_short: false,
     };
-    if targets.is_empty() {
+    if targets.is_empty() && contracted.is_empty() {
         return Ok(summary);
     }
     let round_id = sqlx::query_scalar!("insert into sampling_rounds default values returning id")
         .fetch_one(db)
         .await?;
-    let found = sample_categories(db, directory, round_id, &targets, &mut summary).await?;
-    sample_tracked_channels(db, directory, round_id, &found, &mut summary).await?;
+    if !targets.is_empty() {
+        let found = sample_categories(db, directory, round_id, &targets, &mut summary).await?;
+        sample_tracked_channels(db, directory, round_id, &found, &mut summary).await?;
+    }
+    sample_contracted_channels(db, directory, round_id, &contracted, &mut summary).await?;
     sqlx::query!(
         "update sampling_rounds set finished_at = now() where id = $1",
         round_id
@@ -322,6 +386,8 @@ pub async fn keep_sampling(db: PgPool, directory: Arc<dyn StreamDirectory>) {
                 found = summary.found,
                 checked = summary.checked,
                 live = summary.live,
+                contracted = summary.contracted,
+                contracted_live = summary.contracted_live,
                 cut_short = summary.cut_short,
                 "sampling round done"
             ),
