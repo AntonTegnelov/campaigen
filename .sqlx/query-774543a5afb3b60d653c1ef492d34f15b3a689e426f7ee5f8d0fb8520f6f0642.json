@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into youtube_dismissals (group_id, organisation_id, channel_id)\n         values ($2, $1, $3)\n         on conflict (group_id, channel_id) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "774543a5afb3b60d653c1ef492d34f15b3a689e426f7ee5f8d0fb8520f6f0642"
+}

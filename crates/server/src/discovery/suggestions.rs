@@ -70,20 +70,19 @@ struct Wanted {
     min_hours_per_week: Option<u32>,
 }
 
-/// How far an average lies outside the wanted range, relative to the
-/// bound it misses: 0 inside it, 1 for twice the most or none at all
-/// against a fewest.
-fn misfit(average: u32, wanted: &Wanted) -> f64 {
-    let average = f64::from(average);
-    if let Some(min) = wanted.min_average_viewers.map(f64::from)
+/// How far an average lies outside the range from `min` to `max`,
+/// relative to the bound it misses: 0 inside it, 1 for twice the most or
+/// none at all against a fewest.
+pub(super) fn misfit(average: f64, min: Option<u32>, max: Option<u32>) -> f64 {
+    if let Some(min) = min.map(f64::from)
         && average < min
     {
         return (min - average) / min;
     }
-    if let Some(max) = wanted.max_average_viewers.map(f64::from)
+    if let Some(max) = max.map(f64::from)
         && average > max
     {
-        // A most of 0 viewers is measured as if it were 1.
+        // A most of 0 is measured as if it were 1.
         return (average - max) / max.max(1.0);
     }
     0.0
@@ -99,7 +98,14 @@ fn ranked(channels: Vec<Suggestion>, wanted: &Wanted) -> Vec<Suggestion> {
                 .min_hours_per_week
                 .is_none_or(|hours| channel.hours_per_week >= f64::from(hours))
         })
-        .map(|channel| (misfit(channel.average_viewers, wanted), channel))
+        .map(|channel| {
+            let misfit = misfit(
+                f64::from(channel.average_viewers),
+                wanted.min_average_viewers,
+                wanted.max_average_viewers,
+            );
+            (misfit, channel)
+        })
         .collect();
     kept.sort_by(|(a_misfit, a), (b_misfit, b)| {
         a_misfit
@@ -335,24 +341,16 @@ pub async fn add_as_lead(
 mod tests {
     use super::*;
 
-    fn wanted(min: Option<u32>, max: Option<u32>) -> Wanted {
-        Wanted {
-            min_average_viewers: min,
-            max_average_viewers: max,
-            min_hours_per_week: None,
-        }
-    }
-
     #[test]
     fn an_average_inside_the_range_fits_exactly() {
-        assert_eq!(misfit(50, &wanted(Some(10), Some(100))), 0.0);
-        assert_eq!(misfit(50, &wanted(None, None)), 0.0);
+        assert_eq!(misfit(50.0, Some(10), Some(100)), 0.0);
+        assert_eq!(misfit(50.0, None, None), 0.0);
     }
 
     #[test]
     fn an_average_outside_the_range_misfits_by_how_far_relative_to_the_bound() {
-        assert_eq!(misfit(5, &wanted(Some(10), Some(100))), 0.5);
-        assert_eq!(misfit(150, &wanted(Some(10), Some(100))), 0.5);
-        assert!(misfit(300, &wanted(None, Some(100))) > misfit(150, &wanted(None, Some(100))));
+        assert_eq!(misfit(5.0, Some(10), Some(100)), 0.5);
+        assert_eq!(misfit(150.0, Some(10), Some(100)), 0.5);
+        assert!(misfit(300.0, None, Some(100)) > misfit(150.0, None, Some(100)));
     }
 }

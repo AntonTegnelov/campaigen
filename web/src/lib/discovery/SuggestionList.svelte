@@ -63,7 +63,7 @@
 </script>
 
 <section class="panel">
-	<h2>Suggestions</h2>
+	<h2>Twitch suggestions</h2>
 	{#if suggestions}
 		<p class="muted">
 			{#if suggestions.sampling_since}

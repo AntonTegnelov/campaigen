@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select min(started_at) as since, count(*) as \"scans!\" from youtube_scans",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "since",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "scans!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "f4ad683bcf077b9683bd556e42e081bf9f1328bfaafe0c1e2458ee2278143bf6"
+}
