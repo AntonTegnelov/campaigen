@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update youtube_channels set refreshed_at = now() where channel_id = any($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ab68d9b6ebf39d36af1fc43c35b6385e05929e5e0313ac5b4ecee4a449601b21"
+}

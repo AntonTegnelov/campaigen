@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from youtube_videos\n         where channel_id = any($1) and not (video_id = any($2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8060ca19e8e318cde8b1936420b0f045d973451487dc479a3570014702498b0c"
+}

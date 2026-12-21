@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select g.name as group_name, c.id as campaign_id, c.name as campaign_name,\n                  d.languages as \"languages?\", d.min_average_viewers, d.max_average_viewers,\n                  d.min_hours_per_week\n           from campaign_groups g\n           join campaigns c on c.id = g.campaign_id\n           left join discovery_criteria d on d.group_id = g.id\n           where g.organisation_id = $1 and g.id = $2",
+  "query": "select g.name as group_name, c.id as campaign_id, c.name as campaign_name,\n                  d.languages as \"languages?\", d.min_average_viewers, d.max_average_viewers,\n                  d.min_hours_per_week, d.youtube_terms as \"youtube_terms?\",\n                  d.min_average_views, d.max_average_views\n           from campaign_groups g\n           join campaigns c on c.id = g.campaign_id\n           left join discovery_criteria d on d.group_id = g.id\n           where g.organisation_id = $1 and g.id = $2",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,39 @@
             "name": "min_hours_per_week"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "youtube_terms?",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "discovery_criteria",
+            "name": "youtube_terms"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "min_average_views",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "discovery_criteria",
+            "name": "min_average_views"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "max_average_views",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "discovery_criteria",
+            "name": "max_average_views"
+          }
+        }
       }
     ],
     "parameters": {
@@ -94,8 +127,11 @@
       true,
       true,
       true,
+      true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "b12a5b2eaca00cad0fd1e9e7e7957d2759e9d810c717c9408c18249307eb79d3"
+  "hash": "78400d15812644cfa887d24502db051f5580027fd29754a3043adbfcdcfe5442"
 }

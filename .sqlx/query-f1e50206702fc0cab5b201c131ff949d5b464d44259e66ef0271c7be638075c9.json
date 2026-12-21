@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into youtube_channels (channel_id, title) values ($1, $2)\n                     on conflict (channel_id) do update set last_found_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f1e50206702fc0cab5b201c131ff949d5b464d44259e66ef0271c7be638075c9"
+}

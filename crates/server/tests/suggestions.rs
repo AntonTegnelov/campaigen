@@ -23,7 +23,10 @@ fn criteria(
         "languages": languages,
         "min_average_viewers": viewers.0,
         "max_average_viewers": viewers.1,
-        "min_hours_per_week": min_hours
+        "min_hours_per_week": min_hours,
+        "youtube_terms": [],
+        "min_average_views": null,
+        "max_average_views": null
     })
 }
 

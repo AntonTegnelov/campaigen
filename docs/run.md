@@ -71,7 +71,8 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 Phase 5 of [plan.md](plan.md), discovery, split into pull-request-sized tasks. Take them from the top.
 
-1. **YouTube channels in discovery.** The same criteria, sampling and suggestions for YouTube channels, through the YouTube Data API behind the same trait or one beside it, decided when the task starts. It needs a YouTube Data API key (question 7 of `questions.md`); until then it is built and tested against a fake.
+1. **YouTube channels found by search terms.** A group's criteria gain YouTube search terms and a range of average views per video; once a day the server searches each term for the week's most viewed videos and refreshes the channels found with their subscribers and the views of their latest uploads, through a `VideoDirectory` trait and its YouTube Data API adapter (see `decisions.md`). It needs a YouTube Data API key (question 7 of `questions.md`); until then it is built and tested against a fake.
+2. **YouTube channels in the suggestions.** A group's suggestions list the YouTube channels found by its terms, ranked by how well the average views of their latest videos fit its range, with subscribers, uploads a week and last upload; they become leads reached at their YouTube handle, or are dismissed, as Twitch channels are.
 
 When the queue is empty, splitting the next phase of `plan.md` into tasks here is the next task, and the run continues.
 

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select channel_id from youtube_channels\n         where last_found_at > now() - make_interval(days => $1)\n           and (refreshed_at is null or refreshed_at < now() - make_interval(hours => $2))\n         order by refreshed_at nulls first, channel_id\n         limit $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "channel_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "youtube_channels",
+            "name": "channel_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "aed2a8856ce3fafa135d13d630660924cdee28cce5d3c6478707a8423531fc8c"
+}

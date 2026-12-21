@@ -3,7 +3,10 @@
 
 pub mod helix;
 pub mod sampling;
+pub mod scanning;
 pub mod suggestions;
+pub mod videos;
+pub mod youtube;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -45,6 +48,11 @@ pub struct DiscoveryCriteria {
     pub min_average_viewers: Option<u32>,
     pub max_average_viewers: Option<u32>,
     pub min_hours_per_week: Option<u32>,
+    /// What YouTube is searched for, usually the game's name; in the order
+    /// given.
+    pub youtube_terms: Vec<String>,
+    pub min_average_views: Option<u32>,
+    pub max_average_views: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -56,6 +64,10 @@ pub struct DiscoveryCriteriaInput {
     pub min_average_viewers: Option<u32>,
     pub max_average_viewers: Option<u32>,
     pub min_hours_per_week: Option<u32>,
+    #[ts(as = "Vec<String>")]
+    pub youtube_terms: Vec<Name>,
+    pub min_average_views: Option<u32>,
+    pub max_average_views: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -118,7 +130,7 @@ pub enum DirectoryError {
     /// The server has no Twitch application to ask with.
     #[error("no Twitch application is configured on this server")]
     Unavailable,
-    #[error("Twitch could not be reached: {0}")]
+    #[error("the platform could not be asked: {0}")]
     Failed(String),
 }
 
@@ -223,7 +235,8 @@ pub async fn criteria(
     let group = sqlx::query!(
         r#"select g.name as group_name, c.id as campaign_id, c.name as campaign_name,
                   d.languages as "languages?", d.min_average_viewers, d.max_average_viewers,
-                  d.min_hours_per_week
+                  d.min_hours_per_week, d.youtube_terms as "youtube_terms?",
+                  d.min_average_views, d.max_average_views
            from campaign_groups g
            join campaigns c on c.id = g.campaign_id
            left join discovery_criteria d on d.group_id = g.id
@@ -256,14 +269,24 @@ pub async fn criteria(
         min_average_viewers: count(group.min_average_viewers),
         max_average_viewers: count(group.max_average_viewers),
         min_hours_per_week: count(group.min_hours_per_week),
+        youtube_terms: group.youtube_terms.unwrap_or_default(),
+        min_average_views: count(group.min_average_views),
+        max_average_views: count(group.max_average_views),
     })
 }
 
 /// Why the input cannot be a group's criteria, if it cannot.
 fn invalid(input: &DiscoveryCriteriaInput) -> Option<String> {
-    if input.categories.len() > MAX_CRITERIA_ITEMS || input.languages.len() > MAX_CRITERIA_ITEMS {
+    if [
+        input.categories.len(),
+        input.languages.len(),
+        input.youtube_terms.len(),
+    ]
+    .into_iter()
+    .any(|items| items > MAX_CRITERIA_ITEMS)
+    {
         return Some(format!(
-            "A group names at most {MAX_CRITERIA_ITEMS} categories and {MAX_CRITERIA_ITEMS} languages."
+            "A group names at most {MAX_CRITERIA_ITEMS} categories, {MAX_CRITERIA_ITEMS} languages and {MAX_CRITERIA_ITEMS} YouTube search terms."
         ));
     }
     if let (Some(min), Some(max)) = (input.min_average_viewers, input.max_average_viewers)
@@ -271,12 +294,22 @@ fn invalid(input: &DiscoveryCriteriaInput) -> Option<String> {
     {
         return Some("The fewest average viewers is more than the most.".to_owned());
     }
-    let too_many_viewers = [input.min_average_viewers, input.max_average_viewers]
-        .into_iter()
-        .flatten()
-        .any(|viewers| i32::try_from(viewers).is_err());
-    if too_many_viewers {
-        return Some("That is more viewers than any stream has.".to_owned());
+    if let (Some(min), Some(max)) = (input.min_average_views, input.max_average_views)
+        && min > max
+    {
+        return Some("The fewest average views is more than the most.".to_owned());
+    }
+    let too_many = [
+        input.min_average_viewers,
+        input.max_average_viewers,
+        input.min_average_views,
+        input.max_average_views,
+    ]
+    .into_iter()
+    .flatten()
+    .any(|count| i32::try_from(count).is_err());
+    if too_many {
+        return Some("That is more than any stream or video has.".to_owned());
     }
     if input
         .min_hours_per_week
@@ -313,26 +346,42 @@ pub async fn set_criteria(
         .collect();
     languages.sort();
     languages.dedup();
+    let mut youtube_terms: Vec<String> = Vec::new();
+    for term in &input.youtube_terms {
+        let known = youtube_terms
+            .iter()
+            .any(|kept| kept.to_lowercase() == term.as_str().to_lowercase());
+        if !known {
+            youtube_terms.push(term.as_str().to_owned());
+        }
+    }
     let stored =
         |count: Option<u32>| count.map(|value| i32::try_from(value).expect("checked to fit above"));
     let mut tx = db.begin().await?;
     let kept = sqlx::query!(
         "insert into discovery_criteria (group_id, organisation_id, languages,
                                          min_average_viewers, max_average_viewers,
-                                         min_hours_per_week)
-         select g.id, g.organisation_id, $3, $4, $5, $6 from campaign_groups g
+                                         min_hours_per_week, youtube_terms,
+                                         min_average_views, max_average_views)
+         select g.id, g.organisation_id, $3, $4, $5, $6, $7, $8, $9 from campaign_groups g
          where g.organisation_id = $1 and g.id = $2
          on conflict (group_id) do update set
              languages = excluded.languages,
              min_average_viewers = excluded.min_average_viewers,
              max_average_viewers = excluded.max_average_viewers,
-             min_hours_per_week = excluded.min_hours_per_week",
+             min_hours_per_week = excluded.min_hours_per_week,
+             youtube_terms = excluded.youtube_terms,
+             min_average_views = excluded.min_average_views,
+             max_average_views = excluded.max_average_views",
         organisation_id,
         group_id,
         &languages,
         stored(input.min_average_viewers),
         stored(input.max_average_viewers),
-        stored(input.min_hours_per_week)
+        stored(input.min_hours_per_week),
+        &youtube_terms,
+        stored(input.min_average_views),
+        stored(input.max_average_views)
     )
     .execute(&mut *tx)
     .await?;

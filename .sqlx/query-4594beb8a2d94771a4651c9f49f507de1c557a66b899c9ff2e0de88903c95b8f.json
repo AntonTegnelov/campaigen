@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update youtube_scans set finished_at = now() where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4594beb8a2d94771a4651c9f49f507de1c557a66b899c9ff2e0de88903c95b8f"
+}
