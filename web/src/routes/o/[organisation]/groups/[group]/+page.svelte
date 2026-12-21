@@ -19,7 +19,7 @@
 	let error: string | null = $state(null);
 	let busy = $state(false);
 	let saved = $state(false);
-	/** Counts the saves, so the suggestions are read again after each. */
+	/** Counts the saves; the suggestions are read again after each. */
 	let criteriaVersion = $state(0);
 
 	/** The criteria being edited. */
@@ -235,7 +235,9 @@
 		{/if}
 	</form>
 
-	<SuggestionList organisationId={params.organisation} groupId={params.group} {criteriaVersion} />
+	{#key criteriaVersion}
+		<SuggestionList organisationId={params.organisation} groupId={params.group} />
+	{/key}
 {:else if error}
 	<p class="error" role="alert">{error}</p>
 {:else}

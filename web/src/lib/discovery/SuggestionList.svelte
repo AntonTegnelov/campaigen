@@ -8,37 +8,38 @@
 	interface Props {
 		organisationId: string;
 		groupId: string;
-		/** Changes whenever the group's criteria are saved, to read again. */
-		criteriaVersion: number;
 	}
 
-	let { organisationId, groupId, criteriaVersion }: Props = $props();
+	let { organisationId, groupId }: Props = $props();
 
 	let suggestions: Suggestions | null = $state(null);
 	let error: string | null = $state(null);
 	let busy: string | null = $state(null);
+	/** Counts the requests, so only the latest one's answer is shown. */
+	let latest = 0;
 
 	function message(cause: unknown): string {
 		return cause instanceof Error ? cause.message : String(cause);
 	}
 
-	$effect(() => {
-		const organisation = organisationId;
-		const group = groupId;
-		const version = criteriaVersion;
+	async function show(request: Promise<Suggestions>) {
+		latest += 1;
+		const mine = latest;
 		error = null;
-		getSuggestions(organisation, group).then(
-			(loaded) => {
-				if (organisation === organisationId && group === groupId && version === criteriaVersion) {
-					suggestions = loaded;
-				}
-			},
-			(cause: unknown) => {
-				if (organisation === organisationId && group === groupId && version === criteriaVersion) {
-					error = message(cause);
-				}
+		try {
+			const answer = await request;
+			if (mine === latest) {
+				suggestions = answer;
 			}
-		);
+		} catch (cause) {
+			if (mine === latest) {
+				error = message(cause);
+			}
+		}
+	}
+
+	$effect(() => {
+		void show(getSuggestions(organisationId, groupId));
 	});
 
 	async function act(
@@ -46,11 +47,8 @@
 		action: typeof dismissSuggestion | typeof addSuggestionAsLead
 	) {
 		busy = channel.channel_id;
-		error = null;
 		try {
-			suggestions = await action(organisationId, groupId, channel.channel_id);
-		} catch (cause) {
-			error = message(cause);
+			await show(action(organisationId, groupId, channel.channel_id));
 		} finally {
 			busy = null;
 		}
