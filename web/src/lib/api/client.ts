@@ -16,6 +16,7 @@ import type { DeliverableInput } from './generated/DeliverableInput';
 import type { DiscoveryCriteria } from './generated/DiscoveryCriteria';
 import type { DiscoveryCriteriaInput } from './generated/DiscoveryCriteriaInput';
 import type { Suggestions } from './generated/Suggestions';
+import type { YouTubeSuggestions } from './generated/YouTubeSuggestions';
 import type { TwitchCategory } from './generated/TwitchCategory';
 import type { GroupInput } from './generated/GroupInput';
 import type { LedgerEntryInput } from './generated/LedgerEntryInput';
@@ -574,6 +575,47 @@ export function addSuggestionAsLead(
 		organisationPath(
 			organisationId,
 			`/groups/${groupId}/suggestions/${encodeURIComponent(channelId)}/lead`
+		)
+	);
+}
+
+/** The YouTube channels a group's search terms found, best fit first. */
+export function getYouTubeSuggestions(
+	organisationId: string,
+	groupId: string
+): Promise<YouTubeSuggestions> {
+	return sendJson(
+		'GET',
+		organisationPath(organisationId, `/groups/${groupId}/youtube-suggestions`)
+	);
+}
+
+/** Leaves a YouTube channel out of a group's suggestions; returns them. */
+export function dismissYouTubeSuggestion(
+	organisationId: string,
+	groupId: string,
+	channelId: string
+): Promise<YouTubeSuggestions> {
+	return sendJson(
+		'POST',
+		organisationPath(
+			organisationId,
+			`/groups/${groupId}/youtube-suggestions/${encodeURIComponent(channelId)}/dismiss`
+		)
+	);
+}
+
+/** Makes a suggested YouTube channel a contact at stage lead; returns the suggestions. */
+export function addYouTubeSuggestionAsLead(
+	organisationId: string,
+	groupId: string,
+	channelId: string
+): Promise<YouTubeSuggestions> {
+	return sendJson(
+		'POST',
+		organisationPath(
+			organisationId,
+			`/groups/${groupId}/youtube-suggestions/${encodeURIComponent(channelId)}/lead`
 		)
 	);
 }

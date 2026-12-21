@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::{ItemPath, JsonBody, MemberOf};
 use crate::app::AppState;
 use crate::discovery::suggestions::{self, Suggestions};
+use crate::discovery::youtube_suggestions::{self, YouTubeSuggestions};
 use crate::discovery::{self, DiscoveryCriteria, DiscoveryCriteriaInput, TwitchCategory};
 use crate::error::AppError;
 
@@ -25,6 +26,18 @@ pub fn router() -> Router<AppState> {
         .route(
             "/groups/{id}/suggestions/{channel_id}/lead",
             post(add_as_lead),
+        )
+        .route(
+            "/groups/{id}/youtube-suggestions",
+            get(get_youtube_suggestions),
+        )
+        .route(
+            "/groups/{id}/youtube-suggestions/{channel_id}/dismiss",
+            post(dismiss_youtube),
+        )
+        .route(
+            "/groups/{id}/youtube-suggestions/{channel_id}/lead",
+            post(add_youtube_lead),
         )
         .route("/twitch-categories", get(search_categories))
 }
@@ -89,6 +102,42 @@ async fn add_as_lead(
     suggestions::add_as_lead(&state.db, organisation_id, id, &channel_id).await?;
     Ok(Json(
         suggestions::suggestions(&state.db, organisation_id, id).await?,
+    ))
+}
+
+async fn get_youtube_suggestions(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<YouTubeSuggestions>, AppError> {
+    Ok(Json(
+        youtube_suggestions::youtube_suggestions(&state.db, organisation_id, id).await?,
+    ))
+}
+
+/// Leaves the YouTube channel out of the group's suggestions, and returns
+/// them.
+async fn dismiss_youtube(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(SuggestionPath { id, channel_id }): Path<SuggestionPath>,
+) -> Result<Json<YouTubeSuggestions>, AppError> {
+    youtube_suggestions::dismiss(&state.db, organisation_id, id, &channel_id).await?;
+    Ok(Json(
+        youtube_suggestions::youtube_suggestions(&state.db, organisation_id, id).await?,
+    ))
+}
+
+/// Makes the YouTube channel a contact at stage lead, and returns the
+/// group's YouTube suggestions, which now show it as one.
+async fn add_youtube_lead(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(SuggestionPath { id, channel_id }): Path<SuggestionPath>,
+) -> Result<Json<YouTubeSuggestions>, AppError> {
+    youtube_suggestions::add_as_lead(&state.db, organisation_id, id, &channel_id).await?;
+    Ok(Json(
+        youtube_suggestions::youtube_suggestions(&state.db, organisation_id, id).await?,
     ))
 }
 

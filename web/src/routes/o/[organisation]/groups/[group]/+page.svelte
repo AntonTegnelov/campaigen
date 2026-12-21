@@ -9,6 +9,7 @@
 	import type { DiscoveryCriteria } from '#lib/api/generated/DiscoveryCriteria.ts';
 	import type { TwitchCategory } from '#lib/api/generated/TwitchCategory.ts';
 	import SuggestionList from '#lib/discovery/SuggestionList.svelte';
+	import YouTubeSuggestionList from '#lib/discovery/YouTubeSuggestionList.svelte';
 	import { session } from '#lib/session.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -272,6 +273,7 @@
 
 	{#key criteriaVersion}
 		<SuggestionList organisationId={params.organisation} groupId={params.group} />
+		<YouTubeSuggestionList organisationId={params.organisation} groupId={params.group} />
 	{/key}
 {:else if error}
 	<p class="error" role="alert">{error}</p>

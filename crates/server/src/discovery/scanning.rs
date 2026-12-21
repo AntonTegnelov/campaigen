@@ -36,7 +36,7 @@ pub const CHANNELS_PER_SCAN: usize = 1000;
 pub const LATEST_UPLOADS: usize = 10;
 
 /// How long a channel is refreshed after a term last found it.
-const FOUND_DAYS: i32 = 28;
+pub(crate) const FOUND_DAYS: i32 = 28;
 
 /// How long a refresh lasts. Less than a day, so a channel refreshed in
 /// one scan is refreshed again in the next even when that one starts a

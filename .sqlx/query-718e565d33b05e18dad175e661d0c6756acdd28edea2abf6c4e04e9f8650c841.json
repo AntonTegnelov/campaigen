@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.min_average_views, d.max_average_views\n         from campaign_groups g left join discovery_criteria d on d.group_id = g.id\n         where g.organisation_id = $1 and g.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "min_average_views",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "discovery_criteria",
+            "name": "min_average_views"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "max_average_views",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "discovery_criteria",
+            "name": "max_average_views"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "718e565d33b05e18dad175e661d0c6756acdd28edea2abf6c4e04e9f8650c841"
+}

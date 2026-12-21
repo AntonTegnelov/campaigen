@@ -7,6 +7,7 @@ pub mod scanning;
 pub mod suggestions;
 pub mod videos;
 pub mod youtube;
+pub mod youtube_suggestions;
 
 use std::future::Future;
 use std::pin::Pin;
