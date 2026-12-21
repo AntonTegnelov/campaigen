@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select distinct lower(btrim(term)) as \"term!\"\n           from discovery_criteria, unnest(youtube_terms) as term\n           order by 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "term!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "33547ecf03665e90be8c06ae9ab88ea0ffda91f04933fe2c61cb8a8a9dbc7138"
+}

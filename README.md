@@ -49,6 +49,8 @@ Connecting a Gmail account to an organisation also needs, on the same OAuth clie
 
 Connecting a Twitch account, which whispers to contacts are sent from, needs a Twitch application (from the Twitch developer console) with `<PUBLIC_URL>/twitch/callback` as its OAuth redirect URL, given to the server as `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, together with `GRANT_KEY`. The account itself needs a verified phone number to send whispers. Without these the server runs, and connecting Twitch is unavailable. The client id and secret alone are enough for discovery: searching Twitch's categories, and sampling the viewers of the streams in the categories groups look for every fifteen minutes.
 
+Discovery scans YouTube once a day for the search terms groups name, which needs `YOUTUBE_API_KEY`, an API key with the YouTube Data API v3 enabled in a Google Cloud project. Without it the server runs and YouTube is not scanned.
+
 The daily planning run drafts replies to contacts and first messages to leads with Claude, which needs `ANTHROPIC_API_KEY`, an API key from the Claude Console. Without it the server runs, the planning run makes its tasks, and no message is drafted.
 
 ## Access

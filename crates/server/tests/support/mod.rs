@@ -7,6 +7,7 @@
 )]
 
 pub mod directory;
+pub mod videos;
 
 use std::path::Path;
 use std::sync::Arc;

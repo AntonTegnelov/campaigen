@@ -18,6 +18,8 @@ use campaigen_server::channels::helix::{HelixProvider, TwitchEndpoints};
 use campaigen_server::channels::mail::{self, MailProvider, NoMailProvider};
 use campaigen_server::channels::twitch::{self, NoTwitchProvider, TwitchProvider};
 use campaigen_server::discovery::helix::HelixDirectory;
+use campaigen_server::discovery::scanning;
+use campaigen_server::discovery::youtube::{YOUTUBE_API, YouTubeDirectory};
 use campaigen_server::discovery::{NoStreamDirectory, StreamDirectory, sampling};
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
@@ -72,6 +74,10 @@ struct ServeArgs {
     /// planning run makes tasks but drafts no messages.
     #[arg(long, env = "ANTHROPIC_API_KEY", hide_env_values = true)]
     anthropic_api_key: Option<String>,
+    /// The YouTube Data API key discovery searches YouTube with. Without
+    /// it, YouTube is not scanned.
+    #[arg(long, env = "YOUTUBE_API_KEY", hide_env_values = true)]
+    youtube_api_key: Option<String>,
 }
 
 /// How long the server waits between rounds of syncing every mailbox.
@@ -158,6 +164,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
     if let Some(directory) = &directory {
         tokio::spawn(sampling::keep_sampling(db.clone(), Arc::clone(directory)));
     }
+    start_youtube_scanning(&db, &http, args.youtube_api_key.clone());
     let twitch: Arc<dyn TwitchProvider> = if let (Some(key), Some(id), Some(secret)) = (
         &args.grant_key,
         args.twitch_client_id,
@@ -248,6 +255,20 @@ fn stream_directory(http: &reqwest::Client, args: &ServeArgs) -> Option<Arc<dyn 
             "TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET is not set: discovery cannot search Twitch, and no viewers are sampled"
         );
         None
+    }
+}
+
+/// Scans YouTube once a day, when the server has a YouTube Data API key.
+fn start_youtube_scanning(db: &PgPool, http: &reqwest::Client, api_key: Option<String>) {
+    if let Some(key) = api_key {
+        let directory = YouTubeDirectory::new(
+            http.clone(),
+            Url::parse(YOUTUBE_API).expect("the YouTube API's URL is valid"),
+            key,
+        );
+        tokio::spawn(scanning::keep_scanning(db.clone(), Arc::new(directory)));
+    } else {
+        tracing::warn!("YOUTUBE_API_KEY is not set: discovery does not scan YouTube");
     }
 }
 

@@ -20,7 +20,10 @@ fn criteria(categories: &[&str], languages: &[&str], min_viewers: Option<u32>) -
         "languages": languages,
         "min_average_viewers": min_viewers,
         "max_average_viewers": null,
-        "min_hours_per_week": null
+        "min_hours_per_week": null,
+        "youtube_terms": [],
+        "min_average_views": null,
+        "max_average_views": null
     })
 }
 

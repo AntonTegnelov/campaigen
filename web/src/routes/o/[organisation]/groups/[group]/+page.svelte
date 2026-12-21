@@ -29,6 +29,9 @@
 	let minViewers: number | null = $state(null);
 	let maxViewers: number | null = $state(null);
 	let minHours: number | null = $state(null);
+	let youtubeTerms = $state('');
+	let minViews: number | null = $state(null);
+	let maxViews: number | null = $state(null);
 
 	let query = $state('');
 	let found: TwitchCategory[] | null = $state(null);
@@ -49,6 +52,9 @@
 		minViewers = loaded.min_average_viewers;
 		maxViewers = loaded.max_average_viewers;
 		minHours = loaded.min_hours_per_week;
+		youtubeTerms = loaded.youtube_terms.join(', ');
+		minViews = loaded.min_average_views;
+		maxViews = loaded.max_average_views;
 	}
 
 	$effect(() => {
@@ -116,7 +122,13 @@
 					.filter((language) => language !== ''),
 				min_average_viewers: minViewers,
 				max_average_viewers: maxViewers,
-				min_hours_per_week: minHours
+				min_hours_per_week: minHours,
+				youtube_terms: youtubeTerms
+					.split(',')
+					.map((term) => term.trim())
+					.filter((term) => term !== ''),
+				min_average_views: minViews,
+				max_average_views: maxViews
 			});
 			if (organisationId === params.organisation && groupId === params.group) {
 				edit(kept);
@@ -147,7 +159,7 @@
 		>
 	</p>
 	<h1>{criteria.group_name}</h1>
-	<p class="muted">What creators for this group look like on Twitch.</p>
+	<p class="muted">What creators for this group look like on Twitch and YouTube.</p>
 
 	<form class="panel" onsubmit={save}>
 		<fieldset>
@@ -196,6 +208,29 @@
 			<label>
 				Fewest hours streamed a week
 				<input type="number" min="0" max="168" bind:value={minHours} />
+			</label>
+		</div>
+		<label>
+			YouTube search terms
+			<input
+				bind:value={youtubeTerms}
+				placeholder="Aeriasong, cosy roguelike"
+				oninput={() => {
+					saved = false;
+				}}
+			/>
+			<span class="muted"
+				>What YouTube is searched for once a day, usually the game's name; separated by commas.</span
+			>
+		</label>
+		<div class="numbers">
+			<label>
+				Fewest average views a video
+				<input type="number" min="0" bind:value={minViews} />
+			</label>
+			<label>
+				Most average views a video
+				<input type="number" min="0" bind:value={maxViews} />
 			</label>
 		</div>
 		<div class="actions">

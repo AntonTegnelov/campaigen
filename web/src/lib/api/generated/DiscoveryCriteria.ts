@@ -12,4 +12,9 @@ categories: Array<TwitchCategory>,
 /**
  * Twitch's language codes, such as "en"; empty for any language.
  */
-languages: Array<string>, min_average_viewers: number | null, max_average_viewers: number | null, min_hours_per_week: number | null, };
+languages: Array<string>, min_average_viewers: number | null, max_average_viewers: number | null, min_hours_per_week: number | null, 
+/**
+ * What YouTube is searched for, usually the game's name; in the order
+ * given.
+ */
+youtube_terms: Array<string>, min_average_views: number | null, max_average_views: number | null, };

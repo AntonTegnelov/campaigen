@@ -71,7 +71,10 @@ fn criteria() -> Value {
         "languages": ["SV", "en", "en"],
         "min_average_viewers": 50,
         "max_average_viewers": 500,
-        "min_hours_per_week": 6
+        "min_hours_per_week": 6,
+        "youtube_terms": ["Aeriasong", " AERIASONG ", "Aeriasong roguelike"],
+        "min_average_views": 1000,
+        "max_average_views": 50000
     })
 }
 
@@ -129,6 +132,21 @@ async fn criteria_are_kept_with_languages_once_each_and_categories_by_name(db: P
 }
 
 #[sqlx::test]
+async fn youtube_terms_are_kept_once_each_in_the_order_given(db: PgPool) {
+    let studio = studio(&db).await;
+
+    let response = studio.put_criteria(criteria()).await;
+
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    assert_eq!(
+        response.body["youtube_terms"],
+        json!(["Aeriasong", "Aeriasong roguelike"])
+    );
+    assert_eq!(response.body["min_average_views"], 1000);
+    assert_eq!(response.body["max_average_views"], 50000);
+}
+
+#[sqlx::test]
 async fn criteria_replace_the_earlier_ones(db: PgPool) {
     let studio = studio(&db).await;
     studio.put_criteria(criteria()).await;
@@ -137,7 +155,10 @@ async fn criteria_replace_the_earlier_ones(db: PgPool) {
         "languages": [],
         "min_average_viewers": null,
         "max_average_viewers": null,
-        "min_hours_per_week": null
+        "min_hours_per_week": null,
+        "youtube_terms": [],
+        "min_average_views": null,
+        "max_average_views": null
     });
 
     let response = studio.put_criteria(fewer).await;
@@ -146,6 +167,8 @@ async fn criteria_replace_the_earlier_ones(db: PgPool) {
     assert_eq!(response.body["categories"].as_array().unwrap().len(), 1);
     assert_eq!(response.body["languages"], json!([]));
     assert_eq!(response.body["max_average_viewers"], Value::Null);
+    assert_eq!(response.body["youtube_terms"], json!([]));
+    assert_eq!(response.body["max_average_views"], Value::Null);
 }
 
 #[sqlx::test]
@@ -160,7 +183,19 @@ async fn criteria_that_cannot_be_met_are_refused(db: PgPool) {
     let mut not_a_category = criteria();
     not_a_category["categories"] = json!([{ "id": "../x", "name": "Slay" }]);
 
-    for input in [inverted, long_week, not_a_language, not_a_category] {
+    let mut inverted_views = criteria();
+    inverted_views["min_average_views"] = json!(60_000);
+    let mut blank_term = criteria();
+    blank_term["youtube_terms"] = json!(["  "]);
+
+    for input in [
+        inverted,
+        long_week,
+        not_a_language,
+        not_a_category,
+        inverted_views,
+        blank_term,
+    ] {
         let response = studio.put_criteria(input.clone()).await;
 
         assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY, "{input}");
