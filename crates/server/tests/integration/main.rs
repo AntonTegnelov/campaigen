@@ -1,0 +1,40 @@
+//! The server's integration tests, as one program.
+//!
+//! Each file directly under `tests/` would become a program of its own that
+//! links the whole server again. A new test file goes in this folder and is
+//! listed here; a file that is not listed does not run.
+
+mod accounts;
+mod attention;
+mod channels;
+mod claude_agent;
+mod contacts;
+mod contracts;
+mod discord;
+mod discovery;
+mod gmail;
+mod google;
+mod helix;
+mod helix_directory;
+mod inbox;
+mod mail;
+mod mail_connection;
+mod money;
+mod outbound;
+mod phases_groups;
+mod planning;
+mod planning_run;
+mod received_whispers;
+mod sampling;
+mod scanning;
+mod search;
+mod suggestions;
+mod support;
+mod tasks;
+mod timeline;
+mod twitch;
+mod verification;
+mod whispers;
+mod youtube_deliverables;
+mod youtube_directory;
+mod youtube_suggestions;

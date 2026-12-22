@@ -1,9 +1,8 @@
 //! The daily planning run, with a fake planning agent.
 
-mod support;
-
 use std::sync::Mutex;
 
+use crate::support::{Member, Response};
 use axum::http::StatusCode;
 use campaigen_server::accounts::Email;
 use campaigen_server::agents::run::{RunSummary, plan_organisation};
@@ -14,7 +13,6 @@ use campaigen_server::channels::mail::{self, ConnectedMailbox};
 use campaigen_server::channels::twitch::{self, ConnectedTwitchAccount};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::{Member, Response};
 use time::Date;
 use time::macros::date;
 use uuid::Uuid;

@@ -25,6 +25,7 @@ You are done when the definition of done in docs/run.md holds. Then update the "
 ## How to run
 
 1. **Before each task:** `git fetch`, read `questions.md` for answers, and check open pull requests and branches for the task. An existing branch for it is continued, not restarted.
+   Then check the build directory with `du -sm "${CARGO_TARGET_DIR:-target}"`. Cargo never deletes the builds of earlier dependency versions; a current one is about 3 GB. Above 10000 (10 GB), and with no cargo or test program running in any session, run `cargo clean`. The next build then compiles everything once.
 1. **One task, one pull request.** Branch from `develop`, write the test that pins the task's contract first, then the code. Commit small and push often.
 2. **Checks before the pull request is ready**, the same steps `.github/workflows/ci.yml` runs, with `RUSTFLAGS=-D warnings`:
    - `cargo fmt --all --check`
@@ -52,7 +53,7 @@ GitHub Actions does not run on this account, so the checks in "How to run" are r
 
 ## When the environment gets in the way
 
-On a killed process, `ENOSPC` or I/O errors, check `df -h /` and `free -m` first. Run one heavy build at a time. If the disk is full, say so in the report; never delete data to make room.
+On a killed process, `ENOSPC` or I/O errors, check `df -h /` and `free -m` first. Run one heavy build at a time. If the disk is full, say so in the report; never delete data to make room. The build directory is not data: `cargo clean` empties it when nothing is building.
 
 ## When a task cannot be finished as written
 

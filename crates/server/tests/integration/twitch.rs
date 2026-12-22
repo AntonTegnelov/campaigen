@@ -1,9 +1,8 @@
 //! Connecting a Twitch account through Twitch's consent screen.
 
-mod support;
-
 use std::sync::Arc;
 
+use crate::support::{Member, cookie_value};
 use axum::http::StatusCode;
 use campaigen_server::channels::connections::{ConnectionError, ConnectionStart};
 use campaigen_server::channels::twitch::{
@@ -11,7 +10,6 @@ use campaigen_server::channels::twitch::{
 };
 use serde_json::Value;
 use sqlx::PgPool;
-use support::{Member, cookie_value};
 use url::Url;
 
 const PARABEL: &str = "Parabel Game Studio";

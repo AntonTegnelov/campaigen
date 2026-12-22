@@ -15,3 +15,11 @@ all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 missing_errors_doc = "allow"
 module_name_repetitions = "allow"
+
+# Debug information is most of a build's size, and Cargo keeps the old build
+# when the dependencies change. Backtraces still name the server's own lines.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

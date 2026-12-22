@@ -29,6 +29,8 @@ cargo test                     # also regenerates web/src/lib/api/generated
 cargo sqlx prepare --workspace -- --all-targets   # after changing a query
 ```
 
+The integration tests are one program, `crates/server/tests/integration`, so the server is linked once for all of them. A new test file is added to that folder and listed in its `main.rs`. To run one file's tests: `cargo test --test integration contracts::`.
+
 Web app:
 
 ```sh

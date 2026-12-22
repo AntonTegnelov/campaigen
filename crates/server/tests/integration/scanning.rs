@@ -1,12 +1,10 @@
 //! Daily YouTube scans, against a scripted YouTube.
 
-mod support;
-
+use crate::support::directory::studio_with_groups;
+use crate::support::videos::{FakeVideos, PAGE_SIZE, channel, found, video};
 use campaigen_server::discovery::scanning::{LATEST_UPLOADS, PAGES_PER_TERM, scan};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::directory::studio_with_groups;
-use support::videos::{FakeVideos, PAGE_SIZE, channel, found, video};
 
 fn criteria(terms: &[&str]) -> Value {
     json!({

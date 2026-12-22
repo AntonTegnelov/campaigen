@@ -1,15 +1,13 @@
 //! A group's YouTube suggestions: the channels its search terms found,
 //! ranked, and what its members do with them.
 
-mod support;
-
+use crate::support::directory::{Studio, studio_with_groups};
+use crate::support::videos::{FakeVideos, channel, found};
 use axum::http::StatusCode;
 use campaigen_server::discovery::scanning::scan;
 use campaigen_server::discovery::videos::{Video, VideoChannel};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::directory::{Studio, studio_with_groups};
-use support::videos::{FakeVideos, channel, found};
 use time::OffsetDateTime;
 
 fn criteria(terms: &[&str], languages: &[&str], views: (Option<u32>, Option<u32>)) -> Value {
@@ -265,7 +263,7 @@ async fn another_organisations_group_is_not_found(db: PgPool) {
         vec![video("a1", "a", 900, 1, None)],
     )
     .await;
-    let stranger = support::Member::of(&db, &["Other Studio"]).await;
+    let stranger = crate::support::Member::of(&db, &["Other Studio"]).await;
     let other = stranger.organisation("Other Studio").await;
     let group = &studio.groups[0];
 

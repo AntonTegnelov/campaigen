@@ -1,13 +1,11 @@
 //! A group's suggestions: the channels sampling found for it, ranked, and
 //! what its members do with them.
 
-mod support;
-
+use crate::support::directory::{FakeDirectory, Studio, stream, studio_with_groups};
 use axum::http::StatusCode;
 use campaigen_server::discovery::sampling::sample_round;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::directory::{FakeDirectory, Studio, stream, studio_with_groups};
 
 fn criteria(
     categories: &[&str],
@@ -206,7 +204,7 @@ async fn another_organisations_group_is_not_found(db: PgPool) {
     let twitch = FakeDirectory::default();
     twitch.set_live(vec![stream("a", "1", 50, "en")]);
     sample_round(&db, &twitch).await.unwrap();
-    let stranger = support::Member::of(&db, &["Other Studio"]).await;
+    let stranger = crate::support::Member::of(&db, &["Other Studio"]).await;
     let other = stranger.organisation("Other Studio").await;
     let group = &studio.groups[0];
 

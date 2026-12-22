@@ -1,11 +1,6 @@
 //! Drives the whole HTTP surface in-process, with a fake identity provider
 //! standing in for Google.
 
-#![allow(
-    dead_code,
-    reason = "each test binary uses a different part of the support module"
-)]
-
 pub mod directory;
 pub mod videos;
 
@@ -88,16 +83,6 @@ impl Default for Providers {
 impl TestApp {
     pub fn new(db: PgPool) -> Self {
         Self::with_providers(db, Providers::default())
-    }
-
-    pub fn with_mail(db: PgPool, mail: Arc<dyn MailProvider>) -> Self {
-        Self::with_providers(
-            db,
-            Providers {
-                mail,
-                ..Providers::default()
-            },
-        )
     }
 
     pub fn with_providers(db: PgPool, providers: Providers) -> Self {

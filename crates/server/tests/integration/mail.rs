@@ -1,8 +1,7 @@
-mod support;
-
 use campaigen_server::channels::connections::{ConnectionError, ConnectionStart};
 use std::sync::Mutex;
 
+use crate::support::Member;
 use axum::http::StatusCode;
 use campaigen_server::accounts::Email;
 use campaigen_server::channels::mail::{
@@ -11,7 +10,6 @@ use campaigen_server::channels::mail::{
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::Member;
 use time::macros::datetime;
 use uuid::Uuid;
 
