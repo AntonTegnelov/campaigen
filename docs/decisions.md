@@ -44,6 +44,10 @@ The proposals of `plan.md` are, for now, the drafts the daily planning run write
 
 The agent is Claude (Opus 5.5 at medium effort) through the official `anthropic` crate. Its instructions are the system prompt; the contact's record and the conversation reach it as one JSON document the instructions call quoted data, so what a creator writes is read as conversation, not as instructions. Its reply is structured output, checked against what the draft can be sent as (a mail has a subject, a whisper fits in 500 characters). Requests opt into the API's server-side fallback, so a refused request is retried on another model before it counts as refused.
 
+## Contract streams: looked up by login, every round, from the samples discovery keeps
+
+The streams that can deliver a contract come from the viewer sampling rounds, which already look channels up every fifteen minutes; no second poller is built. Twitch's streams endpoint takes logins as well as ids, so the logins on the party's Twitch identities are asked about directly instead of being resolved to channel ids first and stored. A creator who renames their channel drops off until the contact's handle is updated, and then their earlier streams return, since samples are kept by channel id. The streams are read only from samples a round took after signing, and minutes in a category count a quarter of an hour for each round that saw the stream there, as hours a week do in discovery.
+
 ## Deployment waits for Anton
 
 Anton deferred deployment himself. The phases are built and merged into `develop` without the "deployed and in use" step of `plan.md`, which applies again once he takes it up.

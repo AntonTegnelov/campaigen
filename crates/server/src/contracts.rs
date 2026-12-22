@@ -124,6 +124,10 @@ pub struct Contract {
     pub fee: Money,
     pub terms: String,
     pub status: ContractStatus,
+    /// When it was last signed; none unless it is signed.
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[ts(type = "string | null")]
+    pub signed_at: Option<OffsetDateTime>,
     /// Ordered by due date with undated ones last, then by when they were
     /// added.
     pub deliverables: Vec<Deliverable>,
@@ -200,6 +204,7 @@ struct ContractRow {
     currency: String,
     terms: String,
     status: String,
+    signed_at: Option<OffsetDateTime>,
 }
 
 struct DeliverableRow {
@@ -233,7 +238,7 @@ async fn read(
         ContractRow,
         "select c.id, c.party_id, p.name as party_name, c.group_id, g.name as group_name,
                 g.campaign_id, ca.name as campaign_name, ca.starts_on as campaign_starts_on,
-                b.name as brand_name, c.fee_minor, c.currency, c.terms, c.status
+                b.name as brand_name, c.fee_minor, c.currency, c.terms, c.status, c.signed_at
          from contracts c
          join parties p on p.id = c.party_id
          join campaign_groups g on g.id = c.group_id
@@ -307,6 +312,7 @@ async fn read(
                 },
                 terms: row.terms,
                 status: ContractStatus::stored(&row.status),
+                signed_at: row.signed_at,
                 deliverables: own
                     .into_iter()
                     .map(|(deliverable, _)| deliverable)
@@ -412,8 +418,8 @@ pub async fn create(
     check_fee(&input.fee)?;
     sqlx::query!(
         "insert into contracts
-             (organisation_id, party_id, group_id, fee_minor, currency, terms, status)
-         values ($1, $2, $3, $4, $5, $6, $7)",
+             (organisation_id, party_id, group_id, fee_minor, currency, terms, status, signed_at)
+         values ($1, $2, $3, $4, $5, $6, $7, case when $7 = 'signed' then now() end)",
         organisation_id,
         input.party_id,
         input.group_id,
@@ -437,7 +443,8 @@ pub async fn update(
     check_fee(&input.fee)?;
     let updated = sqlx::query!(
         "update contracts
-         set party_id = $3, group_id = $4, fee_minor = $5, currency = $6, terms = $7, status = $8
+         set party_id = $3, group_id = $4, fee_minor = $5, currency = $6, terms = $7, status = $8,
+             signed_at = case when $8 = 'signed' then coalesce(signed_at, now()) end
          where organisation_id = $1 and id = $2",
         organisation_id,
         id,

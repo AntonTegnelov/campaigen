@@ -10,6 +10,7 @@ use campaigen_server::discovery::{
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::macros::datetime;
 
 use super::{Member, Response};
 
@@ -21,12 +22,13 @@ pub struct FakeDirectory {
     pub categories: Vec<TwitchCategory>,
     /// Who is live now, in any order.
     pub live: Mutex<Vec<LiveStream>>,
-    /// Every ask, as "category <id> <languages> <after>" or
-    /// "channels <ids>".
+    /// Every ask, as "category <id> <languages> <after>", "channels <ids>"
+    /// or "logins <logins>".
     pub asks: Mutex<Vec<String>>,
 }
 
-/// A stream with only what the tests set apart.
+/// A stream with only what the tests set apart; a channel has one
+/// broadcast, which started on 10 March 2027 at noon.
 pub fn stream(channel: &str, category: &str, viewers: u32, language: &str) -> LiveStream {
     LiveStream {
         channel_id: channel.to_owned(),
@@ -37,6 +39,8 @@ pub fn stream(channel: &str, category: &str, viewers: u32, language: &str) -> Li
         category_id: category.to_owned(),
         category_name: format!("Category {category}"),
         title: format!("{channel} plays"),
+        stream_id: format!("{channel}-broadcast"),
+        started_at: datetime!(2027-03-10 12:00 UTC),
     }
 }
 
@@ -120,6 +124,22 @@ impl StreamDirectory for FakeDirectory {
             .unwrap()
             .iter()
             .filter(|stream| channel_ids.contains(&stream.channel_id))
+            .cloned()
+            .collect();
+        Box::pin(async move { Ok(live) })
+    }
+
+    fn live_logins<'a>(&'a self, logins: &'a [String]) -> DirectoryFuture<'a, Vec<LiveStream>> {
+        self.asks
+            .lock()
+            .unwrap()
+            .push(format!("logins {}", logins.join(",")));
+        let live = self
+            .live
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|stream| logins.contains(&stream.login))
             .cloned()
             .collect();
         Box::pin(async move { Ok(live) })

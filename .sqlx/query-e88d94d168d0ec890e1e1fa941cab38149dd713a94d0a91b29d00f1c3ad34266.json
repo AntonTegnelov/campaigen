@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select distinct lower(i.handle) as \"login!\"\n           from contracts c\n           join party_identities i on i.party_id = c.party_id and i.channel = 'twitch'\n           where c.status = 'signed'\n             and lower(i.handle) ~ '^[a-z0-9_]{1,25}$'\n             and exists (select 1 from deliverables d\n                         where d.contract_id = c.id and d.status = 'pending')\n           order by 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "login!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e88d94d168d0ec890e1e1fa941cab38149dd713a94d0a91b29d00f1c3ad34266"
+}

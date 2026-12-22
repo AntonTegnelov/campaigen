@@ -11,6 +11,7 @@ import type { DiscordFiling } from './generated/DiscordFiling';
 import type { DiscordPaste } from './generated/DiscordPaste';
 import type { PastePreview } from './generated/PastePreview';
 import type { ContractBoard } from './generated/ContractBoard';
+import type { ContractStreams } from './generated/ContractStreams';
 import type { ContractInput } from './generated/ContractInput';
 import type { DeliverableInput } from './generated/DeliverableInput';
 import type { DiscoveryCriteria } from './generated/DiscoveryCriteria';
@@ -577,6 +578,14 @@ export function addSuggestionAsLead(
 			`/groups/${groupId}/suggestions/${encodeURIComponent(channelId)}/lead`
 		)
 	);
+}
+
+/** The Twitch streams a contract's party made since it was signed, latest first. */
+export function getContractStreams(
+	organisationId: string,
+	contractId: string
+): Promise<ContractStreams> {
+	return sendJson('GET', organisationPath(organisationId, `/contracts/${contractId}/streams`));
 }
 
 /** The YouTube channels a group's search terms found, best fit first. */

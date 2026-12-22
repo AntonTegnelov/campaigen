@@ -8,6 +8,7 @@ use super::{ItemPath, JsonBody, MemberOf};
 use crate::app::AppState;
 use crate::contracts::{self, Contract, ContractBoard, ContractInput, DeliverableInput};
 use crate::error::AppError;
+use crate::verification::{self, ContractStreams};
 
 /// Routes relative to `/api/v1/organisations/{organisation_id}`. Every
 /// change answers with the refreshed contract board.
@@ -19,6 +20,7 @@ pub fn router() -> Router<AppState> {
             put(update_contract).delete(delete_contract),
         )
         .route("/contracts/{id}/deliverables", post(add_deliverable))
+        .route("/contracts/{id}/streams", get(streams_of_contract))
         .route(
             "/deliverables/{id}",
             put(update_deliverable).delete(delete_deliverable),
@@ -47,6 +49,16 @@ async fn contracts_of_party(
 ) -> Result<Json<Vec<Contract>>, AppError> {
     Ok(Json(
         contracts::of_party(&state.db, organisation_id, id).await?,
+    ))
+}
+
+async fn streams_of_contract(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<ContractStreams>, AppError> {
+    Ok(Json(
+        verification::contract_streams(&state.db, organisation_id, id).await?,
     ))
 }
 
