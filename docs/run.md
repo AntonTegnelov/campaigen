@@ -76,8 +76,13 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 Phase 7 of [plan.md](plan.md), ads, split into pull-request-sized tasks. Take them from the top.
 
 1. **Google Ads accounts behind an ad platform trait.** The `ads` module with an `AdPlatform` trait that reads cost per ad campaign per day, and Google Ads as its first implementation, tested against a fake Google Ads API on localhost answering in the documented shapes. A member connects a Google Ads account from the Budget page through Google's consent (scope `adwords`), its refresh token sealed under `GRANT_KEY` as mailboxes are; the platform is a party kept off the pipeline, the counterparty of its spend. The live run waits for question 9.
-2. **Spend into the ledger.** A member links each Google Ads campaign to the brand, campaign or group it is charged to (through the external references table). Once a day the server reads the last days' cost of linked campaigns and writes it to the ledger as advertising, in the account's currency; a day Google revises later gets a correcting entry that points at the first, so the ledger stays append-only. Spend shows against the budget lines it falls under.
-3. **Budget changes as approved proposals.** A daily budget change for a linked Google Ads campaign is proposed (by a member, or by the planning agent from spend against the budget line) and waits in the inbox; the server applies it through the API only when a member approves it, with the same claim and recheck as drafts.
+2. **Spend into the ledger.** A member links each Google Ads campaign to the brand, campaign or group it is charged to. Once a day the server reads each linked campaign's cost per day and writes it to the ledger as advertising, in the account's currency.
+   - It reads from the last day it has read, less the days Google may still revise, so an interruption of any length loses nothing.
+   - Each entry it writes is kept with its ad account, ad campaign and day, in the same transaction, and a day has one original entry.
+   - A revised day gets a correction of the newest entry of that day's chain, for the difference from the chain's sum, and keeps the target of the entry it corrects. A changed link applies only to days not recorded yet.
+   - These entries have no member who recorded them: `recorded_by` becomes optional, and the entry names the ad account as its source.
+   - Spend is compared with the planned amounts per brand, campaign or group, as the budget overview does; a budget line has no cost category, so spend is not matched to single lines.
+3. **Budget changes as approved proposals.** A daily budget change for a linked Google Ads campaign is proposed (by a member, or by the planning agent from the spend and planned amounts of the campaign's target) and waits in the inbox; the server applies it through the API only when a member approves it, with the same claim and recheck as drafts. A budget several ad campaigns share is not changed from Campaigen, and the member is told why.
 
 One task of phase 6 is left, and it waits for phase 8:
 
