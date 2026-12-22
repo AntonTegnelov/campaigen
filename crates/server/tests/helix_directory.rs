@@ -9,7 +9,7 @@ use axum::{Form, Json, Router};
 use campaigen_server::channels::helix::TwitchEndpoints;
 use campaigen_server::discovery::helix::HelixDirectory;
 use campaigen_server::discovery::{
-    DirectoryError, LiveStream, StreamDirectory, StreamPage, TwitchCategory,
+    Archive, DirectoryError, LiveStream, StreamDirectory, StreamPage, TwitchCategory,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -110,12 +110,46 @@ async fn streams(State(twitch): State<Shared>, RawQuery(query): RawQuery) -> Jso
     }))
 }
 
+/// Answers every video listing with one past broadcast and a highlight,
+/// keeping the query.
+async fn videos(State(twitch): State<Shared>, RawQuery(query): RawQuery) -> Json<Value> {
+    twitch
+        .lock()
+        .unwrap()
+        .stream_asks
+        .push(query.unwrap_or_default());
+    Json(json!({
+        "data": [
+            {
+                "id": "335921245", "stream_id": "40001", "user_id": "141981764",
+                "user_login": "twitchdev", "user_name": "TwitchDev", "title": "Climbing",
+                "description": "", "created_at": "2027-03-10T12:00:05Z",
+                "published_at": "2027-03-10T12:00:05Z",
+                "url": "https://www.twitch.tv/videos/335921245", "thumbnail_url": "",
+                "viewable": "public", "view_count": 1863, "language": "en", "type": "archive",
+                "duration": "3h8m33s", "muted_segments": null
+            },
+            {
+                "id": "335921246", "stream_id": null, "user_id": "141981764",
+                "user_login": "twitchdev", "user_name": "TwitchDev", "title": "Best of",
+                "description": "", "created_at": "2027-03-01T12:00:00Z",
+                "published_at": "2027-03-01T12:00:00Z",
+                "url": "https://www.twitch.tv/videos/335921246", "thumbnail_url": "",
+                "viewable": "public", "view_count": 10, "language": "en", "type": "archive",
+                "duration": "1h0m0s", "muted_segments": null
+            }
+        ],
+        "pagination": {}
+    }))
+}
+
 async fn start(twitch: Twitch) -> (Shared, HelixDirectory) {
     let shared = Arc::new(Mutex::new(twitch));
     let router = Router::new()
         .route("/oauth2/token", post(token))
         .route("/helix/search/categories", get(search))
         .route("/helix/streams", get(streams))
+        .route("/helix/videos", get(videos))
         .with_state(Arc::clone(&shared));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
@@ -258,5 +292,34 @@ async fn channels_are_asked_about_by_login_too() {
     assert_eq!(
         twitch.lock().unwrap().stream_asks,
         ["first=100&user_login=twitchdev&user_login=yara"]
+    );
+}
+
+#[tokio::test]
+async fn a_channels_past_broadcasts_name_the_streams_they_record() {
+    let (twitch, directory) = start(Twitch::default()).await;
+
+    let archives = directory.archives("141981764").await.unwrap();
+
+    assert_eq!(
+        archives,
+        [
+            Archive {
+                video_id: "335921245".to_owned(),
+                stream_id: Some("40001".to_owned()),
+                url: "https://www.twitch.tv/videos/335921245".to_owned(),
+                created_at: datetime!(2027-03-10 12:00:05 UTC),
+            },
+            Archive {
+                video_id: "335921246".to_owned(),
+                stream_id: None,
+                url: "https://www.twitch.tv/videos/335921246".to_owned(),
+                created_at: datetime!(2027-03-01 12:00 UTC),
+            }
+        ]
+    );
+    assert_eq!(
+        twitch.lock().unwrap().stream_asks,
+        ["user_id=141981764&type=archive&first=100"]
     );
 }

@@ -26,6 +26,13 @@
 		);
 	});
 
+	/** A time into a broadcast, such as "0:45:00". */
+	function at(seconds: number): string {
+		const hours = Math.floor(seconds / 3600);
+		const minutes = String(Math.floor(seconds / 60) % 60).padStart(2, '0');
+		return `${String(hours)}:${minutes}:${String(seconds % 60).padStart(2, '0')}`;
+	}
+
 	function played(category: PlayedCategory): string {
 		const hours = Math.floor(category.minutes / 60);
 		const minutes = category.minutes % 60;
@@ -43,7 +50,9 @@
 {:else if found}
 	<p class="muted">
 		While a deliverable is pending, the contact's Twitch channel is looked up every 15 minutes, so
-		times played are counted in steps of 15 minutes.
+		times played are counted in steps of 15 minutes. Once a stream ends, its past broadcast is
+		linked when the channel keeps one; Twitch keeps them for 7 days at least, longer for some
+		channels.
 	</p>
 	{#if found.streams.length === 0}
 		<p class="muted">No stream seen since signing.</p>
@@ -57,6 +66,7 @@
 						<th scope="col">Played</th>
 						<th scope="col" class="number">Average viewers</th>
 						<th scope="col" class="number">Peak viewers</th>
+						<th scope="col">Past broadcast</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -70,11 +80,26 @@
 							<td>{formatDateTime(stream.last_seen)}</td>
 							<td>
 								{#each stream.categories as category (category.category_id)}
-									<div>{played(category)}</div>
+									<div>
+										{played(category)}
+										{#each category.vod_links as link (link.url)}
+											<a href={link.url} rel="external noreferrer">from {at(link.from_seconds)}</a>
+										{/each}
+									</div>
 								{/each}
 							</td>
 							<td class="number">{whole.format(stream.average_viewers)}</td>
 							<td class="number">{whole.format(stream.peak_viewers)}</td>
+							<td>
+								{#if stream.vod}
+									<a href={stream.vod.url} rel="external noreferrer">Watch</a>
+									<div class="muted">
+										kept at least until {formatDateTime(stream.vod.kept_until)}
+									</div>
+								{:else}
+									<span class="muted">None yet</span>
+								{/if}
+							</td>
 						</tr>
 					{/each}
 				</tbody>

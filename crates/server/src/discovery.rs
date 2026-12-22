@@ -156,6 +156,16 @@ pub struct LiveStream {
     pub started_at: OffsetDateTime,
 }
 
+/// A past broadcast Twitch keeps of a channel's stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Archive {
+    pub video_id: String,
+    /// The stream it records.
+    pub stream_id: Option<String>,
+    pub url: String,
+    pub created_at: OffsetDateTime,
+}
+
 /// One page of the live streams in a category, most watched first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamPage {
@@ -193,6 +203,9 @@ pub trait StreamDirectory: Send + Sync {
     /// The live streams of those of the channels with these logins that are
     /// live, for at most [`MAX_CHANNELS_PER_ASK`] logins.
     fn live_logins<'a>(&'a self, logins: &'a [String]) -> DirectoryFuture<'a, Vec<LiveStream>>;
+
+    /// The latest past broadcasts the channel keeps, newest first.
+    fn archives<'a>(&'a self, channel_id: &'a str) -> DirectoryFuture<'a, Vec<Archive>>;
 }
 
 /// The directory of a server without a Twitch application.
@@ -223,6 +236,10 @@ impl StreamDirectory for NoStreamDirectory {
     }
 
     fn live_logins<'a>(&'a self, _logins: &'a [String]) -> DirectoryFuture<'a, Vec<LiveStream>> {
+        Box::pin(async { Err(DirectoryError::Unavailable) })
+    }
+
+    fn archives<'a>(&'a self, _channel_id: &'a str) -> DirectoryFuture<'a, Vec<Archive>> {
         Box::pin(async { Err(DirectoryError::Unavailable) })
     }
 }

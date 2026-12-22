@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select c.id as contract_id, s.stream_id as \"stream_id!\",\n                  s.started_at as \"started_at!\", r.started_at as round_started_at,\n                  s.category_name\n           from contracts c\n           join party_identities i on i.party_id = c.party_id and i.channel = 'twitch'\n           join tracked_channels t on t.login = lower(i.handle)\n           join stream_samples s on s.channel_id = t.channel_id\n           join sampling_rounds r on r.id = s.round_id\n           where c.id = any($1) and s.stream_id is not null and r.started_at >= c.signed_at\n             and s.category_id in (select g.category_id from discovery_categories g\n                                   where g.group_id = c.group_id)\n           order by c.id, s.started_at, s.stream_id, r.started_at",
+  "query": "select c.id as contract_id, s.stream_id as \"stream_id!\",\n                  s.started_at as \"started_at!\", r.started_at as round_started_at,\n                  s.category_name, v.url as \"vod_url?\"\n           from contracts c\n           join party_identities i on i.party_id = c.party_id and i.channel = 'twitch'\n           join tracked_channels t on t.login = lower(i.handle)\n           join stream_samples s on s.channel_id = t.channel_id\n           join sampling_rounds r on r.id = s.round_id\n           left join stream_vods v on v.stream_id = s.stream_id\n           where c.id = any($1) and s.stream_id is not null and r.started_at >= c.signed_at\n             and s.category_id in (select g.category_id from discovery_categories g\n                                   where g.group_id = c.group_id)\n           order by c.id, s.started_at, s.stream_id, r.started_at",
   "describe": {
     "columns": [
       {
@@ -57,6 +57,17 @@
             "name": "category_name"
           }
         }
+      },
+      {
+        "ordinal": 5,
+        "name": "vod_url?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stream_vods",
+            "name": "url"
+          }
+        }
       }
     ],
     "parameters": {
@@ -69,8 +80,9 @@
       true,
       true,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "4553b99ae0bde0cb02e45880a23245c8365f81ead48da22442a9042fca3d90a0"
+  "hash": "9eb11227993e7d3298d7d8a7eeeff881ff6296dd3f32b281690426610bb57510"
 }

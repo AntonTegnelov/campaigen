@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select distinct s.channel_id, s.stream_id as \"stream_id!\"\n           from stream_samples s\n           join tracked_channels t on t.channel_id = s.channel_id\n           join sampling_rounds r on r.id = s.round_id\n           where t.login = any($1) and s.stream_id is not null\n             and r.started_at > now() - make_interval(days => $3)\n             and not exists (select 1 from stream_vods v where v.stream_id = s.stream_id)\n             and not exists (select 1 from stream_samples l\n                             where l.round_id = $2 and l.channel_id = s.channel_id\n                               and l.stream_id = s.stream_id)\n           order by s.channel_id, 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "channel_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stream_samples",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "stream_id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stream_samples",
+            "name": "stream_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "8ad2cf19735cf8868f473210e62852888cd10a3ce46815a5755cf1d758923f56"
+}
