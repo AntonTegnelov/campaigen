@@ -49,6 +49,9 @@ pub trait VodClipper: Send + Sync {
 /// How many times clipping a stretch fails before its clip is lost.
 pub const MAX_CLIP_ATTEMPTS: i32 = 8;
 
+/// How long clipping one stretch may take.
+pub const CLIP_TIMEOUT: std::time::Duration = std::time::Duration::from_hours(2);
+
 /// How often the server clips the clips that wait.
 pub const CLIP_PERIOD: std::time::Duration = std::time::Duration::from_mins(15);
 
@@ -81,7 +84,9 @@ pub enum ClipState {
     },
 }
 
-/// Leaves a clip waiting for each stretch, for `deliverable_id`.
+/// Leaves a clip waiting for each stretch, for `deliverable_id`, in place
+/// of the clips it had from being confirmed before: those are left without
+/// a deliverable, for the next round to delete with their objects.
 ///
 /// # Errors
 ///
@@ -96,6 +101,12 @@ pub async fn leave_waiting(
     deliverable_id: Uuid,
     stretches: &[Stretch],
 ) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "update evidence_clips set deliverable_id = null where deliverable_id = $1",
+        deliverable_id
+    )
+    .execute(&mut *tx)
+    .await?;
     for stretch in stretches {
         sqlx::query!(
             "insert into evidence_clips

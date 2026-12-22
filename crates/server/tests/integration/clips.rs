@@ -5,6 +5,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use campaigen_server::clips::ytdlp::YtDlp;
@@ -267,6 +268,44 @@ async fn a_clip_waits_while_the_past_broadcast_is_not_found_yet(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn confirming_again_after_setting_it_back_to_pending_replaces_its_clips(db: PgPool) {
+    let confirmed = Confirmed::new(&db, true).await;
+    let clipper = FakeClipper::default();
+    confirmed.clip_round(&db, &clipper).await;
+    let first = confirmed.clips().await[0]["id"].clone();
+    confirmed
+        .deal
+        .call(
+            "PUT",
+            &format!("/deliverables/{}", confirmed.deliverable),
+            Some(json!({
+                "description": "Two hours of Aeriasong",
+                "kind": "stream",
+                "duration_minutes": 120,
+                "due": { "kind": "unscheduled" },
+                "status": "pending",
+                "evidence": ""
+            })),
+        )
+        .await;
+
+    confirmed
+        .deal
+        .call(
+            "POST",
+            &format!("/deliverables/{}/confirm", confirmed.deliverable),
+            None,
+        )
+        .await;
+    let round = confirmed.clip_round(&db, &clipper).await;
+
+    assert_eq!((round.deleted, round.kept), (1, 1), "{round:?}");
+    let clips = confirmed.clips().await;
+    assert_eq!(clips.len(), 1, "{clips:?}");
+    assert_ne!(clips[0]["id"], first);
+}
+
+#[sqlx::test]
 async fn deleting_a_deliverable_deletes_its_clips_and_their_videos(db: PgPool) {
     let confirmed = Confirmed::new(&db, true).await;
     let clipper = FakeClipper::default();
@@ -318,7 +357,7 @@ async fn yt_dlp_is_asked_for_only_the_stretch_into_the_clips_file() {
     std::fs::create_dir_all(&into).unwrap();
     let into = into.join("clip.mp4");
 
-    YtDlp::new(fake_yt_dlp(None))
+    YtDlp::new(fake_yt_dlp(None), Duration::from_secs(60))
         .clip("https://www.twitch.tv/videos/77", 2700, 3600, &into)
         .await
         .unwrap();
@@ -341,13 +380,57 @@ async fn yt_dlp_is_asked_for_only_the_stretch_into_the_clips_file() {
 async fn what_yt_dlp_says_when_it_fails_is_why_clipping_failed() {
     let into = scratch_dir().join("clip.mp4");
 
-    let failure = YtDlp::new(fake_yt_dlp(Some("ERROR: Video unavailable")))
-        .clip("https://www.twitch.tv/videos/77", 0, 60, &into)
-        .await
-        .unwrap_err();
+    let failure = YtDlp::new(
+        fake_yt_dlp(Some("ERROR: Video unavailable")),
+        Duration::from_secs(60),
+    )
+    .clip("https://www.twitch.tv/videos/77", 0, 60, &into)
+    .await
+    .unwrap_err();
 
     assert_eq!(
         failure.to_string(),
         "yt-dlp exit status: 1: ERROR: Video unavailable"
+    );
+}
+
+#[tokio::test]
+async fn a_clip_that_takes_too_long_stops_yt_dlp_and_what_it_started() {
+    let dir = scratch_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let program = dir.join("yt-dlp");
+    let started = dir.join("started");
+    std::fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\nsleep 300 &\necho $! > '{}'\nwait\n",
+            started.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let failure = YtDlp::new(program, Duration::from_secs(2))
+        .clip(
+            "https://www.twitch.tv/videos/77",
+            0,
+            60,
+            &dir.join("clip.mp4"),
+        )
+        .await
+        .unwrap_err();
+
+    assert!(
+        failure.to_string().starts_with("yt-dlp took longer than"),
+        "{failure}"
+    );
+    let child = std::fs::read_to_string(&started).unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    // Once killed it is gone, or a zombie until it is reaped.
+    let state = std::fs::read_to_string(format!("/proc/{}/stat", child.trim()))
+        .map(|stat| stat.rsplit(") ").next().unwrap().chars().next().unwrap());
+    assert!(
+        state.is_err() || state.as_ref().is_ok_and(|state| *state == 'Z'),
+        "the download yt-dlp started still runs: {state:?}"
     );
 }

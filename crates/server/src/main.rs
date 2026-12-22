@@ -291,7 +291,7 @@ fn start_clipping(db: &PgPool, store: &Arc<dyn ObjectStore>, yt_dlp: Option<Path
     if let Some(program) = yt_dlp {
         tokio::spawn(clips::keep_clipping(
             db.clone(),
-            Arc::new(YtDlp::new(program)),
+            Arc::new(YtDlp::new(program, clips::CLIP_TIMEOUT)),
             Arc::clone(store),
             std::env::temp_dir().join("campaigen-clips"),
         ));

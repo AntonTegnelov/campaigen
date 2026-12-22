@@ -3,27 +3,27 @@
 //! the creator showed.
 
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::Duration;
 
 use tokio::process::Command;
 
 use super::{ClipError, ClipFuture, VodClipper};
 
-/// How long one clip may take before yt-dlp is stopped.
-const CLIP_TIMEOUT: Duration = Duration::from_hours(2);
-
 /// How much of what yt-dlp says on failure is kept, from the end.
 const KEPT_OUTPUT: usize = 500;
 
 pub struct YtDlp {
     program: PathBuf,
+    timeout: Duration,
 }
 
 impl YtDlp {
-    /// Runs yt-dlp as `program`.
+    /// Runs yt-dlp as `program`, stopping a clip that takes longer than
+    /// `timeout`.
     #[must_use]
-    pub fn new(program: PathBuf) -> Self {
-        Self { program }
+    pub fn new(program: PathBuf, timeout: Duration) -> Self {
+        Self { program, timeout }
     }
 }
 
@@ -36,7 +36,9 @@ impl VodClipper for YtDlp {
         into: &'a Path,
     ) -> ClipFuture<'a> {
         Box::pin(async move {
-            let run = Command::new(&self.program)
+            // In a process group of its own, so the ffmpeg it starts is
+            // stopped with it.
+            let child = Command::new(&self.program)
                 .args([
                     "--quiet",
                     "--no-warnings",
@@ -51,12 +53,24 @@ impl VodClipper for YtDlp {
                 ])
                 .arg(into)
                 .args(["--", vod_url])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .process_group(0)
                 .kill_on_drop(true)
-                .output();
-            let output = tokio::time::timeout(CLIP_TIMEOUT, run)
-                .await
-                .map_err(|_| ClipError(format!("yt-dlp took longer than {CLIP_TIMEOUT:?}")))?
+                .spawn()
                 .map_err(|error| ClipError(format!("yt-dlp could not run: {error}")))?;
+            let group = child.id().expect("a child just spawned has an id");
+            let Ok(waited) = tokio::time::timeout(self.timeout, child.wait_with_output()).await
+            else {
+                stop_group(group).await;
+                return Err(ClipError(format!(
+                    "yt-dlp took longer than {:?}",
+                    self.timeout
+                )));
+            };
+            let output =
+                waited.map_err(|error| ClipError(format!("yt-dlp could not run: {error}")))?;
             if output.status.success() {
                 Ok(())
             } else {
@@ -74,5 +88,16 @@ impl VodClipper for YtDlp {
                 )))
             }
         })
+    }
+}
+
+/// Kills every process in the process group `group`.
+async fn stop_group(group: u32) {
+    let killed = Command::new("kill")
+        .args(["-s", "KILL", "--", &format!("-{group}")])
+        .status()
+        .await;
+    if !killed.is_ok_and(|status| status.success()) {
+        tracing::warn!(group, "stopping a clip that took too long failed");
     }
 }
