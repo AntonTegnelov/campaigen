@@ -240,3 +240,42 @@ async fn another_organisations_contract_is_not_found(db: PgPool) {
 
     assert_eq!(response.status, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test]
+async fn only_handles_shaped_like_a_twitch_login_are_asked_about(db: PgPool) {
+    let studio = Deal::new(&db, &[]).await;
+    studio.contract("signed", "pending").await;
+    let ola = studio
+        .call(
+            "POST",
+            "/parties",
+            Some(json!({
+                "kind": "person", "name": "Ola", "notes": "", "pipeline_stage": null,
+                "identities": [{ "channel": "twitch", "handle": "twitch.tv/ola plays" }]
+            })),
+        )
+        .await;
+    let mut contract = studio.contract_input("signed");
+    contract["party_id"] = ola["id"].clone();
+    let board = studio.call("POST", "/contracts", Some(contract)).await;
+    let id = board["contracts"].as_array().unwrap().last().unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    studio
+        .call(
+            "POST",
+            &format!("/contracts/{id}/deliverables"),
+            Some(json!({
+                "description": "A stream", "duration_minutes": null,
+                "due": { "kind": "unscheduled" }, "status": "pending", "evidence": ""
+            })),
+        )
+        .await;
+    let twitch = FakeDirectory::default();
+
+    let summary = sample_round(&db, &twitch).await.unwrap();
+
+    assert_eq!(summary.contracted, 1);
+    assert_eq!(twitch.asks(), ["logins yara_login"]);
+}

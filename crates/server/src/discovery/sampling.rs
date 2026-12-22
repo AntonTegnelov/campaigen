@@ -261,13 +261,16 @@ async fn sample_tracked_channels(
 }
 
 /// The Twitch logins of the parties with a signed contract that has a
-/// deliverable still pending.
+/// deliverable still pending. A handle is free text, and Twitch refuses a
+/// whole ask over one malformed login, so only handles shaped like a login
+/// are asked about.
 async fn contracted_logins(db: &PgPool) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar!(
         r#"select distinct lower(i.handle) as "login!"
            from contracts c
            join party_identities i on i.party_id = c.party_id and i.channel = 'twitch'
            where c.status = 'signed'
+             and lower(i.handle) ~ '^[a-z0-9_]{1,25}$'
              and exists (select 1 from deliverables d
                          where d.contract_id = c.id and d.status = 'pending')
            order by 1"#
