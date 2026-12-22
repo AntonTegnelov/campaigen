@@ -193,7 +193,7 @@ Found while planning; they shape the phases.
 - **Deliverable checks on Twitch are cheap without watching video.** Polling the creator's live stream during the contract window records which game they played and for how long. VOD review (transcript and sampled frames, checked by the LLM against the terms) is the second step, for terms like "showed the store page". Twitch deletes VODs after 7 to 60 days, so evidence is clipped and kept when checked.
 - **Discord.** A bot only sees servers it is in and DMs sent to the bot itself. Reading a person's own DMs needs a self-bot, which breaks Discord's terms and risks the account. Options: talk to creators through a studio bot, or forward and paste conversations in by hand.
 - **Email.** Gmail API for read and send. A Google OAuth app in "testing" status has refresh tokens that expire after 7 days; a Google Workspace domain (internal app) or app verification avoids that.
-- **Google Ads.** The Ads API needs a developer token approved by Google; reading spend comes before managing it.
+- **Google Ads.** The Ads API reads production accounts only once the Google Cloud project has at least Explorer access (question 9 of [questions.md](questions.md)); reading spend comes before managing it.
 
 ## Phases
 
