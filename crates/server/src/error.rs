@@ -14,6 +14,7 @@ use crate::discovery::suggestions::LeadError;
 use crate::discovery::{DirectoryError, DiscoveryError};
 use crate::money::MoneyError;
 use crate::planning::PlanningError;
+use crate::verification::ConfirmError;
 
 /// Errors a request handler can end with. Internal details are logged here
 /// and never sent to the client.
@@ -201,6 +202,18 @@ impl From<ContactsError> for AppError {
                 "This contact cannot be deleted while it has contracts or recorded spend.",
             ),
             ContactsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<ConfirmError> for AppError {
+    fn from(error: ConfirmError) -> Self {
+        match error {
+            ConfirmError::NotFound => Self::NotFound,
+            ConfirmError::NothingProposed => {
+                Self::Conflict("The streams no longer propose anything for this deliverable.")
+            }
+            ConfirmError::Database(error) => Self::Database(error),
         }
     }
 }

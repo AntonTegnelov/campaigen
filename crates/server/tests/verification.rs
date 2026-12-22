@@ -1,15 +1,19 @@
-//! The streams of creators under contract: looked up every sampling round
-//! while a deliverable is pending, and listed with their contract.
+//! Deliverable verification: the streams of creators under contract,
+//! looked up every sampling round while a deliverable is pending and listed
+//! with their contract, and what they propose for its deliverables.
 
 mod support;
 
 use axum::http::StatusCode;
+use campaigen_server::attention;
 use campaigen_server::discovery::LiveStream;
 use campaigen_server::discovery::sampling::sample_round;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use support::directory::{FakeDirectory, Studio, stream, studio_with_groups};
 use time::macros::datetime;
+use time::{Date, Duration, OffsetDateTime};
+use uuid::Uuid;
 
 fn criteria(categories: &[&str]) -> Value {
     json!({
@@ -78,8 +82,17 @@ impl Deal {
         })
     }
 
-    /// Makes a contract with Yara with one deliverable, and returns its id.
+    /// Makes a contract with Yara with one deliverable of 120 minutes, and
+    /// returns its id.
     async fn contract(&self, status: &str, deliverable: &str) -> String {
+        self.contract_due(status, deliverable, json!({ "kind": "unscheduled" }))
+            .await
+            .0
+    }
+
+    /// Like [`Deal::contract`], due as `due` says; returns the ids of the
+    /// contract and the deliverable.
+    async fn contract_due(&self, status: &str, deliverable: &str, due: Value) -> (String, String) {
         let board = self
             .call("POST", "/contracts", Some(self.contract_input(status)))
             .await;
@@ -87,19 +100,52 @@ impl Deal {
             .as_str()
             .unwrap()
             .to_owned();
-        self.call(
-            "POST",
-            &format!("/contracts/{id}/deliverables"),
-            Some(json!({
-                "description": "Two hours of Aeriasong",
-                "duration_minutes": 120,
-                "due": { "kind": "unscheduled" },
-                "status": deliverable,
-                "evidence": ""
-            })),
-        )
-        .await;
-        id
+        let board = self
+            .call(
+                "POST",
+                &format!("/contracts/{id}/deliverables"),
+                Some(json!({
+                    "description": "Two hours of Aeriasong",
+                    "duration_minutes": 120,
+                    "due": due,
+                    "status": deliverable,
+                    "evidence": ""
+                })),
+            )
+            .await;
+        let contract = board["contracts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|contract| contract["id"] == id.as_str())
+            .unwrap();
+        let deliverable = contract["deliverables"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        (id, deliverable)
+    }
+
+    fn organisation_id(&self) -> Uuid {
+        self.studio
+            .organisation
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+
+    /// What the streams propose on `today`.
+    async fn proposals(&self, db: &PgPool, today: Date) -> Vec<Value> {
+        let attention = attention::of_organisation(db, self.organisation_id(), today)
+            .await
+            .unwrap();
+        serde_json::to_value(attention.proposals)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone()
     }
 
     async fn set_status(&self, contract: &str, status: &str) {
@@ -278,4 +324,136 @@ async fn only_handles_shaped_like_a_twitch_login_are_asked_about(db: PgPool) {
 
     assert_eq!(summary.contracted, 1);
     assert_eq!(twitch.asks(), ["logins yara_login"]);
+}
+
+fn today() -> Date {
+    OffsetDateTime::now_utc().date()
+}
+
+fn on(date: Date) -> Value {
+    json!({ "kind": "date", "on": date.to_string() })
+}
+
+/// Samples Yara live in `category` for `rounds` rounds.
+async fn stream_rounds(db: &PgPool, category: &str, rounds: usize) {
+    let twitch = FakeDirectory::default();
+    twitch.set_live(vec![yara("b1", category, 30)]);
+    for _ in 0..rounds {
+        sample_round(db, &twitch).await.unwrap();
+    }
+}
+
+#[sqlx::test]
+async fn enough_minutes_in_the_groups_categories_propose_a_deliverable_verified(db: PgPool) {
+    let studio = Deal::new(&db, &["1"]).await;
+    let (_, deliverable) = studio
+        .contract_due("signed", "pending", on(today() + Duration::days(30)))
+        .await;
+    stream_rounds(&db, "2", 8).await;
+    let elsewhere = studio.proposals(&db, today()).await;
+    stream_rounds(&db, "1", 8).await;
+
+    let proposals = studio.proposals(&db, today()).await;
+
+    assert!(elsewhere.is_empty(), "{elsewhere:?}");
+    assert_eq!(proposals.len(), 1, "{proposals:?}");
+    assert_eq!(proposals[0]["deliverable_id"], deliverable.as_str());
+    assert_eq!(proposals[0]["proposed"], "verified");
+    assert_eq!(
+        (
+            proposals[0]["minutes_streamed"].clone(),
+            proposals[0]["minutes_needed"].clone()
+        ),
+        (json!(120), json!(120))
+    );
+    let evidence = proposals[0]["evidence"].as_str().unwrap();
+    assert!(
+        evidence
+            .contains("Twitch stream b1 started 2027-03-10 12:00 UTC: 120 minutes of Category 1"),
+        "{evidence}"
+    );
+}
+
+#[sqlx::test]
+async fn an_overdue_deliverable_without_its_minutes_by_then_is_proposed_missed(db: PgPool) {
+    let studio = Deal::new(&db, &["1"]).await;
+    let yesterday = today() - Duration::days(1);
+    let (_, overdue) = studio
+        .contract_due("signed", "pending", on(yesterday))
+        .await;
+    studio
+        .contract_due("signed", "pending", on(today() + Duration::days(1)))
+        .await;
+    stream_rounds(&db, "1", 3).await;
+
+    let proposals = studio.proposals(&db, today()).await;
+
+    assert_eq!(proposals.len(), 1, "{proposals:?}");
+    assert_eq!(proposals[0]["deliverable_id"], overdue.as_str());
+    assert_eq!(proposals[0]["proposed"], "missed");
+    assert_eq!(proposals[0]["minutes_streamed"], 0);
+}
+
+#[sqlx::test]
+async fn a_group_without_categories_proposes_nothing(db: PgPool) {
+    let studio = Deal::new(&db, &[]).await;
+    studio
+        .contract_due("signed", "pending", on(today() - Duration::days(1)))
+        .await;
+    stream_rounds(&db, "1", 8).await;
+
+    let proposals = studio.proposals(&db, today()).await;
+
+    assert!(proposals.is_empty(), "{proposals:?}");
+}
+
+#[sqlx::test]
+async fn confirming_a_proposal_sets_the_deliverable_with_its_evidence_once(db: PgPool) {
+    let studio = Deal::new(&db, &["1"]).await;
+    let (_, deliverable) = studio
+        .contract_due("signed", "pending", on(today() + Duration::days(30)))
+        .await;
+    stream_rounds(&db, "1", 8).await;
+    let path = format!(
+        "{}/deliverables/{deliverable}/confirm",
+        studio.studio.organisation
+    );
+
+    let first = studio.studio.member.call("POST", &path, None).await;
+    let again = studio.studio.member.call("POST", &path, None).await;
+
+    assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+    assert_eq!(first.body["proposals"], json!([]));
+    assert_eq!(again.status, StatusCode::CONFLICT);
+    let board = studio.call("GET", "/contracts", None).await;
+    let confirmed = &board["contracts"][0]["deliverables"][0];
+    assert_eq!(confirmed["status"], "verified");
+    assert!(
+        confirmed["evidence"]
+            .as_str()
+            .unwrap()
+            .starts_with("Streamed 120 of 120 minutes"),
+        "{confirmed}"
+    );
+}
+
+#[sqlx::test]
+async fn another_organisations_deliverable_cannot_be_confirmed(db: PgPool) {
+    let studio = Deal::new(&db, &["1"]).await;
+    let (_, deliverable) = studio
+        .contract_due("signed", "pending", on(today() + Duration::days(30)))
+        .await;
+    stream_rounds(&db, "1", 8).await;
+    let stranger = support::Member::of(&db, &["Other Studio"]).await;
+    let other = stranger.organisation("Other Studio").await;
+
+    let response = stranger
+        .call(
+            "POST",
+            &format!("{other}/deliverables/{deliverable}/confirm"),
+            None,
+        )
+        .await;
+
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
 }

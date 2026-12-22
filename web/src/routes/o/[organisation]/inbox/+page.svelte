@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import {
+		confirmDeliverableProposal,
 		deleteMailDraft,
 		deleteWhisperDraft,
 		getAttention,
@@ -13,6 +14,7 @@
 		updateWhisperDraft
 	} from '#lib/api/client.ts';
 	import type { Attention } from '#lib/api/generated/Attention.ts';
+	import type { DeliverableProposal } from '#lib/api/generated/DeliverableProposal.ts';
 	import type { InboxItem } from '#lib/api/generated/InboxItem.ts';
 	import type { MailboxSummary } from '#lib/api/generated/MailboxSummary.ts';
 	import type { MailDraftInput } from '#lib/api/generated/MailDraftInput.ts';
@@ -148,6 +150,16 @@
 	function stopEditing() {
 		editing = null;
 	}
+
+	function confirmProposal(proposal: DeliverableProposal) {
+		const outcome = proposal.proposed === 'verified' ? 'delivered' : 'missed';
+		if (!confirm(`Mark "${proposal.description}" for ${proposal.party_name} as ${outcome}?`)) {
+			return;
+		}
+		void change((organisationId) =>
+			confirmDeliverableProposal(organisationId, proposal.deliverable_id)
+		);
+	}
 </script>
 
 {#if !organisation}
@@ -166,6 +178,7 @@
 		{@const nothing =
 			attention.unanswered.length === 0 &&
 			attention.deliverables_due.length === 0 &&
+			attention.proposals.length === 0 &&
 			attention.not_contacted.length === 0}
 		<section class="attention" aria-label="Needs attention">
 			<h2>Needs attention</h2>
@@ -173,6 +186,28 @@
 				<p class="muted">Nothing needs attention.</p>
 			{/if}
 			<ul>
+				{#each attention.proposals as proposal (proposal.deliverable_id)}
+					<li>
+						<a
+							href={resolve('/o/[organisation]/contracts', {
+								organisation: params.organisation
+							})}>{proposal.description}</a
+						>
+						for {proposal.party_name}
+						<span class="muted"
+							>looks {proposal.proposed === 'verified' ? 'delivered' : 'missed'}: {proposal.minutes_streamed}
+							of {proposal.minutes_needed} minutes streamed in the group's categories</span
+						>
+						<button
+							type="button"
+							class="link"
+							disabled={busy}
+							onclick={() => {
+								confirmProposal(proposal);
+							}}>Mark {proposal.proposed === 'verified' ? 'delivered' : 'missed'}</button
+						>
+					</li>
+				{/each}
 				{#each attention.deliverables_due as due (due.deliverable_id)}
 					<li>
 						<a

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update deliverables set status = $3, evidence = $4\n         where organisation_id = $1 and id = $2 and status = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a3b16e832264020ef9f0068e1d46c9a1ae879ae28382e0a8f95dd3ee21f19475"
+}

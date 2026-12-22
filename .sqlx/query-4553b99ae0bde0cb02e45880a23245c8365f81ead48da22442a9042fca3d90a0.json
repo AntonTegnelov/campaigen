@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select c.id as contract_id, s.stream_id as \"stream_id!\",\n                  s.started_at as \"started_at!\", r.started_at as round_started_at,\n                  s.category_name\n           from contracts c\n           join party_identities i on i.party_id = c.party_id and i.channel = 'twitch'\n           join tracked_channels t on t.login = lower(i.handle)\n           join stream_samples s on s.channel_id = t.channel_id\n           join sampling_rounds r on r.id = s.round_id\n           where c.id = any($1) and s.stream_id is not null and r.started_at >= c.signed_at\n             and s.category_id in (select g.category_id from discovery_categories g\n                                   where g.group_id = c.group_id)\n           order by c.id, s.started_at, s.stream_id, r.started_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "contract_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "contracts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "stream_id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stream_samples",
+            "name": "stream_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "started_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "stream_samples",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "round_started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "sampling_rounds",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "category_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stream_samples",
+            "name": "category_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "4553b99ae0bde0cb02e45880a23245c8365f81ead48da22442a9042fca3d90a0"
+}

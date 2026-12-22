@@ -2,10 +2,12 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::{ItemPath, JsonBody, MemberOf};
 use crate::app::AppState;
+use crate::attention::{self, Attention};
 use crate::contracts::{self, Contract, ContractBoard, ContractInput, DeliverableInput};
 use crate::error::AppError;
 use crate::verification::{self, ContractStreams};
@@ -21,6 +23,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/contracts/{id}/deliverables", post(add_deliverable))
         .route("/contracts/{id}/streams", get(streams_of_contract))
+        .route("/deliverables/{id}/confirm", post(confirm_proposal))
         .route(
             "/deliverables/{id}",
             put(update_deliverable).delete(delete_deliverable),
@@ -59,6 +62,20 @@ async fn streams_of_contract(
 ) -> Result<Json<ContractStreams>, AppError> {
     Ok(Json(
         verification::contract_streams(&state.db, organisation_id, id).await?,
+    ))
+}
+
+/// Confirms what the streams propose for a deliverable, and answers with
+/// what needs attention afterwards, by the server's UTC date.
+async fn confirm_proposal(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Attention>, AppError> {
+    let today = OffsetDateTime::now_utc().date();
+    verification::confirm_proposal(&state.db, organisation_id, id, today).await?;
+    Ok(Json(
+        attention::of_organisation(&state.db, organisation_id, today).await?,
     ))
 }
 
