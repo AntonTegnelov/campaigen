@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select channel_id from youtube_channels\n             where channel_id = $1 or lower(handle) = lower('@' || ltrim($1, '@'))\n             limit 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "channel_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "youtube_channels",
+            "name": "channel_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3a54fd19ee94d3420a2aed7908eed90c8d74331e007c6e6233023879be9437bf"
+}

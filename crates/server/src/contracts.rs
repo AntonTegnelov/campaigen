@@ -49,6 +49,38 @@ impl ContractStatus {
     }
 }
 
+/// What a deliverable is, which decides how it can be checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DeliverableKind {
+    /// Checked by the minutes sampled on Twitch, when it has a length.
+    Stream,
+    /// Checked by the uploads kept from YouTube.
+    Video,
+    Other,
+}
+
+impl DeliverableKind {
+    const ALL: [Self; 3] = [Self::Stream, Self::Video, Self::Other];
+
+    /// The value stored in the database, matching the serialized name.
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Stream => "stream",
+            Self::Video => "video",
+            Self::Other => "other",
+        }
+    }
+
+    fn stored(raw: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.as_str() == raw)
+            .expect("a check constraint keeps stored kinds known")
+    }
+}
+
 /// Whether a deliverable has been checked, and how the check came out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -88,6 +120,7 @@ pub struct Deliverable {
     pub id: Uuid,
     /// What the party is to do.
     pub description: String,
+    pub kind: DeliverableKind,
     /// For how long, when the agreement says.
     pub duration_minutes: Option<Minutes>,
     pub due: Due,
@@ -103,6 +136,7 @@ pub struct Deliverable {
 pub struct DeliverableInput {
     #[ts(as = "String")]
     pub description: Name,
+    pub kind: DeliverableKind,
     pub duration_minutes: Option<Minutes>,
     pub due: Due,
     pub status: DeliverableStatus,
@@ -211,6 +245,7 @@ struct DeliverableRow {
     id: Uuid,
     contract_id: Uuid,
     description: String,
+    kind: String,
     duration_minutes: Option<i32>,
     due_on: Option<Date>,
     due_day: Option<i32>,
@@ -254,7 +289,7 @@ async fn read(
     .await?;
     let deliverable_rows = sqlx::query_as!(
         DeliverableRow,
-        "select d.id, d.contract_id, d.description, d.duration_minutes, d.due_on, d.due_day,
+        "select d.id, d.contract_id, d.description, d.kind, d.duration_minutes, d.due_on, d.due_day,
                 d.status, d.evidence, d.created_at
          from deliverables d join contracts c on c.id = d.contract_id
          where d.organisation_id = $1
@@ -275,6 +310,7 @@ async fn read(
         let deliverable = Deliverable {
             id: row.id,
             description: row.description,
+            kind: DeliverableKind::stored(&row.kind),
             duration_minutes: row.duration_minutes.map(stored_minutes),
             due,
             due_on: due.falls_on(starts_on[&row.contract_id]),
@@ -488,8 +524,8 @@ pub async fn add_deliverable(
     sqlx::query!(
         "insert into deliverables
              (organisation_id, contract_id, description, duration_minutes, due_on, due_day,
-              status, evidence)
-         values ($1, $2, $3, $4, $5, $6, $7, $8)",
+              status, evidence, kind)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         organisation_id,
         contract_id,
         input.description.as_str(),
@@ -499,7 +535,8 @@ pub async fn add_deliverable(
         due_on,
         due_day,
         input.status.as_str(),
-        input.evidence.as_str()
+        input.evidence.as_str(),
+        input.kind.as_str()
     )
     .execute(db)
     .await
@@ -517,7 +554,7 @@ pub async fn update_deliverable(
     let updated = sqlx::query!(
         "update deliverables
          set description = $3, duration_minutes = $4, due_on = $5, due_day = $6, status = $7,
-             evidence = $8
+             evidence = $8, kind = $9
          where organisation_id = $1 and id = $2",
         organisation_id,
         id,
@@ -528,7 +565,8 @@ pub async fn update_deliverable(
         due_on,
         due_day,
         input.status.as_str(),
-        input.evidence.as_str()
+        input.evidence.as_str(),
+        input.kind.as_str()
     )
     .execute(db)
     .await?;
@@ -565,6 +603,10 @@ mod tests {
         for status in ContractStatus::ALL {
             assert_eq!(serde_json::to_value(status).unwrap(), status.as_str());
             assert_eq!(ContractStatus::stored(status.as_str()), status);
+        }
+        for kind in DeliverableKind::ALL {
+            assert_eq!(serde_json::to_value(kind).unwrap(), kind.as_str());
+            assert_eq!(DeliverableKind::stored(kind.as_str()), kind);
         }
         for status in DeliverableStatus::ALL {
             assert_eq!(serde_json::to_value(status).unwrap(), status.as_str());

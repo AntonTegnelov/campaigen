@@ -94,6 +94,7 @@ fn money(amount_minor: i64, currency: &str) -> Value {
 fn deliverable(description: &str, due: Value) -> Value {
     let mut deliverable = json!({
         "description": description,
+        "kind": "other",
         "duration_minutes": null,
         "status": "pending",
         "evidence": ""
@@ -262,6 +263,7 @@ async fn a_deliverable_is_verified_with_its_evidence(db: PgPool) {
         .unwrap();
     let verified = json!({
         "description": "Stream the demo",
+        "kind": "stream",
         "duration_minutes": 120,
         "due": { "kind": "unscheduled" },
         "status": "verified",
@@ -274,6 +276,7 @@ async fn a_deliverable_is_verified_with_its_evidence(db: PgPool) {
     let shown = &board.body["contracts"][0]["deliverables"][0];
     assert_eq!(shown["status"], "verified");
     assert_eq!(shown["duration_minutes"], 120);
+    assert_eq!(shown["kind"], "stream");
     assert_eq!(
         shown["evidence"],
         "https://vods.example/123 from 0:10 to 2:15"

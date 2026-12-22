@@ -23,7 +23,7 @@ pub struct FakeVideos {
     /// Search terms and playlists YouTube fails to answer for.
     pub failing: Vec<String>,
     /// Every ask, as "search <term> <page or ->", "channels <ids>",
-    /// "uploads <playlist>" or "videos <ids>".
+    /// "handle <handle>", "uploads <playlist>" or "videos <ids>".
     pub asks: Mutex<Vec<String>>,
 }
 
@@ -52,6 +52,7 @@ pub fn video(id: &str, channel: &str, views: u64) -> Video {
         video_id: id.to_owned(),
         channel_id: channel.to_owned(),
         title: format!("{id} title"),
+        description: String::new(),
         published_at: datetime!(2026-12-01 12:00 UTC),
         views,
         language: Some("en".to_owned()),
@@ -109,6 +110,24 @@ impl VideoDirectory for FakeVideos {
             .filter(|channel| channel_ids.contains(&channel.channel_id))
             .cloned()
             .collect();
+        Box::pin(async move { Ok(known) })
+    }
+
+    fn channel_by_handle<'a>(
+        &'a self,
+        handle: &'a str,
+    ) -> DirectoryFuture<'a, Option<VideoChannel>> {
+        self.ask(format!("handle {handle}"));
+        let known = self
+            .channels
+            .iter()
+            .find(|channel| {
+                channel
+                    .handle
+                    .as_deref()
+                    .is_some_and(|known| known.eq_ignore_ascii_case(handle))
+            })
+            .cloned();
         Box::pin(async move { Ok(known) })
     }
 

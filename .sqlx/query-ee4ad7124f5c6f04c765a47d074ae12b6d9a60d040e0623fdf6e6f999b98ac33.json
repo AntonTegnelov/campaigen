@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select distinct btrim(i.handle) as \"handle!\"\n           from contracts c\n           join party_identities i on i.party_id = c.party_id and i.channel = 'youtube'\n           where c.status = 'signed'\n             and exists (select 1 from deliverables d\n                         where d.contract_id = c.id and d.status = 'pending'\n                           and d.kind = 'video')\n           order by 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "handle!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ee4ad7124f5c6f04c765a47d074ae12b6d9a60d040e0623fdf6e6f999b98ac33"
+}

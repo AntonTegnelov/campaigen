@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select c.id as contract_id, u.video_id, u.title, u.description, u.published_at,\n                  d.youtube_terms\n           from contracts c\n           join discovery_criteria d on d.group_id = c.group_id\n           join party_identities i on i.party_id = c.party_id and i.channel = 'youtube'\n           join youtube_channels y\n             on y.channel_id = btrim(i.handle)\n                or lower(y.handle) = lower('@' || ltrim(btrim(i.handle), '@'))\n           join youtube_uploads u on u.channel_id = y.channel_id\n           where c.organisation_id = $1 and c.status = 'signed'\n             and u.published_at >= c.signed_at\n           order by c.id, u.published_at, u.video_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "contract_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "contracts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "video_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "youtube_uploads",
+            "name": "video_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "youtube_uploads",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "youtube_uploads",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "published_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "youtube_uploads",
+            "name": "published_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "youtube_terms",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "discovery_criteria",
+            "name": "youtube_terms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "33c392f273101f6513a018152cc751a2b249aef94d214d17e325ce5030c8eb94"
+}

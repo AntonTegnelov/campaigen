@@ -31,6 +31,7 @@ fn video(id: &str, channel: &str, views: u64, days_ago: i64, language: Option<&s
         video_id: id.to_owned(),
         channel_id: channel.to_owned(),
         title: format!("{id} title"),
+        description: String::new(),
         published_at: OffsetDateTime::now_utc() - time::Duration::days(days_ago),
         views,
         language: language.map(str::to_owned),

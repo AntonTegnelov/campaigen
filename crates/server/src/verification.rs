@@ -14,7 +14,9 @@ use time::{Date, Duration, OffsetDateTime};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::contracts::{self, Contract, ContractsError, DeliverableStatus};
+use crate::contracts::{
+    self, Contract, ContractsError, Deliverable, DeliverableKind, DeliverableStatus,
+};
 use crate::discovery::sampling::{SAMPLING_PERIOD, VOD_DAYS};
 
 fn period_minutes() -> u32 {
@@ -250,9 +252,11 @@ pub async fn contract_streams(
     Ok(ContractStreams { signed_at, streams })
 }
 
-/// A pending deliverable the streams since signing decide: verified once
-/// they hold its minutes in the group's categories before it is due, missed
-/// once it is overdue without them.
+/// A pending deliverable what the party did since signing decides. A stream
+/// with a length is verified once the streams hold its minutes in the
+/// group's categories before it is due, and missed once it is overdue
+/// without them. A video is verified by an upload to YouTube before it is
+/// due that names one of the group's search terms.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct DeliverableProposal {
@@ -263,11 +267,109 @@ pub struct DeliverableProposal {
     pub description: String,
     /// Verified or missed.
     pub proposed: DeliverableStatus,
-    pub minutes_needed: u16,
-    /// In the group's categories, since signing and before it was due.
-    pub minutes_streamed: u32,
+    pub measure: ProposalMeasure,
     /// What confirming the proposal writes as the deliverable's evidence.
     pub evidence: String,
+}
+
+/// What a proposal goes by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum ProposalMeasure {
+    Minutes {
+        needed: u16,
+        /// In the group's categories, since signing and before it was due.
+        streamed: u32,
+    },
+    Upload {
+        title: String,
+        url: String,
+        /// The search term it names.
+        term: String,
+    },
+}
+
+/// An upload to the party's YouTube channel since signing that names one of
+/// the group's search terms.
+struct MatchingUpload {
+    title: String,
+    url: String,
+    published_at: OffsetDateTime,
+    term: String,
+}
+
+/// The words of `text`, lower-case: its runs of letters and digits.
+fn words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// The first of `terms` that `title` or `description` names as whole words,
+/// in order and whatever their case, as the term's words joined by spaces.
+fn named_term(terms: &[String], title: &str, description: &str) -> Option<String> {
+    let texts = [words(title), words(description)];
+    terms
+        .iter()
+        .map(|term| words(term))
+        .find(|term| {
+            !term.is_empty()
+                && texts
+                    .iter()
+                    .any(|text| text.windows(term.len()).any(|run| run == term.as_slice()))
+        })
+        .map(|term| term.join(" "))
+}
+
+/// The uploads that name one of their group's search terms, per signed
+/// contract of the organisation, earliest first.
+async fn matching_uploads(
+    db: &PgPool,
+    organisation_id: Uuid,
+) -> Result<HashMap<Uuid, Vec<MatchingUpload>>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"select c.id as contract_id, u.video_id, u.title, u.description, u.published_at,
+                  d.youtube_terms
+           from contracts c
+           join discovery_criteria d on d.group_id = c.group_id
+           join party_identities i on i.party_id = c.party_id and i.channel = 'youtube'
+           join youtube_channels y
+             on y.channel_id = btrim(i.handle)
+                or lower(y.handle) = lower('@' || ltrim(btrim(i.handle), '@'))
+           join youtube_uploads u on u.channel_id = y.channel_id
+           where c.organisation_id = $1 and c.status = 'signed'
+             and u.published_at >= c.signed_at
+           order by c.id, u.published_at, u.video_id"#,
+        organisation_id
+    )
+    .fetch_all(db)
+    .await?;
+    let mut uploads: HashMap<Uuid, Vec<MatchingUpload>> = HashMap::new();
+    let mut last: Option<(Uuid, String)> = None;
+    for row in rows {
+        // A party may give the same channel by its id and by its handle.
+        let key = (row.contract_id, row.video_id);
+        if last.as_ref() == Some(&key) {
+            continue;
+        }
+        let Some(term) = named_term(&row.youtube_terms, &row.title, &row.description) else {
+            last = Some(key);
+            continue;
+        };
+        uploads
+            .entry(row.contract_id)
+            .or_default()
+            .push(MatchingUpload {
+                title: row.title,
+                url: format!("https://www.youtube.com/watch?v={}", key.1),
+                published_at: row.published_at,
+                term,
+            });
+        last = Some(key);
+    }
+    Ok(uploads)
 }
 
 /// A broadcast's samples in a contract's group categories.
@@ -446,17 +548,23 @@ fn sampled_throughout(
     i64::try_from(held).expect("a small count") * 10 >= expected * 9
 }
 
-/// What the streams since signing propose for the pending deliverables with
-/// a length of `contracts` (the organisation's), on `today`. A deliverable
-/// is proposed only when its contract is signed and can be checked: the
-/// group names Twitch categories and the party has a Twitch login.
+/// What the party did since signing proposes for the pending deliverables
+/// of `contracts` (the organisation's), on `today`.
 ///
-/// A contract's deliverables share its streams: in the order they are due,
-/// each pending or verified one takes the earliest minutes no earlier one
-/// took, from before the end of its due day. A deliverable is proposed as
-/// delivered once it takes its minutes, and as missed once it is overdue
-/// without them, provided sampling ran through the time from signing to
-/// its due day.
+/// A stream with a length is checked by the streams when the group
+/// names Twitch categories and the party has a Twitch login. A contract's
+/// deliverables share its streams: in the order they are due, each pending
+/// or verified one takes the earliest minutes no earlier one took, from
+/// before the end of its due day. It is proposed as delivered once it takes
+/// its minutes, and as missed once it is overdue without them, provided
+/// sampling ran through the time from signing to its due day.
+///
+/// A video is checked by the party's YouTube uploads: in the same order,
+/// each pending or verified one takes the earliest upload naming one of the
+/// group's search terms that no earlier one took, from before the end of
+/// its due day, and is proposed as delivered once it takes one. It is never
+/// proposed as missed, since the scan reads only a channel's latest
+/// uploads.
 ///
 /// # Errors
 ///
@@ -472,6 +580,7 @@ pub async fn proposals(
     today: Date,
 ) -> Result<Vec<DeliverableProposal>, sqlx::Error> {
     let streams = counted_streams(db, organisation_id).await?;
+    let uploads = matching_uploads(db, organisation_id).await?;
     let earliest_signing = contracts
         .iter()
         .filter(|contract| streams.contains_key(&contract.id))
@@ -491,50 +600,54 @@ pub async fn proposals(
     };
     let mut proposals = Vec::new();
     for contract in contracts {
-        let Some(streams) = streams.get(&contract.id) else {
+        let no_uploads = Vec::new();
+        let uploads = uploads.get(&contract.id).unwrap_or(&no_uploads);
+        let mut uploads_taken = vec![false; uploads.len()];
+        let Some(signed_at) = contract.signed_at else {
             continue;
         };
-        let signed_at = contract
-            .signed_at
-            .expect("a check keeps a signed contract's signing time");
+        let no_streams = Vec::new();
+        let checkable = streams.get(&contract.id);
+        let streams = checkable.unwrap_or(&no_streams);
         let looks = looks_of(streams);
         let mut taken = vec![false; looks.len()];
         for deliverable in &contract.deliverables {
-            let Some(needed) = deliverable.duration_minutes else {
-                continue;
-            };
             if deliverable.status == DeliverableStatus::Missed {
                 continue;
             }
             let due_end = deliverable
                 .due_on
                 .map(|due_on| due_on.midnight().assume_utc() + Duration::days(1));
+            if deliverable.kind == DeliverableKind::Video {
+                let upload = (0..uploads.len()).find(|index| {
+                    !uploads_taken[*index]
+                        && due_end.is_none_or(|until| uploads[*index].published_at < until)
+                });
+                let Some(index) = upload else {
+                    continue;
+                };
+                uploads_taken[index] = true;
+                if deliverable.status == DeliverableStatus::Pending {
+                    proposals.push(upload_proposal(contract, deliverable, &uploads[index]));
+                }
+                continue;
+            }
+            let (DeliverableKind::Stream, Some(needed), true) = (
+                deliverable.kind,
+                deliverable.duration_minutes,
+                checkable.is_some(),
+            ) else {
+                continue;
+            };
             let chosen = take(&looks, &mut taken, due_end, needed.get());
             if deliverable.status != DeliverableStatus::Pending {
                 continue;
             }
             let needed = needed.get();
             let streamed = u32::try_from(chosen.len()).expect("a small count") * period_minutes();
-            let overdue = deliverable.due_on.is_some_and(|due_on| due_on < today);
-            let (proposed, summary) = if streamed >= u32::from(needed) {
-                (
-                    DeliverableStatus::Verified,
-                    format!(
-                        "Streamed {streamed} of {needed} minutes in the group's categories, sampled every {} minutes:",
-                        period_minutes()
-                    ),
-                )
-            } else if overdue
-                && due_end.is_some_and(|until| sampled_throughout(&rounds, signed_at, until))
-            {
-                (
-                    DeliverableStatus::Missed,
-                    format!(
-                        "Streamed {streamed} of {needed} minutes in the group's categories by the day it was due, sampled every {} minutes.",
-                        period_minutes()
-                    ),
-                )
-            } else {
+            let missed = deliverable.due_on.is_some_and(|due_on| due_on < today)
+                && due_end.is_some_and(|until| sampled_throughout(&rounds, signed_at, until));
+            let Some((proposed, summary)) = judged_minutes(streamed, needed, missed) else {
                 continue;
             };
             let mut evidence = summary;
@@ -548,13 +661,67 @@ pub async fn proposals(
                 party_name: contract.party_name.clone(),
                 description: deliverable.description.clone(),
                 proposed,
-                minutes_needed: needed,
-                minutes_streamed: streamed,
+                measure: ProposalMeasure::Minutes { needed, streamed },
                 evidence,
             });
         }
     }
     Ok(proposals)
+}
+
+/// What `streamed` of `needed` minutes propose for a pending deliverable,
+/// with the evidence's first line: delivered once they are enough, missed
+/// when not and the deliverable is `missed`, and nothing otherwise.
+fn judged_minutes(streamed: u32, needed: u16, missed: bool) -> Option<(DeliverableStatus, String)> {
+    let period = period_minutes();
+    if streamed >= u32::from(needed) {
+        Some((
+            DeliverableStatus::Verified,
+            format!(
+                "Streamed {streamed} of {needed} minutes in the group's categories, sampled every {period} minutes:"
+            ),
+        ))
+    } else if missed {
+        Some((
+            DeliverableStatus::Missed,
+            format!(
+                "Streamed {streamed} of {needed} minutes in the group's categories by the day it was due, sampled every {period} minutes."
+            ),
+        ))
+    } else {
+        None
+    }
+}
+
+fn upload_proposal(
+    contract: &Contract,
+    deliverable: &Deliverable,
+    upload: &MatchingUpload,
+) -> DeliverableProposal {
+    let shown = format_description!("[year]-[month]-[day] [hour]:[minute] UTC");
+    DeliverableProposal {
+        contract_id: contract.id,
+        deliverable_id: deliverable.id,
+        party_id: contract.party_id,
+        party_name: contract.party_name.clone(),
+        description: deliverable.description.clone(),
+        proposed: DeliverableStatus::Verified,
+        measure: ProposalMeasure::Upload {
+            title: upload.title.clone(),
+            url: upload.url.clone(),
+            term: upload.term.clone(),
+        },
+        evidence: format!(
+            "Uploaded to YouTube {}, naming \"{}\": {}, {}",
+            upload
+                .published_at
+                .format(shown)
+                .expect("the format has only date and time parts"),
+            upload.term,
+            upload.title,
+            upload.url
+        ),
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

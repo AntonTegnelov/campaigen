@@ -391,7 +391,7 @@ async fn overdue_deliverable(studio: &Studio) {
         .unwrap()
         .to_owned();
     let deliverable = json!({
-        "description": "Launch stream", "duration_minutes": null,
+        "description": "Launch stream", "kind": "stream", "duration_minutes": null,
         "due": { "kind": "date", "on": "2027-03-08" }, "status": "pending", "evidence": ""
     });
     let added = studio
