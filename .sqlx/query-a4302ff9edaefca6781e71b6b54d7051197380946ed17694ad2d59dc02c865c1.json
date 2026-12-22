@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select c.id from contracts c\n           where c.organisation_id = $1 and c.status = 'signed'\n             and exists (select 1 from discovery_categories g where g.group_id = c.group_id)\n             and exists (select 1 from party_identities i\n                         where i.party_id = c.party_id and i.channel = 'twitch'\n                           and lower(i.handle) ~ '^[a-z0-9_]{1,25}$')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "contracts",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a4302ff9edaefca6781e71b6b54d7051197380946ed17694ad2d59dc02c865c1"
+}

@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::contacts::Channel;
 use crate::contracts::{self, ContractStatus, DeliverableStatus};
+use crate::verification::{self, DeliverableProposal};
 
 /// How far ahead a deliverable counts as due soon.
 const DUE_SOON: Duration = Duration::days(7);
@@ -58,6 +59,9 @@ pub struct Attention {
     pub unanswered: Vec<Unanswered>,
     /// Earliest due first.
     pub deliverables_due: Vec<DeliverableDue>,
+    /// Deliverables the streams since signing decide, for a member to
+    /// confirm. By contract, then by due date.
+    pub proposals: Vec<DeliverableProposal>,
     /// By name.
     pub not_contacted: Vec<NotContacted>,
 }
@@ -104,6 +108,7 @@ pub async fn of_organisation(
     .fetch_all(db)
     .await?;
     let board = contracts::board(db, organisation_id).await?;
+    let proposals = verification::proposals(db, organisation_id, &board.contracts, today).await?;
     let mut deliverables_due: Vec<DeliverableDue> = board
         .contracts
         .into_iter()
@@ -131,6 +136,7 @@ pub async fn of_organisation(
     Ok(Attention {
         unanswered,
         deliverables_due,
+        proposals,
         not_contacted,
     })
 }

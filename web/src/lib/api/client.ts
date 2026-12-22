@@ -520,6 +520,17 @@ export function getAttention(organisationId: string): Promise<Attention> {
 	return sendJson('GET', organisationPath(organisationId, '/attention'));
 }
 
+/** Sets a deliverable to what its streams propose; answers with what needs attention then. */
+export function confirmDeliverableProposal(
+	organisationId: string,
+	deliverableId: string
+): Promise<Attention> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/deliverables/${deliverableId}/confirm`)
+	);
+}
+
 /** What a campaign group looks for when creators are discovered for it. */
 export function getDiscoveryCriteria(
 	organisationId: string,

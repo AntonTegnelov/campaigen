@@ -63,7 +63,7 @@ impl DeliverableStatus {
     const ALL: [Self; 3] = [Self::Pending, Self::Verified, Self::Missed];
 
     /// The value stored in the database, matching the serialized name.
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Pending => "pending",
             Self::Verified => "verified",
