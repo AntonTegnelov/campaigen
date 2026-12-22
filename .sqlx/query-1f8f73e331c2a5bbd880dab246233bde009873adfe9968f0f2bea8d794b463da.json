@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update deliverables\n         set status = $3,\n             evidence = case when evidence = '' then $4 else evidence || E'\\n\\n' || $4 end\n         where organisation_id = $1 and id = $2 and status = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1f8f73e331c2a5bbd880dab246233bde009873adfe9968f0f2bea8d794b463da"
+}

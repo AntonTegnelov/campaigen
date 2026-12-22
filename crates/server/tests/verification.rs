@@ -457,3 +457,92 @@ async fn another_organisations_deliverable_cannot_be_confirmed(db: PgPool) {
 
     assert_eq!(response.status, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test]
+async fn a_contracts_deliverables_take_its_minutes_in_the_order_they_are_due(db: PgPool) {
+    let studio = Deal::new(&db, &["1"]).await;
+    let (contract, first) = studio
+        .contract_due("signed", "pending", on(today() + Duration::days(10)))
+        .await;
+    studio
+        .call(
+            "POST",
+            &format!("/contracts/{contract}/deliverables"),
+            Some(json!({
+                "description": "Two more hours", "duration_minutes": 120,
+                "due": on(today() + Duration::days(20)), "status": "pending", "evidence": ""
+            })),
+        )
+        .await;
+    stream_rounds(&db, "1", 8).await;
+
+    let proposals = studio.proposals(&db, today()).await;
+
+    let proposed: Vec<&str> = proposals
+        .iter()
+        .map(|proposal| proposal["deliverable_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(proposed, [first.as_str()]);
+}
+
+#[sqlx::test]
+async fn an_overdue_deliverable_is_proposed_missed_only_when_sampling_ran_until_it_was_due(
+    db: PgPool,
+) {
+    let studio = Deal::new(&db, &["1"]).await;
+    let (contract, deliverable) = studio
+        .contract_due("signed", "pending", on(today() - Duration::days(1)))
+        .await;
+    sqlx::query("update contracts set signed_at = now() - interval '3 days' where id = $1::uuid")
+        .bind(&contract)
+        .execute(&db)
+        .await
+        .unwrap();
+    let unsampled = studio.proposals(&db, today()).await;
+    sqlx::query(
+        "insert into sampling_rounds (started_at, finished_at)
+         select at, at from generate_series(now() - interval '3 days', now(), interval '15 minutes') as at",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let sampled = studio.proposals(&db, today()).await;
+
+    assert!(unsampled.is_empty(), "{unsampled:?}");
+    assert_eq!(sampled.len(), 1, "{sampled:?}");
+    assert_eq!(sampled[0]["deliverable_id"], deliverable.as_str());
+    assert_eq!(sampled[0]["proposed"], "missed");
+}
+
+#[sqlx::test]
+async fn confirming_keeps_the_evidence_a_member_wrote_before(db: PgPool) {
+    let studio = Deal::new(&db, &["1"]).await;
+    let (_, deliverable) = studio
+        .contract_due("signed", "pending", on(today() + Duration::days(30)))
+        .await;
+    sqlx::query("update deliverables set evidence = 'VOD noted by hand' where id = $1::uuid")
+        .bind(&deliverable)
+        .execute(&db)
+        .await
+        .unwrap();
+    stream_rounds(&db, "1", 8).await;
+
+    studio
+        .call(
+            "POST",
+            &format!("/deliverables/{deliverable}/confirm"),
+            None,
+        )
+        .await;
+
+    let board = studio.call("GET", "/contracts", None).await;
+    let evidence = board["contracts"][0]["deliverables"][0]["evidence"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        evidence.starts_with("VOD noted by hand\n\nStreamed 120 of 120 minutes"),
+        "{evidence}"
+    );
+}

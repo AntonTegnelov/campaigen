@@ -274,34 +274,91 @@ async fn counted_streams(
     Ok(streams)
 }
 
-/// The streams' minutes from rounds before `until` (all when none), and a
-/// line for each stream that has some.
-fn minutes_until(streams: &[CountedStream], until: Option<OffsetDateTime>) -> (u32, Vec<String>) {
-    let shown = format_description!("[year]-[month]-[day] [hour]:[minute] UTC");
-    let mut total = 0;
-    let mut lines = Vec::new();
-    for stream in streams {
-        let rounds = stream
-            .rounds
-            .iter()
-            .filter(|round| until.is_none_or(|until| **round < until))
-            .count();
-        if rounds == 0 {
-            continue;
-        }
-        let minutes = u32::try_from(rounds).expect("rounds are few") * period_minutes();
-        total += minutes;
-        lines.push(format!(
-            "- Twitch stream {} started {}: {minutes} minutes of {}",
-            stream.stream_id,
-            stream
-                .started_at
-                .format(shown)
-                .expect("the format has only date and time parts"),
-            stream.categories.join(", ")
-        ));
+/// A round that saw one of a contract's streams in its group's categories.
+struct Look {
+    at: OffsetDateTime,
+    /// Its index among the contract's streams.
+    stream: usize,
+}
+
+/// The rounds of `streams`, earliest first.
+fn looks_of(streams: &[CountedStream]) -> Vec<Look> {
+    let mut looks: Vec<Look> = streams
+        .iter()
+        .enumerate()
+        .flat_map(|(stream, counted)| {
+            counted
+                .rounds
+                .iter()
+                .map(move |at| Look { at: *at, stream })
+        })
+        .collect();
+    looks.sort_by_key(|look| look.at);
+    looks
+}
+
+/// Takes the earliest looks not taken yet from before `until` (any time
+/// when none), up to `needed` minutes' worth, and returns their indices.
+fn take(
+    looks: &[Look],
+    taken: &mut [bool],
+    until: Option<OffsetDateTime>,
+    needed: u16,
+) -> Vec<usize> {
+    let wanted = u32::from(needed).div_ceil(period_minutes());
+    let chosen: Vec<usize> = looks
+        .iter()
+        .enumerate()
+        .filter(|(index, look)| !taken[*index] && until.is_none_or(|until| look.at < until))
+        .map(|(index, _)| index)
+        .take(usize::try_from(wanted).expect("a small count"))
+        .collect();
+    for index in &chosen {
+        taken[*index] = true;
     }
-    (total, lines)
+    chosen
+}
+
+/// A line of evidence for each stream the chosen looks belong to.
+fn evidence_lines(streams: &[CountedStream], looks: &[Look], chosen: &[usize]) -> Vec<String> {
+    let shown = format_description!("[year]-[month]-[day] [hour]:[minute] UTC");
+    let mut per_stream: Vec<u32> = vec![0; streams.len()];
+    for index in chosen {
+        per_stream[looks[*index].stream] += period_minutes();
+    }
+    streams
+        .iter()
+        .zip(per_stream)
+        .filter(|(_, minutes)| *minutes > 0)
+        .map(|(stream, minutes)| {
+            format!(
+                "- Twitch stream {} started {}: {minutes} minutes of {}",
+                stream.stream_id,
+                stream
+                    .started_at
+                    .format(shown)
+                    .expect("the format has only date and time parts"),
+                stream.categories.join(", ")
+            )
+        })
+        .collect()
+}
+
+/// Whether finished sampling rounds cover at least nine tenths of the
+/// period from `from` to `until`, so that streams missing from it were not
+/// streamed rather than not looked for.
+fn sampled_throughout(
+    rounds: &[OffsetDateTime],
+    from: OffsetDateTime,
+    until: OffsetDateTime,
+) -> bool {
+    let period = i64::try_from(SAMPLING_PERIOD.as_secs()).expect("the period is short");
+    let expected = (until - from).whole_seconds() / period;
+    let held = rounds
+        .iter()
+        .filter(|round| (from..until).contains(*round))
+        .count();
+    i64::try_from(held).expect("a small count") * 10 >= expected * 9
 }
 
 /// What the streams since signing propose for the pending deliverables with
@@ -309,13 +366,20 @@ fn minutes_until(streams: &[CountedStream], until: Option<OffsetDateTime>) -> (u
 /// is proposed only when its contract is signed and can be checked: the
 /// group names Twitch categories and the party has a Twitch login.
 ///
+/// A contract's deliverables share its streams: in the order they are due,
+/// each pending or verified one takes the earliest minutes no earlier one
+/// took, from before the end of its due day. A deliverable is proposed as
+/// delivered once it takes its minutes, and as missed once it is overdue
+/// without them, provided sampling ran through the time from signing to
+/// its due day.
+///
 /// # Errors
 ///
 /// Fails when the database does.
 ///
 /// # Panics
 ///
-/// Never: the counts are small.
+/// Never: a signed contract has a signing time, and the counts are small.
 pub async fn proposals(
     db: &PgPool,
     organisation_id: Uuid,
@@ -323,23 +387,49 @@ pub async fn proposals(
     today: Date,
 ) -> Result<Vec<DeliverableProposal>, sqlx::Error> {
     let streams = counted_streams(db, organisation_id).await?;
+    let earliest_signing = contracts
+        .iter()
+        .filter(|contract| streams.contains_key(&contract.id))
+        .filter_map(|contract| contract.signed_at)
+        .min();
+    let rounds = match earliest_signing {
+        Some(from) => {
+            sqlx::query_scalar!(
+                "select started_at from sampling_rounds
+                 where finished_at is not null and started_at >= $1",
+                from
+            )
+            .fetch_all(db)
+            .await?
+        }
+        None => Vec::new(),
+    };
     let mut proposals = Vec::new();
     for contract in contracts {
         let Some(streams) = streams.get(&contract.id) else {
             continue;
         };
+        let signed_at = contract
+            .signed_at
+            .expect("a check keeps a signed contract's signing time");
+        let looks = looks_of(streams);
+        let mut taken = vec![false; looks.len()];
         for deliverable in &contract.deliverables {
             let Some(needed) = deliverable.duration_minutes else {
                 continue;
             };
-            if deliverable.status != DeliverableStatus::Pending {
+            if deliverable.status == DeliverableStatus::Missed {
                 continue;
             }
             let due_end = deliverable
                 .due_on
                 .map(|due_on| due_on.midnight().assume_utc() + Duration::days(1));
-            let (streamed, lines) = minutes_until(streams, due_end);
+            let chosen = take(&looks, &mut taken, due_end, needed.get());
+            if deliverable.status != DeliverableStatus::Pending {
+                continue;
+            }
             let needed = needed.get();
+            let streamed = u32::try_from(chosen.len()).expect("a small count") * period_minutes();
             let overdue = deliverable.due_on.is_some_and(|due_on| due_on < today);
             let (proposed, summary) = if streamed >= u32::from(needed) {
                 (
@@ -349,7 +439,9 @@ pub async fn proposals(
                         period_minutes()
                     ),
                 )
-            } else if overdue {
+            } else if overdue
+                && due_end.is_some_and(|until| sampled_throughout(&rounds, signed_at, until))
+            {
                 (
                     DeliverableStatus::Missed,
                     format!(
@@ -361,7 +453,7 @@ pub async fn proposals(
                 continue;
             };
             let mut evidence = summary;
-            for line in lines {
+            for line in evidence_lines(streams, &looks, &chosen) {
                 write!(evidence, "\n{line}").expect("writing to a string succeeds");
             }
             proposals.push(DeliverableProposal {
@@ -391,8 +483,8 @@ pub enum ConfirmError {
     Database(#[from] sqlx::Error),
 }
 
-/// Sets a pending deliverable to what the streams propose on `today`, with
-/// the proposal's evidence.
+/// Sets a pending deliverable to what the streams propose on `today`, and
+/// adds the proposal's evidence after any it had.
 ///
 /// # Errors
 ///
@@ -422,7 +514,9 @@ pub async fn confirm_proposal(
         .find(|proposal| proposal.deliverable_id == deliverable_id)
         .ok_or(ConfirmError::NothingProposed)?;
     let updated = sqlx::query!(
-        "update deliverables set status = $3, evidence = $4
+        "update deliverables
+         set status = $3,
+             evidence = case when evidence = '' then $4 else evidence || E'\\n\\n' || $4 end
          where organisation_id = $1 and id = $2 and status = 'pending'",
         organisation_id,
         deliverable_id,

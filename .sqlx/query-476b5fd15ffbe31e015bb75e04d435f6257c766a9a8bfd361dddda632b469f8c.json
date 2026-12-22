@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select started_at from sampling_rounds\n                 where finished_at is not null and started_at >= $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "sampling_rounds",
+            "name": "started_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "476b5fd15ffbe31e015bb75e04d435f6257c766a9a8bfd361dddda632b469f8c"
+}
