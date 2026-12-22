@@ -1,11 +1,10 @@
 //! Whispers the organisation's Twitch accounts receive, and the
 //! conversations they join.
 
-mod support;
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::support::Member;
 use axum::http::StatusCode;
 use campaigen_server::channels::connections::{ConnectionError, ConnectionStart};
 use campaigen_server::channels::twitch::{
@@ -14,7 +13,6 @@ use campaigen_server::channels::twitch::{
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::Member;
 use time::macros::datetime;
 use tokio::sync::mpsc;
 use uuid::Uuid;

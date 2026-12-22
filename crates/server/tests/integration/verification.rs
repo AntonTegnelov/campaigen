@@ -2,15 +2,13 @@
 //! looked up every sampling round while a deliverable is pending and listed
 //! with their contract, and what they propose for its deliverables.
 
-mod support;
-
+use crate::support::directory::{FakeDirectory, Studio, stream, studio_with_groups};
 use axum::http::StatusCode;
 use campaigen_server::attention;
 use campaigen_server::discovery::sampling::sample_round;
 use campaigen_server::discovery::{Archive, LiveStream};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::directory::{FakeDirectory, Studio, stream, studio_with_groups};
 use time::format_description::well_known::Rfc3339;
 use time::macros::datetime;
 use time::{Date, Duration, OffsetDateTime};
@@ -275,7 +273,7 @@ async fn a_contract_is_signed_from_when_it_first_was_until_it_no_longer_is(db: P
 async fn another_organisations_contract_is_not_found(db: PgPool) {
     let studio = Deal::new(&db, &[]).await;
     let contract = studio.contract("signed", "pending").await;
-    let stranger = support::Member::of(&db, &["Other Studio"]).await;
+    let stranger = crate::support::Member::of(&db, &["Other Studio"]).await;
     let other = stranger.organisation("Other Studio").await;
 
     let response = stranger
@@ -443,7 +441,7 @@ async fn another_organisations_deliverable_cannot_be_confirmed(db: PgPool) {
         .contract_due("signed", "pending", on(today() + Duration::days(30)))
         .await;
     stream_rounds(&db, "1", 8).await;
-    let stranger = support::Member::of(&db, &["Other Studio"]).await;
+    let stranger = crate::support::Member::of(&db, &["Other Studio"]).await;
     let other = stranger.organisation("Other Studio").await;
 
     let response = stranger

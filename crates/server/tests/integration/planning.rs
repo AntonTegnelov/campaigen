@@ -1,10 +1,8 @@
-mod support;
-
+use crate::support::Member;
 use axum::http::StatusCode;
 use campaigen_server::accounts;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::Member;
 
 const PARABEL: &str = "Parabel Game Studio";
 
@@ -384,7 +382,7 @@ async fn planning_needs_a_session(db: PgPool) {
         .await
         .unwrap()
         .id;
-    let app = support::TestApp::new(db);
+    let app = crate::support::TestApp::new(db);
 
     let response = app
         .request(

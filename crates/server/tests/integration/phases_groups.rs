@@ -1,9 +1,7 @@
-mod support;
-
+use crate::support::Member;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::Member;
 
 const PARABEL: &str = "Parabel Game Studio";
 

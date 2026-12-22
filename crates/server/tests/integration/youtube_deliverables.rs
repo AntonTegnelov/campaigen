@@ -2,15 +2,13 @@
 //! refreshed by the daily scan, and their uploads that name one of the
 //! group's search terms proposed as delivering a video deliverable.
 
-mod support;
-
+use crate::support::directory::{Studio, studio_with_groups};
+use crate::support::videos::{FakeVideos, channel, video};
 use campaigen_server::attention;
 use campaigen_server::discovery::scanning::scan;
 use campaigen_server::discovery::videos::Video;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::directory::{Studio, studio_with_groups};
-use support::videos::{FakeVideos, channel, video};
 use time::{Date, Duration, OffsetDateTime};
 use uuid::Uuid;
 

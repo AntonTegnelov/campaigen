@@ -1,11 +1,6 @@
 //! Drives the whole HTTP surface in-process, with a fake identity provider
 //! standing in for Google.
 
-#![allow(
-    dead_code,
-    reason = "each test binary uses a different part of the support module"
-)]
-
 pub mod directory;
 pub mod videos;
 

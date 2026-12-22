@@ -1,14 +1,12 @@
 //! The inbox: every draft in the organisation awaiting a decision.
 
-mod support;
-
+use crate::support::Member;
 use axum::http::StatusCode;
 use campaigen_server::accounts::Email;
 use campaigen_server::channels::mail::{self, ConnectedMailbox};
 use campaigen_server::channels::twitch::{self, ConnectedTwitchAccount};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::Member;
 use uuid::Uuid;
 
 const PARABEL: &str = "Parabel Game Studio";

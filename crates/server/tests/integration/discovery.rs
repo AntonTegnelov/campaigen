@@ -1,15 +1,13 @@
 //! A campaign group's discovery criteria, and searching Twitch's categories
 //! for them.
 
-mod support;
-
 use std::sync::Arc;
 
+use crate::support::directory::FakeDirectory;
+use crate::support::{Member, Providers, Response};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::directory::FakeDirectory;
-use support::{Member, Providers, Response};
 
 const PARABEL: &str = "Parabel Game Studio";
 

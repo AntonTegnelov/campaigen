@@ -1,9 +1,8 @@
-mod support;
-
 use campaigen_server::channels::connections::{ConnectionError, ConnectionStart};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::support::{Member, Response};
 use axum::http::StatusCode;
 use campaigen_server::accounts::Email;
 use campaigen_server::channels::mail::{
@@ -12,7 +11,6 @@ use campaigen_server::channels::mail::{
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::{Member, Response};
 use uuid::Uuid;
 
 const PARABEL: &str = "Parabel Game Studio";

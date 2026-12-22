@@ -1,15 +1,13 @@
 //! Viewer sampling rounds, against a scripted Twitch.
 
-mod support;
-
 use std::collections::HashSet;
 
+use crate::support::directory::{FakeDirectory, PAGE_SIZE, stream, studio_with_groups};
 use campaigen_server::discovery::sampling::{
     CATEGORY_PAGES_PER_ROUND, PAGES_PER_CATEGORY, sample_round,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::directory::{FakeDirectory, PAGE_SIZE, stream, studio_with_groups};
 
 fn criteria(categories: &[&str], languages: &[&str], min_viewers: Option<u32>) -> Value {
     json!({

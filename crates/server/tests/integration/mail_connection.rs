@@ -1,17 +1,15 @@
 //! Connecting a mailbox through the mail provider's consent screen.
 
-mod support;
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::support::{Member, Response, cookie_value};
 use axum::http::StatusCode;
 use campaigen_server::accounts::{self, Email};
 use campaigen_server::channels::connections::{ConnectionError, ConnectionStart};
 use campaigen_server::channels::mail::{ConnectedMailbox, ConnectionFuture, MailProvider, Mailbox};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use support::{Member, Response, cookie_value};
 use url::Url;
 
 const PARABEL: &str = "Parabel Game Studio";

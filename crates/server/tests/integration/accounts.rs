@@ -1,10 +1,8 @@
-mod support;
-
+use crate::support::{TestApp, cookie_value};
 use axum::http::StatusCode;
 use campaigen_server::accounts::{self, Email};
 use serde_json::json;
 use sqlx::PgPool;
-use support::{TestApp, cookie_value};
 
 async fn organisation(db: &PgPool, name: &str) -> String {
     accounts::create_organisation(db, name)
