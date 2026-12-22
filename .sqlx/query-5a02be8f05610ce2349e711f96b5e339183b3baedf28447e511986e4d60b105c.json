@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select 1 as \"one!\" from contracts where organisation_id = $1 and id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "one!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5a02be8f05610ce2349e711f96b5e339183b3baedf28447e511986e4d60b105c"
+}

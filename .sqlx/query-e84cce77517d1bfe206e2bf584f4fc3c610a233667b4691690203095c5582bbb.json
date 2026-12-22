@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update evidence_clips set deliverable_id = null where deliverable_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e84cce77517d1bfe206e2bf584f4fc3c610a233667b4691690203095c5582bbb"
+}

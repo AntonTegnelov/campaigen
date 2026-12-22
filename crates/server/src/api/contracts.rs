@@ -1,5 +1,7 @@
+use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use time::OffsetDateTime;
@@ -8,6 +10,7 @@ use uuid::Uuid;
 use super::{ItemPath, JsonBody, MemberOf};
 use crate::app::AppState;
 use crate::attention::{self, Attention};
+use crate::clips::{self, EvidenceClip};
 use crate::contracts::{self, Contract, ContractBoard, ContractInput, DeliverableInput};
 use crate::error::AppError;
 use crate::verification::{self, ContractStreams};
@@ -23,6 +26,8 @@ pub fn router() -> Router<AppState> {
         )
         .route("/contracts/{id}/deliverables", post(add_deliverable))
         .route("/contracts/{id}/streams", get(streams_of_contract))
+        .route("/contracts/{id}/clips", get(clips_of_contract))
+        .route("/clips/{id}", get(clip_video))
         .route("/deliverables/{id}/confirm", post(confirm_proposal))
         .route(
             "/deliverables/{id}",
@@ -63,6 +68,33 @@ async fn streams_of_contract(
     Ok(Json(
         verification::contract_streams(&state.db, organisation_id, id).await?,
     ))
+}
+
+async fn clips_of_contract(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Vec<EvidenceClip>>, AppError> {
+    Ok(Json(
+        clips::of_contract(&state.db, organisation_id, id).await?,
+    ))
+}
+
+/// A kept clip's video.
+async fn clip_video(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Response, AppError> {
+    let clip = clips::open(&state.db, state.store.as_ref(), organisation_id, id).await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "video/mp4".to_owned()),
+            (header::CONTENT_LENGTH, clip.size_bytes.to_string()),
+        ],
+        Body::from_stream(tokio_util::io::ReaderStream::new(clip.body)),
+    )
+        .into_response())
 }
 
 /// Confirms what the streams propose for a deliverable, and answers with

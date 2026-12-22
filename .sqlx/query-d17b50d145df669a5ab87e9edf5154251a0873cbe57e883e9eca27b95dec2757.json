@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select object_key as \"object_key!\" from evidence_clips\n           where organisation_id = $1 and id = $2 and status = 'kept'\n             and deliverable_id is not null",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "object_key!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "evidence_clips",
+            "name": "object_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "d17b50d145df669a5ab87e9edf5154251a0873cbe57e883e9eca27b95dec2757"
+}

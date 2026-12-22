@@ -1,24 +1,33 @@
 <script lang="ts">
-	import { getContractStreams } from '#lib/api/client.ts';
+	import { clipVideoUrl, getContractClips, getContractStreams } from '#lib/api/client.ts';
 	import type { ContractStreams } from '#lib/api/generated/ContractStreams.ts';
+	import type { Deliverable } from '#lib/api/generated/Deliverable.ts';
+	import type { EvidenceClip } from '#lib/api/generated/EvidenceClip.ts';
 	import type { PlayedCategory } from '#lib/api/generated/PlayedCategory.ts';
 	import { formatDateTime } from '#lib/contacts.ts';
 
 	interface Props {
 		organisationId: string;
 		contractId: string;
+		/** The contract's deliverables, which its clips are of. */
+		deliverables: Deliverable[];
 	}
 
-	let { organisationId, contractId }: Props = $props();
+	let { organisationId, contractId, deliverables }: Props = $props();
 
 	let found: ContractStreams | null = $state(null);
+	let clips: EvidenceClip[] = $state([]);
 	let error: string | null = $state(null);
 
 	$effect(() => {
 		error = null;
-		getContractStreams(organisationId, contractId).then(
-			(answer) => {
-				found = answer;
+		Promise.all([
+			getContractStreams(organisationId, contractId),
+			getContractClips(organisationId, contractId)
+		]).then(
+			([streams, kept]) => {
+				found = streams;
+				clips = kept;
 			},
 			(cause: unknown) => {
 				error = cause instanceof Error ? cause.message : String(cause);
@@ -42,6 +51,20 @@
 	}
 
 	const whole = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+	const megabytes = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+
+	function deliverableOf(clip: EvidenceClip): string {
+		return (
+			deliverables.find((deliverable) => deliverable.id === clip.deliverable_id)?.description ??
+			'A deliverable'
+		);
+	}
+
+	/** Which stream a clip is of, by when it started when it is listed. */
+	function streamOf(clip: EvidenceClip): string {
+		const stream = found?.streams.find((listed) => listed.stream_id === clip.stream_id);
+		return stream ? `stream of ${formatDateTime(stream.started_at)}` : `stream ${clip.stream_id}`;
+	}
 </script>
 
 <h3>Streams since signing</h3>
@@ -106,6 +129,32 @@
 			</table>
 		</div>
 	{/if}
+	{#if clips.length > 0}
+		<h3>Kept clips</h3>
+		<p class="muted">
+			A deliverable confirmed as delivered by its streams keeps a clip of each stretch that counted,
+			so its evidence outlives the past broadcast.
+		</p>
+		<ul class="clips">
+			{#each clips as clip (clip.id)}
+				<li>
+					{deliverableOf(clip)}: {streamOf(clip)}, {at(clip.from_seconds)} to {at(clip.to_seconds)}
+					{#if clip.state.status === 'kept'}
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a server route, not a page of this app -->
+						<a href={clipVideoUrl(organisationId, clip.id)}>Watch</a>
+						<span class="muted">({megabytes.format(clip.state.size_bytes / 1_000_000)} MB)</span>
+					{:else if clip.state.status === 'waiting'}
+						<span class="muted">waiting to be clipped</span>
+						{#if clip.state.last_failure}
+							<div class="muted">The last try failed: {clip.state.last_failure}</div>
+						{/if}
+					{:else}
+						<span class="error">lost: {clip.state.reason}</span>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	{/if}
 {/if}
 
 <style>
@@ -139,5 +188,10 @@
 
 	.error {
 		color: var(--danger);
+	}
+
+	.clips {
+		margin: 0 0 1rem;
+		padding-left: 1.25rem;
 	}
 </style>

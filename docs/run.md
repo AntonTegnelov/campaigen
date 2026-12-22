@@ -35,6 +35,9 @@ You are done when the definition of done in docs/run.md holds. Then update the "
    - `cargo sqlx prepare --workspace -- --locked --all-targets`, then `git status --porcelain -- .sqlx` is empty
    - in `web`: `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm check`, `pnpm test`, `pnpm build`
 
+   Each integration test makes its own database, which is slow when the container's disk is busy. A second Postgres with its data in `/dev/shm` and `fsync=off` runs all of them in seconds; point only the test program at it, so nothing is rebuilt:
+   `cargo test --locked --config 'target.x86_64-unknown-linux-gnu.runner=["env","DATABASE_URL=<its URL>"]'`. One file's tests: `cargo test --test integration clips::`.
+
    A change to the web app is also looked at in a headless browser, not only type-checked.
 3. **Review:** run `claude-review <number>` once, decide each finding once (fix, issue, or decline), reply to each.
 4. **Merge** into `develop` with a merge commit, close or comment on the issues, delete the branch.
@@ -49,7 +52,7 @@ The usual place is the `campaigen` container: Debian, toolchains from `mise.toml
 
 ## GitHub and CI
 
-GitHub Actions does not run on this account, so the checks in "How to run" are run locally and their result is stated in the pull request. If GitHub itself is unreachable, keep committing locally, retry later in the run, and do not stop.
+GitHub Actions runs `.github/workflows/ci.yml` on every pull request and on `develop`: every check in "How to run" except the headless browser look, in about six minutes. A pull request is merged only when `gh pr checks <number>` passes on its last commit; read a failure with `gh run view --log-failed`. If GitHub itself is unreachable, keep committing locally, retry later in the run, and do not stop.
 
 ## When the environment gets in the way
 
@@ -70,13 +73,12 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 ## Queue
 
-Phase 6 of [plan.md](plan.md), deliverable verification, split into pull-request-sized tasks. Take them from the top.
+The queue is empty. Of phase 6 of [plan.md](plan.md), deliverable verification, one task is left, and it waits for phase 8:
 
-1. **Clipped evidence.** A confirmed stretch of a VOD is downloaded and kept, so the evidence outlives Twitch's retention, through an object store trait whose first implementation is a local directory; the real store (R2) comes with deployment, which waits for Anton.
-2. **VOD review by the agent.** For terms that minutes cannot check, such as "showed the store page", the kept clip's transcript and sampled frames are checked by the planning agent against the contract's terms, and its finding is proposed for a member to confirm. Transcription and frame sampling need the worker of phase 8, so this task may move after it.
+- **VOD review by the agent.** For terms that minutes cannot check, such as "showed the store page", the kept clip's transcript and sampled frames are checked by the planning agent against the contract's terms, and its finding is proposed for a member to confirm. Transcription and frame sampling come with the worker of phase 8, so this task is taken up right after phase 8.
 
 When the queue is empty, splitting the next phase of `plan.md` into tasks here is the next task, and the run continues.
 
 ## Where the run stands
 
-Phases 0, 1 and 2 are merged. Of phase 3, the knowledge record (search over contacts and their conversations) and inbound mail sync behind the `Mailbox` trait, with mail in the search, outbound mail sent only on approval, the Gmail mailbox client (fetch and send, tested against a fake Gmail API), connecting a Gmail account through Google's consent with its refresh token sealed, the server syncing every connected mailbox every five minutes (tested against a fake Google; the live run waits for Anton), Discord conversations pasted on a contact's page, and Twitch whispers (sent from a connected account on approval, and received through EventSub) are merged, which completes phase 3. Phase 4 is merged: the inbox of every draft awaiting a decision, the reminders of what needs attention, and the daily planning run in which the planning agent drafts replies and first messages for approval (live once Anton provides `ANTHROPIC_API_KEY`). Phase 5 is merged: a group's discovery criteria (Twitch categories found by name, languages, an average viewer range, a minimum of hours a week, YouTube search terms and an average views range), viewer sampling on Twitch every fifteen minutes (live once Anton provides the Twitch application), a daily scan of YouTube (live once Anton provides `YOUTUBE_API_KEY`), and a group's ranked suggestions from both, which become leads or are dismissed. Of phase 6, the Twitch streams of creators under contract are tracked and listed with their contract, they propose deliverables as delivered or missed in the inbox for a member to confirm, and their past broadcasts are linked from the streams and the evidence; a video deliverable is proposed as delivered by an upload to the creator's YouTube channel that names one of the group's search terms.
+Phases 0, 1 and 2 are merged. Of phase 3, the knowledge record (search over contacts and their conversations) and inbound mail sync behind the `Mailbox` trait, with mail in the search, outbound mail sent only on approval, the Gmail mailbox client (fetch and send, tested against a fake Gmail API), connecting a Gmail account through Google's consent with its refresh token sealed, the server syncing every connected mailbox every five minutes (tested against a fake Google; the live run waits for Anton), Discord conversations pasted on a contact's page, and Twitch whispers (sent from a connected account on approval, and received through EventSub) are merged, which completes phase 3. Phase 4 is merged: the inbox of every draft awaiting a decision, the reminders of what needs attention, and the daily planning run in which the planning agent drafts replies and first messages for approval (live once Anton provides `ANTHROPIC_API_KEY`). Phase 5 is merged: a group's discovery criteria (Twitch categories found by name, languages, an average viewer range, a minimum of hours a week, YouTube search terms and an average views range), viewer sampling on Twitch every fifteen minutes (live once Anton provides the Twitch application), a daily scan of YouTube (live once Anton provides `YOUTUBE_API_KEY`), and a group's ranked suggestions from both, which become leads or are dismissed. Of phase 6, the Twitch streams of creators under contract are tracked and listed with their contract, they propose deliverables as delivered or missed in the inbox for a member to confirm, and their past broadcasts are linked from the streams and the evidence; a video deliverable is proposed as delivered by an upload to the creator's YouTube channel that names one of the group's search terms. The stretches of streams that confirm a deliverable are clipped from their past broadcasts and kept (clipping live once yt-dlp is set up, item 8 of `questions.md`).

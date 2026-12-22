@@ -14,6 +14,7 @@ use time::{Date, Duration, OffsetDateTime};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::clips::{self, Stretch};
 use crate::contracts::{
     self, Contract, ContractsError, Deliverable, DeliverableKind, DeliverableStatus,
 };
@@ -93,12 +94,20 @@ pub struct VodLink {
     pub from_seconds: u32,
 }
 
-/// A link into the past broadcast `url` of a stream that started at
-/// `started_at`, a sampling period before `seen_at`.
-fn vod_link(url: &str, started_at: OffsetDateTime, seen_at: OffsetDateTime) -> VodLink {
+/// Where a stretch a round saw at `seen_at` starts, in seconds into the
+/// broadcast of a stream that started at `started_at`: a sampling period
+/// before.
+fn stretch_start(started_at: OffsetDateTime, seen_at: OffsetDateTime) -> u32 {
     let offset = (seen_at - started_at - SAMPLING_PERIOD)
         .whole_seconds()
         .max(0);
+    u32::try_from(offset).expect("a broadcast lasts far less than a century")
+}
+
+/// A link into the past broadcast `url` of a stream that started at
+/// `started_at`, a sampling period before `seen_at`.
+fn vod_link(url: &str, started_at: OffsetDateTime, seen_at: OffsetDateTime) -> VodLink {
+    let offset = stretch_start(started_at, seen_at);
     VodLink {
         url: format!(
             "{url}?t={}h{}m{}s",
@@ -106,7 +115,7 @@ fn vod_link(url: &str, started_at: OffsetDateTime, seen_at: OffsetDateTime) -> V
             offset / 60 % 60,
             offset % 60
         ),
-        from_seconds: u32::try_from(offset).expect("a broadcast lasts far less than a century"),
+        from_seconds: offset,
     }
 }
 
@@ -270,6 +279,11 @@ pub struct DeliverableProposal {
     pub measure: ProposalMeasure,
     /// What confirming the proposal writes as the deliverable's evidence.
     pub evidence: String,
+    /// The stretches of streams that count for a deliverable proposed as
+    /// delivered, clipped once it is confirmed.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub stretches: Vec<Stretch>,
 }
 
 /// What a proposal goes by.
@@ -531,6 +545,37 @@ fn evidence_lines(streams: &[CountedStream], looks: &[Look], chosen: &[usize]) -
         .collect()
 }
 
+/// For each stream the chosen looks belong to, the stretch from a sampling
+/// period before the first of them to the last.
+fn stretches(streams: &[CountedStream], looks: &[Look], chosen: &[usize]) -> Vec<Stretch> {
+    let mut seen: Vec<Option<(OffsetDateTime, OffsetDateTime)>> = vec![None; streams.len()];
+    for index in chosen {
+        let look = &looks[*index];
+        let (first, last) = seen[look.stream].get_or_insert((look.at, look.at));
+        *first = (*first).min(look.at);
+        *last = (*last).max(look.at);
+    }
+    streams
+        .iter()
+        .zip(seen)
+        .filter_map(|(stream, seen)| seen.map(|(first, last)| (stream, first, last)))
+        .map(|(stream, first, last)| {
+            let from_seconds = stretch_start(stream.started_at, first);
+            let to = (last - stream.started_at).whole_seconds();
+            // A round may start moments before the stream it sees, so the
+            // stretch lasts at least a minute.
+            let to_seconds = u32::try_from(to.max(0))
+                .expect("a broadcast lasts far less than a century")
+                .max(from_seconds + 60);
+            Stretch {
+                stream_id: stream.stream_id.clone(),
+                from_seconds,
+                to_seconds,
+            }
+        })
+        .collect()
+}
+
 /// Whether finished sampling rounds cover at least nine tenths of the
 /// period from `from` to `until`, so that streams missing from it were not
 /// streamed rather than not looked for.
@@ -654,6 +699,11 @@ pub async fn proposals(
             for line in evidence_lines(streams, &looks, &chosen) {
                 write!(evidence, "\n{line}").expect("writing to a string succeeds");
             }
+            let stretches = if proposed == DeliverableStatus::Verified {
+                stretches(streams, &looks, &chosen)
+            } else {
+                Vec::new()
+            };
             proposals.push(DeliverableProposal {
                 contract_id: contract.id,
                 deliverable_id: deliverable.id,
@@ -663,6 +713,7 @@ pub async fn proposals(
                 proposed,
                 measure: ProposalMeasure::Minutes { needed, streamed },
                 evidence,
+                stretches,
             });
         }
     }
@@ -721,6 +772,7 @@ fn upload_proposal(
             upload.title,
             upload.url
         ),
+        stretches: Vec::new(),
     }
 }
 
@@ -735,8 +787,9 @@ pub enum ConfirmError {
     Database(#[from] sqlx::Error),
 }
 
-/// Sets a pending deliverable to what the streams propose on `today`, and
-/// adds the proposal's evidence after any it had.
+/// Sets a pending deliverable to what the streams propose on `today`, adds
+/// the proposal's evidence after any it had, and leaves a clip waiting for
+/// each stretch of a stream that counted.
 ///
 /// # Errors
 ///
@@ -765,6 +818,7 @@ pub async fn confirm_proposal(
         .into_iter()
         .find(|proposal| proposal.deliverable_id == deliverable_id)
         .ok_or(ConfirmError::NothingProposed)?;
+    let mut tx = db.begin().await?;
     let updated = sqlx::query!(
         "update deliverables
          set status = $3,
@@ -775,10 +829,18 @@ pub async fn confirm_proposal(
         proposal.proposed.as_str(),
         proposal.evidence
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
     if updated.rows_affected() == 0 {
         return Err(ConfirmError::NothingProposed);
     }
+    clips::leave_waiting(
+        &mut tx,
+        organisation_id,
+        deliverable_id,
+        &proposal.stretches,
+    )
+    .await?;
+    tx.commit().await?;
     Ok(())
 }

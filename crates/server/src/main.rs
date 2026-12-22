@@ -17,10 +17,13 @@ use campaigen_server::channels::grant::{GrantKey, InvalidGrantKey, OAuthClient};
 use campaigen_server::channels::helix::{HelixProvider, TwitchEndpoints};
 use campaigen_server::channels::mail::{self, MailProvider, NoMailProvider};
 use campaigen_server::channels::twitch::{self, NoTwitchProvider, TwitchProvider};
+use campaigen_server::clips::{self, ytdlp::YtDlp};
 use campaigen_server::discovery::helix::HelixDirectory;
 use campaigen_server::discovery::scanning;
 use campaigen_server::discovery::youtube::{YOUTUBE_API, YouTubeDirectory};
 use campaigen_server::discovery::{NoStreamDirectory, StreamDirectory, sampling};
+use campaigen_server::storage::ObjectStore;
+use campaigen_server::storage::local::LocalDirectory;
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -78,6 +81,13 @@ struct ServeArgs {
     /// it, YouTube is not scanned.
     #[arg(long, env = "YOUTUBE_API_KEY", hide_env_values = true)]
     youtube_api_key: Option<String>,
+    /// The directory kept files, such as evidence clips, are stored in.
+    #[arg(long, env = "OBJECT_DIR", default_value = "objects")]
+    object_dir: PathBuf,
+    /// The yt-dlp program that clips past broadcasts, with ffmpeg beside
+    /// it. Without it, the clips of confirmed deliverables wait.
+    #[arg(long, env = "YT_DLP")]
+    yt_dlp: Option<PathBuf>,
 }
 
 /// How long the server waits between rounds of syncing every mailbox.
@@ -165,6 +175,8 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         tokio::spawn(sampling::keep_sampling(db.clone(), Arc::clone(directory)));
     }
     start_youtube_scanning(&db, &http, args.youtube_api_key.clone());
+    let store: Arc<dyn ObjectStore> = Arc::new(LocalDirectory::new(args.object_dir.clone()));
+    start_clipping(&db, &store, args.yt_dlp.clone());
     let twitch: Arc<dyn TwitchProvider> = if let (Some(key), Some(id), Some(secret)) = (
         &args.grant_key,
         args.twitch_client_id,
@@ -226,6 +238,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         mail,
         twitch,
         directory: directory.unwrap_or_else(|| Arc::new(NoStreamDirectory)),
+        store,
         secure_cookies: args.public_url.scheme() == "https",
     };
     let listener = tokio::net::TcpListener::bind(args.bind).await?;
@@ -269,6 +282,21 @@ fn start_youtube_scanning(db: &PgPool, http: &reqwest::Client, api_key: Option<S
         tokio::spawn(scanning::keep_scanning(db.clone(), Arc::new(directory)));
     } else {
         tracing::warn!("YOUTUBE_API_KEY is not set: discovery does not scan YouTube");
+    }
+}
+
+/// Clips the evidence of confirmed deliverables, when the server has
+/// yt-dlp.
+fn start_clipping(db: &PgPool, store: &Arc<dyn ObjectStore>, yt_dlp: Option<PathBuf>) {
+    if let Some(program) = yt_dlp {
+        tokio::spawn(clips::keep_clipping(
+            db.clone(),
+            Arc::new(YtDlp::new(program, clips::CLIP_TIMEOUT)),
+            Arc::clone(store),
+            std::env::temp_dir().join("campaigen-clips"),
+        ));
+    } else {
+        tracing::warn!("YT_DLP is not set: the evidence of confirmed deliverables is not clipped");
     }
 }
 

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::macros::datetime;
 
-use super::{Member, Response};
+use super::{Member, Providers, Response};
 
 /// The streams per page; small, so tests reach several pages.
 pub const PAGE_SIZE: usize = 2;
@@ -187,7 +187,16 @@ fn id_of(response: &Response) -> String {
 }
 
 pub async fn studio_with_groups(db: &PgPool, criteria: &[Value]) -> Studio {
-    let member = Member::of(db, &["Parabel Game Studio"]).await;
+    studio_with_providers(db, criteria, Providers::default()).await
+}
+
+/// Like [`studio_with_groups`], with the server reaching the given systems.
+pub async fn studio_with_providers(
+    db: &PgPool,
+    criteria: &[Value],
+    providers: Providers,
+) -> Studio {
+    let member = Member::with_providers(db, &["Parabel Game Studio"], providers).await;
     let parabel = member.organisation("Parabel Game Studio").await;
     let brand = member
         .call(

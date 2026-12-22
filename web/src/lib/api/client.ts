@@ -12,6 +12,7 @@ import type { DiscordPaste } from './generated/DiscordPaste';
 import type { PastePreview } from './generated/PastePreview';
 import type { ContractBoard } from './generated/ContractBoard';
 import type { ContractStreams } from './generated/ContractStreams';
+import type { EvidenceClip } from './generated/EvidenceClip';
 import type { ContractInput } from './generated/ContractInput';
 import type { DeliverableInput } from './generated/DeliverableInput';
 import type { DiscoveryCriteria } from './generated/DiscoveryCriteria';
@@ -638,4 +639,17 @@ export function addYouTubeSuggestionAsLead(
 			`/groups/${groupId}/youtube-suggestions/${encodeURIComponent(channelId)}/lead`
 		)
 	);
+}
+
+/** The clips kept of a contract's evidence, each deliverable's in the order they were made. */
+export function getContractClips(
+	organisationId: string,
+	contractId: string
+): Promise<EvidenceClip[]> {
+	return sendJson('GET', organisationPath(organisationId, `/contracts/${contractId}/clips`));
+}
+
+/** Where a kept clip's video is served. */
+export function clipVideoUrl(organisationId: string, clipId: string): string {
+	return organisationPath(organisationId, `/clips/${clipId}`);
 }
