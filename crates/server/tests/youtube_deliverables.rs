@@ -1,7 +1,6 @@
 //! Deliverables checked by YouTube: the channels of creators under contract
 //! refreshed by the daily scan, and their uploads that name one of the
-//! group's search terms proposed as delivering a deliverable without a
-//! length.
+//! group's search terms proposed as delivering a video deliverable.
 
 mod support;
 
@@ -41,6 +40,10 @@ struct Deal {
 impl Deal {
     async fn new(db: &PgPool, youtube: &str) -> Self {
         let studio = studio_with_groups(db, &[criteria(&["Aeriasong"])]).await;
+        Self::with_studio(studio, youtube).await
+    }
+
+    async fn with_studio(studio: Studio, youtube: &str) -> Self {
         let mut deal = Self {
             studio,
             yara: String::new(),
@@ -74,10 +77,10 @@ impl Deal {
         response.body
     }
 
-    /// Makes a signed contract with Yara with a deliverable of `minutes`
-    /// (none for a video) for each of `due`, described as "Video <index>",
-    /// and returns the deliverables' ids.
-    async fn contract(&self, minutes: Option<u16>, due: &[Value]) -> Vec<String> {
+    /// Makes a signed contract with Yara with a deliverable of `kind` (120
+    /// minutes long for a stream) for each of `due`, described as
+    /// "Video <index>", and returns the deliverables' ids.
+    async fn contract(&self, kind: &str, due: &[Value]) -> Vec<String> {
         let board = self
             .call(
                 "POST",
@@ -103,7 +106,8 @@ impl Deal {
                     &format!("/contracts/{id}/deliverables"),
                     Some(json!({
                         "description": format!("Video {index}"),
-                        "duration_minutes": minutes,
+                        "kind": kind,
+                        "duration_minutes": (kind == "stream").then_some(120),
                         "due": due,
                         "status": "pending",
                         "evidence": ""
@@ -183,7 +187,7 @@ fn youtube(uploads: Vec<Video>) -> FakeVideos {
 #[sqlx::test]
 async fn a_contracted_creators_channel_is_found_by_handle_and_its_uploads_kept(db: PgPool) {
     let deal = Deal::new(&db, "yaraplays").await;
-    deal.contract(None, &[unscheduled()]).await;
+    deal.contract("video", &[unscheduled()]).await;
     let youtube = youtube(vec![upload("v1", 1, "A run", "Thanks to Aeriasong")]);
 
     scan(&db, &youtube).await.unwrap();
@@ -213,7 +217,7 @@ async fn a_contracted_creators_channel_is_found_by_handle_and_its_uploads_kept(d
 #[sqlx::test]
 async fn a_contracted_creator_given_by_channel_id_is_asked_about_by_it(db: PgPool) {
     let deal = Deal::new(&db, YARA_CHANNEL).await;
-    deal.contract(None, &[unscheduled()]).await;
+    deal.contract("video", &[unscheduled()]).await;
     let youtube = youtube(vec![upload("v1", 1, "Aeriasong!", "")]);
 
     scan(&db, &youtube).await.unwrap();
@@ -229,7 +233,7 @@ async fn a_contracted_creator_given_by_channel_id_is_asked_about_by_it(db: PgPoo
 #[sqlx::test]
 async fn a_creator_without_a_pending_video_deliverable_is_not_looked_up(db: PgPool) {
     let deal = Deal::new(&db, "@YaraPlays").await;
-    deal.contract(Some(120), &[unscheduled()]).await;
+    deal.contract("stream", &[unscheduled()]).await;
     let youtube = youtube(vec![upload("v1", 1, "Aeriasong", "")]);
 
     scan(&db, &youtube).await.unwrap();
@@ -245,7 +249,7 @@ async fn a_creator_without_a_pending_video_deliverable_is_not_looked_up(db: PgPo
 #[sqlx::test]
 async fn an_upload_naming_a_search_term_proposes_a_video_deliverable_delivered(db: PgPool) {
     let deal = Deal::new(&db, "@YaraPlays").await;
-    let deliverables = deal.contract(None, &[unscheduled()]).await;
+    let deliverables = deal.contract("video", &[unscheduled()]).await;
     let youtube = youtube(vec![
         upload("v3", 2, "Cooking", "Nothing to see"),
         upload("v2", 1, "A cosy run", "Played AERIASONG all evening"),
@@ -278,7 +282,7 @@ async fn an_upload_naming_a_search_term_proposes_a_video_deliverable_delivered(d
 async fn a_contracts_video_deliverables_each_take_their_own_upload_in_due_order(db: PgPool) {
     let deal = Deal::new(&db, "@YaraPlays").await;
     deal.contract(
-        None,
+        "video",
         &[
             unscheduled(),
             on(today() + Duration::days(5)),
@@ -310,5 +314,50 @@ async fn a_contracts_video_deliverables_each_take_their_own_upload_in_due_order(
             ("Video 1", "https://www.youtube.com/watch?v=late"),
             ("Video 2", "https://www.youtube.com/watch?v=early")
         ]
+    );
+}
+
+#[sqlx::test]
+async fn a_deliverable_that_is_not_a_video_takes_no_upload(db: PgPool) {
+    let deal = Deal::new(&db, "@YaraPlays").await;
+    deal.contract("other", &[on(today() + Duration::days(1))])
+        .await;
+    deal.contract("video", &[unscheduled()]).await;
+    let youtube = youtube(vec![upload("v1", 1, "Aeriasong", "")]);
+
+    scan(&db, &youtube).await.unwrap();
+    let proposals = deal.proposals(&db).await;
+
+    assert_eq!(proposals.len(), 1, "{proposals:?}");
+    assert_eq!(proposals[0]["description"], "Video 0");
+    assert_eq!(
+        proposals[0]["measure"]["url"],
+        "https://www.youtube.com/watch?v=v1"
+    );
+}
+
+#[sqlx::test]
+async fn a_search_term_is_named_only_as_whole_words(db: PgPool) {
+    let studio = studio_with_groups(&db, &[criteria(&["Cosy Roguelike"])]).await;
+    let deal = Deal::with_studio(studio, "@YaraPlays").await;
+    deal.contract("video", &[unscheduled()]).await;
+    let youtube = youtube(vec![
+        upload("v3", 3, "Tonight", "A cosy roguelike, at last."),
+        upload("v2", 2, "Cosy roguelikes ranked", ""),
+        upload("v1", 1, "A cosy run", "Roguelike tips"),
+    ]);
+
+    scan(&db, &youtube).await.unwrap();
+    let proposals = deal.proposals(&db).await;
+
+    assert_eq!(proposals.len(), 1, "{proposals:?}");
+    assert_eq!(
+        proposals[0]["measure"],
+        json!({
+            "kind": "upload",
+            "title": "Tonight",
+            "url": "https://www.youtube.com/watch?v=v3",
+            "term": "cosy roguelike"
+        })
     );
 }

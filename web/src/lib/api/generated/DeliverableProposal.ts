@@ -3,11 +3,11 @@ import type { DeliverableStatus } from "./DeliverableStatus";
 import type { ProposalMeasure } from "./ProposalMeasure";
 
 /**
- * A pending deliverable what the party did since signing decides. One
+ * A pending deliverable what the party did since signing decides. A stream
  * with a length is verified once the streams hold its minutes in the
  * group's categories before it is due, and missed once it is overdue
- * without them. One without a length is verified by an upload to YouTube
- * before it is due that names one of the group's search terms.
+ * without them. A video is verified by an upload to YouTube before it is
+ * due that names one of the group's search terms.
  */
 export type DeliverableProposal = { contract_id: string, deliverable_id: string, party_id: string, party_name: string, description: string, 
 /**

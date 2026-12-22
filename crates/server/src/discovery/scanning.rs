@@ -146,7 +146,7 @@ async fn search_terms(
 }
 
 /// The YouTube handles and channel ids of the parties of signed contracts
-/// with a pending deliverable without a length, as their contacts give them.
+/// with a pending video deliverable, as their contacts give them.
 async fn contracted_identities(db: &PgPool) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar!(
         r#"select distinct btrim(i.handle) as "handle!"
@@ -155,7 +155,7 @@ async fn contracted_identities(db: &PgPool) -> Result<Vec<String>, sqlx::Error> 
            where c.status = 'signed'
              and exists (select 1 from deliverables d
                          where d.contract_id = c.id and d.status = 'pending'
-                           and d.duration_minutes is null)
+                           and d.kind = 'video')
            order by 1"#
     )
     .fetch_all(db)

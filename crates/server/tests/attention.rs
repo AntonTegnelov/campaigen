@@ -332,7 +332,7 @@ async fn pending_deliverables_of_signed_contracts_due_within_a_week_need_attenti
         let studio = &studio;
         async move {
             let input = json!({
-                "description": description, "duration_minutes": null, "due": due,
+                "description": description, "kind": "other", "duration_minutes": null, "due": due,
                 "status": status, "evidence": ""
             });
             let added = studio

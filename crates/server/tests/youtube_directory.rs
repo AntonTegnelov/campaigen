@@ -158,6 +158,22 @@ async fn videos(
                 "id": "v2",
                 "snippet": { "channelId": "UC1", "title": "Hidden views", "publishedAt": "2026-11-20T10:00:00Z" },
                 "statistics": { "likeCount": "3" }
+            },
+            {
+                "id": "v3",
+                "snippet": {
+                    "channelId": "UC1", "title": "Premiere tonight", "publishedAt": "2026-12-01T09:00:00Z",
+                    "liveBroadcastContent": "upcoming"
+                },
+                "statistics": { "viewCount": "0" }
+            },
+            {
+                "id": "v4",
+                "snippet": {
+                    "channelId": "UC1", "title": "Live now", "publishedAt": "2026-12-01T08:00:00Z",
+                    "liveBroadcastContent": "live"
+                },
+                "statistics": { "viewCount": "52" }
             }
         ]
     });
@@ -282,11 +298,16 @@ async fn a_channels_latest_uploads_are_read_from_its_uploads_playlist() {
 }
 
 #[tokio::test]
-async fn videos_whose_views_are_hidden_are_left_out() {
+async fn videos_whose_views_are_hidden_or_that_have_not_aired_are_left_out() {
     let (youtube, _) = fake_youtube("the-key").await;
 
     let videos = youtube
-        .videos(&["v1".to_owned(), "v2".to_owned()])
+        .videos(&[
+            "v1".to_owned(),
+            "v2".to_owned(),
+            "v3".to_owned(),
+            "v4".to_owned(),
+        ])
         .await
         .unwrap();
 

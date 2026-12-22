@@ -14,7 +14,9 @@ use time::{Date, Duration, OffsetDateTime};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::contracts::{self, Contract, ContractsError, Deliverable, DeliverableStatus};
+use crate::contracts::{
+    self, Contract, ContractsError, Deliverable, DeliverableKind, DeliverableStatus,
+};
 use crate::discovery::sampling::{SAMPLING_PERIOD, VOD_DAYS};
 
 fn period_minutes() -> u32 {
@@ -250,11 +252,11 @@ pub async fn contract_streams(
     Ok(ContractStreams { signed_at, streams })
 }
 
-/// A pending deliverable what the party did since signing decides. One
+/// A pending deliverable what the party did since signing decides. A stream
 /// with a length is verified once the streams hold its minutes in the
 /// group's categories before it is due, and missed once it is overdue
-/// without them. One without a length is verified by an upload to YouTube
-/// before it is due that names one of the group's search terms.
+/// without them. A video is verified by an upload to YouTube before it is
+/// due that names one of the group's search terms.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct DeliverableProposal {
@@ -297,15 +299,28 @@ struct MatchingUpload {
     term: String,
 }
 
-/// The first of `terms` that `title` or `description` names, whatever its
-/// case.
+/// The words of `text`, lower-case: its runs of letters and digits.
+fn words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// The first of `terms` that `title` or `description` names as whole words,
+/// in order and whatever their case, as the term's words joined by spaces.
 fn named_term(terms: &[String], title: &str, description: &str) -> Option<String> {
-    let title = title.to_lowercase();
-    let description = description.to_lowercase();
+    let texts = [words(title), words(description)];
     terms
         .iter()
-        .map(|term| term.trim().to_lowercase())
-        .find(|term| !term.is_empty() && (title.contains(term) || description.contains(term)))
+        .map(|term| words(term))
+        .find(|term| {
+            !term.is_empty()
+                && texts
+                    .iter()
+                    .any(|text| text.windows(term.len()).any(|run| run == term.as_slice()))
+        })
+        .map(|term| term.join(" "))
 }
 
 /// The uploads that name one of their group's search terms, per signed
@@ -536,7 +551,7 @@ fn sampled_throughout(
 /// What the party did since signing proposes for the pending deliverables
 /// of `contracts` (the organisation's), on `today`.
 ///
-/// A deliverable with a length is checked by the streams when the group
+/// A stream with a length is checked by the streams when the group
 /// names Twitch categories and the party has a Twitch login. A contract's
 /// deliverables share its streams: in the order they are due, each pending
 /// or verified one takes the earliest minutes no earlier one took, from
@@ -544,12 +559,12 @@ fn sampled_throughout(
 /// its minutes, and as missed once it is overdue without them, provided
 /// sampling ran through the time from signing to its due day.
 ///
-/// A deliverable without a length is checked by the party's YouTube
-/// uploads: in the same order, each pending or verified one takes the
-/// earliest upload naming one of the group's search terms that no earlier
-/// one took, from before the end of its due day, and is proposed as
-/// delivered once it takes one. It is never proposed as missed, since the
-/// scan reads only a channel's latest uploads.
+/// A video is checked by the party's YouTube uploads: in the same order,
+/// each pending or verified one takes the earliest upload naming one of the
+/// group's search terms that no earlier one took, from before the end of
+/// its due day, and is proposed as delivered once it takes one. It is never
+/// proposed as missed, since the scan reads only a channel's latest
+/// uploads.
 ///
 /// # Errors
 ///
@@ -603,7 +618,7 @@ pub async fn proposals(
             let due_end = deliverable
                 .due_on
                 .map(|due_on| due_on.midnight().assume_utc() + Duration::days(1));
-            let Some(needed) = deliverable.duration_minutes else {
+            if deliverable.kind == DeliverableKind::Video {
                 let upload = (0..uploads.len()).find(|index| {
                     !uploads_taken[*index]
                         && due_end.is_none_or(|until| uploads[*index].published_at < until)
@@ -616,10 +631,14 @@ pub async fn proposals(
                     proposals.push(upload_proposal(contract, deliverable, &uploads[index]));
                 }
                 continue;
-            };
-            if checkable.is_none() {
-                continue;
             }
+            let (DeliverableKind::Stream, Some(needed), true) = (
+                deliverable.kind,
+                deliverable.duration_minutes,
+                checkable.is_some(),
+            ) else {
+                continue;
+            };
             let chosen = take(&looks, &mut taken, due_end, needed.get());
             if deliverable.status != DeliverableStatus::Pending {
                 continue;

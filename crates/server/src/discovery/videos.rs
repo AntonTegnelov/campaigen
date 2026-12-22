@@ -78,8 +78,7 @@ pub trait VideoDirectory: Send + Sync {
         count: usize,
     ) -> DirectoryFuture<'a, Vec<String>>;
 
-    /// The videos among `video_ids` that can be seen and show their views,
-    /// for at most
-    /// [`MAX_IDS_PER_ASK`] ids.
+    /// The videos among `video_ids` that can be seen, have aired and show
+    /// their views, for at most [`MAX_IDS_PER_ASK`] ids.
     fn videos<'a>(&'a self, video_ids: &'a [String]) -> DirectoryFuture<'a, Vec<Video>>;
 }

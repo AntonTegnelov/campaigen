@@ -119,6 +119,9 @@ struct VideoSnippet {
     #[serde(with = "time::serde::rfc3339")]
     published_at: OffsetDateTime,
     default_audio_language: Option<String>,
+    /// "upcoming" for a scheduled premiere or stream, "live" while it airs.
+    #[serde(default)]
+    live_broadcast_content: String,
 }
 
 #[derive(Deserialize)]
@@ -159,8 +162,16 @@ impl TryFrom<Channel> for VideoChannel {
     }
 }
 
-/// The video with its views, or none when its owner hides them.
+/// The video with its views, or none when its owner hides them or it has
+/// not aired yet: a scheduled premiere or stream is dated when it was
+/// scheduled, and one still live has not ended.
 fn video(resource: VideoResource) -> Result<Option<Video>, DirectoryError> {
+    if matches!(
+        resource.snippet.live_broadcast_content.as_str(),
+        "upcoming" | "live"
+    ) {
+        return Ok(None);
+    }
     let Some(views) = resource.statistics.view_count else {
         return Ok(None);
     };

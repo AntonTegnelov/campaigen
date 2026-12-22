@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select d.id, d.contract_id, d.description, d.duration_minutes, d.due_on, d.due_day,\n                d.status, d.evidence, d.created_at\n         from deliverables d join contracts c on c.id = d.contract_id\n         where d.organisation_id = $1\n           and ($2::uuid is null or c.party_id = $2)",
+  "query": "select d.id, d.contract_id, d.description, d.kind, d.duration_minutes, d.due_on, d.due_day,\n                d.status, d.evidence, d.created_at\n         from deliverables d join contracts c on c.id = d.contract_id\n         where d.organisation_id = $1\n           and ($2::uuid is null or c.party_id = $2)",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,17 @@
       },
       {
         "ordinal": 3,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deliverables",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "duration_minutes",
         "type_info": "Int4",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "due_on",
         "type_info": "Date",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "due_day",
         "type_info": "Int4",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "status",
         "type_info": "Text",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "evidence",
         "type_info": "Text",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -113,6 +124,7 @@
       false,
       false,
       false,
+      false,
       true,
       true,
       true,
@@ -121,5 +133,5 @@
       false
     ]
   },
-  "hash": "230d80dd19878586651a61ebfb48899dc4951b41fa093401998525560c21911d"
+  "hash": "f6cbd1a8e20c479c668609962446e141185d538abbc46a8930f3fef2b427e1a8"
 }

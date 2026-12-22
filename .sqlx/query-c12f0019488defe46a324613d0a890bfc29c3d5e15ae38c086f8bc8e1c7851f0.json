@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update deliverables\n         set description = $3, duration_minutes = $4, due_on = $5, due_day = $6, status = $7,\n             evidence = $8, kind = $9\n         where organisation_id = $1 and id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int4",
+        "Date",
+        "Int4",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c12f0019488defe46a324613d0a890bfc29c3d5e15ae38c086f8bc8e1c7851f0"
+}

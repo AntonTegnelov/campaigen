@@ -107,6 +107,7 @@ impl Deal {
                 &format!("/contracts/{id}/deliverables"),
                 Some(json!({
                     "description": "Two hours of Aeriasong",
+                    "kind": "stream",
                     "duration_minutes": 120,
                     "due": due,
                     "status": deliverable,
@@ -314,7 +315,7 @@ async fn only_handles_shaped_like_a_twitch_login_are_asked_about(db: PgPool) {
             "POST",
             &format!("/contracts/{id}/deliverables"),
             Some(json!({
-                "description": "A stream", "duration_minutes": null,
+                "description": "A stream", "kind": "stream", "duration_minutes": null,
                 "due": { "kind": "unscheduled" }, "status": "pending", "evidence": ""
             })),
         )
@@ -467,7 +468,7 @@ async fn a_contracts_deliverables_take_its_minutes_in_the_order_they_are_due(db:
             "POST",
             &format!("/contracts/{contract}/deliverables"),
             Some(json!({
-                "description": "Two more hours", "duration_minutes": 120,
+                "description": "Two more hours", "kind": "stream", "duration_minutes": 120,
                 "due": on(today() + Duration::days(20)), "status": "pending", "evidence": ""
             })),
         )

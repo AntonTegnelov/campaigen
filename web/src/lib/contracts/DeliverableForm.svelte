@@ -4,7 +4,8 @@
 	import type { DeliverableInput } from '#lib/api/generated/DeliverableInput.ts';
 	import type { DeliverableStatus } from '#lib/api/generated/DeliverableStatus.ts';
 	import type { Due } from '#lib/api/generated/Due.ts';
-	import { deliverableStatuses } from '#lib/contracts.ts';
+	import type { DeliverableKind } from '#lib/api/generated/DeliverableKind.ts';
+	import { deliverableKinds, deliverableStatuses } from '#lib/contracts.ts';
 	import { nonBlank } from '#lib/text.ts';
 
 	interface Props {
@@ -20,6 +21,7 @@
 	const start = untrack(() => deliverable);
 
 	let description = $state(start?.description ?? '');
+	let kind: DeliverableKind = $state(start?.kind ?? 'stream');
 	let durationMinutes: number | null = $state(start?.duration_minutes ?? null);
 	let dueKind: Due['kind'] = $state(start?.due.kind ?? 'unscheduled');
 	let dueOn = $state(start?.due.kind === 'date' ? start.due.on : '');
@@ -54,6 +56,7 @@
 		try {
 			await onsave({
 				description,
+				kind,
 				duration_minutes: durationMinutes,
 				due: chosenDue,
 				status,
@@ -79,6 +82,16 @@
 				placeholder="For example: stream the demo"
 			/>
 		</label>
+		<label>
+			Kind
+			<select bind:value={kind}>
+				{#each deliverableKinds as option (option.value)}
+					<option value={option.value}>{option.label}</option>
+				{/each}
+			</select>
+		</label>
+	</div>
+	<div class="pair">
 		<label>
 			For how many minutes (optional)
 			<input type="number" bind:value={durationMinutes} min="1" max="65535" step="1" />
