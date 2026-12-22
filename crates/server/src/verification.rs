@@ -15,7 +15,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::contracts::{self, Contract, ContractsError, DeliverableStatus};
-use crate::discovery::sampling::SAMPLING_PERIOD;
+use crate::discovery::sampling::{SAMPLING_PERIOD, VOD_DAYS};
 
 fn period_minutes() -> u32 {
     u32::try_from(SAMPLING_PERIOD.as_secs() / 60).expect("the period is minutes long")
@@ -49,8 +49,23 @@ pub struct ContractStream {
     pub last_seen: OffsetDateTime,
     pub average_viewers: u32,
     pub peak_viewers: u32,
+    /// Its past broadcast on Twitch, once the stream ended and when the
+    /// channel keeps them.
+    pub vod: Option<Vod>,
     /// Longest first.
     pub categories: Vec<PlayedCategory>,
+}
+
+/// A past broadcast on Twitch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Vod {
+    pub url: String,
+    /// Twitch keeps a past broadcast at least this long, longer for some
+    /// channels.
+    #[serde(with = "time::serde::rfc3339")]
+    #[ts(type = "string")]
+    pub kept_until: OffsetDateTime,
 }
 
 /// A category a stream was seen in, and for how long: a sampling period
@@ -61,49 +76,105 @@ pub struct PlayedCategory {
     pub category_id: String,
     pub name: String,
     pub minutes: u32,
+    /// Where each stretch in the category starts in the past broadcast, a
+    /// sampling period before the first round that saw it; empty without a
+    /// past broadcast.
+    pub vod_links: Vec<VodLink>,
 }
 
-/// What one stream's samples in one category add up to.
-struct Part {
+/// A link into a past broadcast.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct VodLink {
+    pub url: String,
+    /// Where it starts, in seconds into the broadcast.
+    pub from_seconds: u32,
+}
+
+/// A link into the past broadcast `url` of a stream that started at
+/// `started_at`, a sampling period before `seen_at`.
+fn vod_link(url: &str, started_at: OffsetDateTime, seen_at: OffsetDateTime) -> VodLink {
+    let offset = (seen_at - started_at - SAMPLING_PERIOD)
+        .whole_seconds()
+        .max(0);
+    VodLink {
+        url: format!(
+            "{url}?t={}h{}m{}s",
+            offset / 3600,
+            offset / 60 % 60,
+            offset % 60
+        ),
+        from_seconds: u32::try_from(offset).expect("a broadcast lasts far less than a century"),
+    }
+}
+
+/// One sample of a stream since signing.
+struct Sample {
     login: String,
     started_at: OffsetDateTime,
-    last_seen: OffsetDateTime,
-    samples: u32,
-    viewer_sum: i64,
-    peak_viewers: u32,
-    category: PlayedCategory,
+    seen_at: OffsetDateTime,
+    viewers: i32,
+    category_id: String,
+    category_name: String,
+    vod_url: Option<String>,
+    vod_created_at: Option<OffsetDateTime>,
 }
 
-fn stream_of(stream_id: String, mut parts: Vec<Part>) -> ContractStream {
-    parts.sort_by(|a, b| {
-        b.category
-            .minutes
-            .cmp(&a.category.minutes)
-            .then_with(|| a.category.name.cmp(&b.category.name))
-    });
-    let samples: u32 = parts.iter().map(|part| part.samples).sum();
-    let viewer_sum: i64 = parts.iter().map(|part| part.viewer_sum).sum();
+/// A stream from its samples, earliest first.
+fn stream_of(stream_id: String, samples: &[Sample]) -> ContractStream {
+    let first = &samples[0];
+    let mut categories: Vec<PlayedCategory> = Vec::new();
+    let mut previous: Option<&str> = None;
+    for sample in samples {
+        let index = if let Some(index) = categories
+            .iter()
+            .position(|category| category.category_id == sample.category_id)
+        {
+            index
+        } else {
+            categories.push(PlayedCategory {
+                category_id: sample.category_id.clone(),
+                name: sample.category_name.clone(),
+                minutes: 0,
+                vod_links: Vec::new(),
+            });
+            categories.len() - 1
+        };
+        let category = &mut categories[index];
+        category.minutes += period_minutes();
+        if previous != Some(sample.category_id.as_str())
+            && let Some(url) = &first.vod_url
+        {
+            category
+                .vod_links
+                .push(vod_link(url, first.started_at, sample.seen_at));
+        }
+        previous = Some(sample.category_id.as_str());
+    }
+    categories.sort_by(|a, b| b.minutes.cmp(&a.minutes).then_with(|| a.name.cmp(&b.name)));
+    let count = i64::try_from(samples.len()).expect("a small count");
+    let viewer_sum: i64 = samples.iter().map(|sample| i64::from(sample.viewers)).sum();
     ContractStream {
         stream_id,
-        login: parts[0].login.clone(),
-        started_at: parts
+        login: first.login.clone(),
+        started_at: first.started_at,
+        last_seen: samples.last().expect("a stream has samples").seen_at,
+        average_viewers: u32::try_from(viewer_sum / count)
+            .expect("the table keeps viewer counts from being negative"),
+        peak_viewers: samples
             .iter()
-            .map(|part| part.started_at)
-            .min()
-            .expect("a stream has a part"),
-        last_seen: parts
-            .iter()
-            .map(|part| part.last_seen)
+            .map(|sample| u32::try_from(sample.viewers).expect("viewer counts are not negative"))
             .max()
-            .expect("a stream has a part"),
-        average_viewers: u32::try_from(viewer_sum / i64::from(samples))
-            .expect("an average of viewer counts fits as they do"),
-        peak_viewers: parts
-            .iter()
-            .map(|part| part.peak_viewers)
-            .max()
-            .expect("a stream has a part"),
-        categories: parts.into_iter().map(|part| part.category).collect(),
+            .expect("a stream has samples"),
+        vod: first
+            .vod_url
+            .clone()
+            .zip(first.vod_created_at)
+            .map(|(url, created_at)| Vod {
+                url,
+                kept_until: created_at + Duration::days(i64::from(VOD_DAYS)),
+            }),
+        categories,
     }
 }
 
@@ -131,19 +202,18 @@ pub async fn contract_streams(
     .await?
     .ok_or(ContractsError::NotFound)?;
     let rows = sqlx::query!(
-        r#"select s.stream_id as "stream_id!", t.login,
-                  min(s.started_at) as "started_at!", max(r.started_at) as "last_seen!",
-                  s.category_id, max(s.category_name) as "category_name!",
-                  count(*) as "samples!", sum(s.viewers) as "viewer_sum!",
-                  max(s.viewers) as "peak_viewers!"
+        r#"select s.stream_id as "stream_id!", t.login, s.started_at as "started_at!",
+                  r.started_at as seen_at, s.viewers, s.category_id, s.category_name,
+                  v.url as "vod_url?", v.created_at as "vod_created_at?"
            from contracts c
            join party_identities i on i.party_id = c.party_id and i.channel = 'twitch'
            join tracked_channels t on t.login = lower(i.handle)
            join stream_samples s on s.channel_id = t.channel_id
            join sampling_rounds r on r.id = s.round_id
+           left join stream_vods v on v.stream_id = s.stream_id
            where c.organisation_id = $1 and c.id = $2
              and s.stream_id is not null and r.started_at >= c.signed_at
-           group by s.stream_id, t.login, s.category_id"#,
+           order by s.stream_id, r.started_at"#,
         organisation_id,
         contract_id
     )
@@ -151,28 +221,26 @@ pub async fn contract_streams(
     .await?;
     tx.commit().await?;
 
-    let period_minutes = period_minutes();
-    let mut by_stream: HashMap<String, Vec<Part>> = HashMap::new();
+    let mut by_stream: Vec<(String, Vec<Sample>)> = Vec::new();
     for row in rows {
-        let samples = u32::try_from(row.samples).expect("a count is not negative");
-        by_stream.entry(row.stream_id).or_default().push(Part {
+        let sample = Sample {
             login: row.login,
             started_at: row.started_at,
-            last_seen: row.last_seen,
-            samples,
-            viewer_sum: row.viewer_sum,
-            peak_viewers: u32::try_from(row.peak_viewers)
-                .expect("the table keeps viewer counts from being negative"),
-            category: PlayedCategory {
-                category_id: row.category_id,
-                name: row.category_name,
-                minutes: samples * period_minutes,
-            },
-        });
+            seen_at: row.seen_at,
+            viewers: row.viewers,
+            category_id: row.category_id,
+            category_name: row.category_name,
+            vod_url: row.vod_url,
+            vod_created_at: row.vod_created_at,
+        };
+        match by_stream.last_mut() {
+            Some((stream_id, samples)) if *stream_id == row.stream_id => samples.push(sample),
+            _ => by_stream.push((row.stream_id, vec![sample])),
+        }
     }
     let mut streams: Vec<ContractStream> = by_stream
         .into_iter()
-        .map(|(stream_id, parts)| stream_of(stream_id, parts))
+        .map(|(stream_id, samples)| stream_of(stream_id, &samples))
         .collect();
     streams.sort_by(|a, b| {
         b.started_at
@@ -209,6 +277,8 @@ struct CountedStream {
     /// When each round that saw it in the categories started.
     rounds: Vec<OffsetDateTime>,
     categories: Vec<String>,
+    /// Its past broadcast, once looked up.
+    vod_url: Option<String>,
 }
 
 /// The streams of the signed contracts that can be checked: their group
@@ -232,12 +302,13 @@ async fn counted_streams(
     let rows = sqlx::query!(
         r#"select c.id as contract_id, s.stream_id as "stream_id!",
                   s.started_at as "started_at!", r.started_at as round_started_at,
-                  s.category_name
+                  s.category_name, v.url as "vod_url?"
            from contracts c
            join party_identities i on i.party_id = c.party_id and i.channel = 'twitch'
            join tracked_channels t on t.login = lower(i.handle)
            join stream_samples s on s.channel_id = t.channel_id
            join sampling_rounds r on r.id = s.round_id
+           left join stream_vods v on v.stream_id = s.stream_id
            where c.id = any($1) and s.stream_id is not null and r.started_at >= c.signed_at
              and s.category_id in (select g.category_id from discovery_categories g
                                    where g.group_id = c.group_id)
@@ -263,6 +334,7 @@ async fn counted_streams(
                 started_at: row.started_at,
                 rounds: Vec::new(),
                 categories: Vec::new(),
+                vod_url: row.vod_url,
             });
         }
         let stream = of_contract.last_mut().expect("a stream was just pushed");
@@ -319,19 +391,23 @@ fn take(
     chosen
 }
 
-/// A line of evidence for each stream the chosen looks belong to.
+/// A line of evidence for each stream the chosen looks belong to, linking
+/// into its past broadcast where the first of them was seen.
 fn evidence_lines(streams: &[CountedStream], looks: &[Look], chosen: &[usize]) -> Vec<String> {
     let shown = format_description!("[year]-[month]-[day] [hour]:[minute] UTC");
-    let mut per_stream: Vec<u32> = vec![0; streams.len()];
+    let mut per_stream: Vec<(u32, Option<OffsetDateTime>)> = vec![(0, None); streams.len()];
     for index in chosen {
-        per_stream[looks[*index].stream] += period_minutes();
+        let look = &looks[*index];
+        let (minutes, first_seen) = &mut per_stream[look.stream];
+        *minutes += period_minutes();
+        first_seen.get_or_insert(look.at);
     }
     streams
         .iter()
         .zip(per_stream)
-        .filter(|(_, minutes)| *minutes > 0)
-        .map(|(stream, minutes)| {
-            format!(
+        .filter_map(|(stream, (minutes, first_seen))| first_seen.map(|at| (stream, minutes, at)))
+        .map(|(stream, minutes, first_seen)| {
+            let mut line = format!(
                 "- Twitch stream {} started {}: {minutes} minutes of {}",
                 stream.stream_id,
                 stream
@@ -339,7 +415,16 @@ fn evidence_lines(streams: &[CountedStream], looks: &[Look], chosen: &[usize]) -
                     .format(shown)
                     .expect("the format has only date and time parts"),
                 stream.categories.join(", ")
-            )
+            );
+            if let Some(url) = &stream.vod_url {
+                write!(
+                    line,
+                    ", {}",
+                    vod_link(url, stream.started_at, first_seen).url
+                )
+                .expect("writing to a string succeeds");
+            }
+            line
         })
         .collect()
 }

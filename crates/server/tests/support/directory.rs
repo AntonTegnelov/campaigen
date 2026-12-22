@@ -6,7 +6,8 @@ use std::sync::Mutex;
 use axum::http::StatusCode;
 
 use campaigen_server::discovery::{
-    DirectoryError, DirectoryFuture, LiveStream, StreamDirectory, StreamPage, TwitchCategory,
+    Archive, DirectoryError, DirectoryFuture, LiveStream, StreamDirectory, StreamPage,
+    TwitchCategory,
 };
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -22,8 +23,12 @@ pub struct FakeDirectory {
     pub categories: Vec<TwitchCategory>,
     /// Who is live now, in any order.
     pub live: Mutex<Vec<LiveStream>>,
-    /// Every ask, as "category <id> <languages> <after>", "channels <ids>"
-    /// or "logins <logins>".
+    /// The past broadcasts each channel keeps, by channel id.
+    pub archives: Mutex<Vec<(String, Archive)>>,
+    /// Whether asking for past broadcasts fails.
+    pub archives_fail: Mutex<bool>,
+    /// Every ask, as "category <id> <languages> <after>", "channels <ids>",
+    /// "logins <logins>" or "archives <channel>".
     pub asks: Mutex<Vec<String>>,
 }
 
@@ -143,6 +148,26 @@ impl StreamDirectory for FakeDirectory {
             .cloned()
             .collect();
         Box::pin(async move { Ok(live) })
+    }
+
+    fn archives<'a>(&'a self, channel_id: &'a str) -> DirectoryFuture<'a, Vec<Archive>> {
+        self.asks
+            .lock()
+            .unwrap()
+            .push(format!("archives {channel_id}"));
+        let answer = if *self.archives_fail.lock().unwrap() {
+            Err(DirectoryError::Failed("Twitch is down".to_owned()))
+        } else {
+            Ok(self
+                .archives
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(channel, _)| channel == channel_id)
+                .map(|(_, archive)| archive.clone())
+                .collect())
+        };
+        Box::pin(async move { answer })
     }
 }
 

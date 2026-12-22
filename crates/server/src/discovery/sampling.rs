@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use sqlx::{PgConnection, PgPool};
 
-use super::{DirectoryError, LiveStream, MAX_CHANNELS_PER_ASK, StreamDirectory};
+use super::{Archive, DirectoryError, LiveStream, MAX_CHANNELS_PER_ASK, StreamDirectory};
 
 /// How often a round runs. Hours streamed a week count a live sample as
 /// this long.
@@ -33,6 +33,10 @@ pub const CHANNEL_ASKS_PER_ROUND: usize = 50;
 /// category some group looks for.
 const TRACKED_DAYS: i32 = 28;
 
+/// How long after a stream its past broadcast is looked for: Twitch keeps
+/// them at least this long.
+pub const VOD_DAYS: i32 = 7;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RoundSummary {
     /// The categories read.
@@ -47,6 +51,12 @@ pub struct RoundSummary {
     pub contracted: usize,
     /// How many of those were live.
     pub contracted_live: usize,
+    /// The channels of creators under contract whose past broadcasts were
+    /// read.
+    pub vods_looked_up: usize,
+    /// The channels whose past broadcasts could not be read; their streams
+    /// are looked up again in the next round.
+    pub vod_failures: usize,
     /// Whether a page limit stopped the round before it read everything.
     pub cut_short: bool,
 }
@@ -314,6 +324,81 @@ async fn sample_contracted_channels(
     Ok(())
 }
 
+/// Looks up the past broadcast of each stream of a creator under contract
+/// since signing, so the streams and the evidence can link to it. Twitch
+/// lists a stream's past broadcast while it is still live, so a live stream
+/// is asked about every round until it is found; an ended one, one that
+/// this round did not see, is asked about once, and is kept as having none
+/// if it is not found.
+async fn look_up_vods(
+    db: &PgPool,
+    directory: &dyn StreamDirectory,
+    round_id: i64,
+    summary: &mut RoundSummary,
+) -> Result<(), sqlx::Error> {
+    let unlinked = sqlx::query!(
+        r#"select distinct s.channel_id, s.stream_id as "stream_id!",
+                  exists (select 1 from stream_samples l
+                          where l.round_id = $1 and l.stream_id = s.stream_id) as "live!"
+           from contracts c
+           join party_identities i on i.party_id = c.party_id and i.channel = 'twitch'
+           join tracked_channels t on t.login = lower(i.handle)
+           join stream_samples s on s.channel_id = t.channel_id
+           join sampling_rounds r on r.id = s.round_id
+           where c.status = 'signed' and s.stream_id is not null
+             and r.started_at >= c.signed_at
+             and r.started_at > now() - make_interval(days => $2)
+             and not exists (select 1 from stream_vods v where v.stream_id = s.stream_id)
+           order by s.channel_id, 2"#,
+        round_id,
+        VOD_DAYS
+    )
+    .fetch_all(db)
+    .await?;
+    let mut by_channel: Vec<(String, Vec<(String, bool)>)> = Vec::new();
+    for row in unlinked {
+        let stream = (row.stream_id, row.live);
+        match by_channel.last_mut() {
+            Some((channel, streams)) if *channel == row.channel_id => streams.push(stream),
+            _ => by_channel.push((row.channel_id, vec![stream])),
+        }
+    }
+    for (channel, streams) in by_channel {
+        let archives = match directory.archives(&channel).await {
+            Ok(archives) => archives,
+            Err(error) => {
+                tracing::warn!(%error, channel, "past broadcasts could not be read");
+                summary.vod_failures += 1;
+                continue;
+            }
+        };
+        let mut tx = db.begin().await?;
+        for (stream, live) in &streams {
+            let archive: Option<&Archive> = archives
+                .iter()
+                .find(|archive| archive.stream_id.as_deref() == Some(stream.as_str()));
+            if archive.is_none() && *live {
+                continue;
+            }
+            sqlx::query!(
+                "insert into stream_vods (stream_id, channel_id, video_id, url, created_at)
+                 values ($1, $2, $3, $4, $5)
+                 on conflict (stream_id) do nothing",
+                stream,
+                channel,
+                archive.map(|archive| archive.video_id.as_str()),
+                archive.map(|archive| archive.url.as_str()),
+                archive.map(|archive| archive.created_at)
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        summary.vods_looked_up += 1;
+    }
+    Ok(())
+}
+
 /// Counts a look for each of `looked_for`, and a live round for each of
 /// `live`.
 async fn count_looks(
@@ -354,6 +439,8 @@ pub async fn sample_round(
         live: 0,
         contracted: 0,
         contracted_live: 0,
+        vods_looked_up: 0,
+        vod_failures: 0,
         cut_short: false,
     };
     if targets.is_empty() && contracted.is_empty() {
@@ -367,6 +454,7 @@ pub async fn sample_round(
         sample_tracked_channels(db, directory, round_id, &found, &mut summary).await?;
     }
     sample_contracted_channels(db, directory, round_id, &contracted, &mut summary).await?;
+    look_up_vods(db, directory, round_id, &mut summary).await?;
     sqlx::query!(
         "update sampling_rounds set finished_at = now() where id = $1",
         round_id
@@ -391,6 +479,8 @@ pub async fn keep_sampling(db: PgPool, directory: Arc<dyn StreamDirectory>) {
                 live = summary.live,
                 contracted = summary.contracted,
                 contracted_live = summary.contracted_live,
+                vods_looked_up = summary.vods_looked_up,
+                vod_failures = summary.vod_failures,
                 cut_short = summary.cut_short,
                 "sampling round done"
             ),

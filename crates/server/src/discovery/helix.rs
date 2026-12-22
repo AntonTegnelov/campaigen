@@ -8,8 +8,8 @@ use serde::Deserialize;
 use tokio::sync::Mutex;
 
 use super::{
-    DirectoryError, DirectoryFuture, LiveStream, MAX_CHANNELS_PER_ASK, StreamDirectory, StreamPage,
-    TwitchCategory,
+    Archive, DirectoryError, DirectoryFuture, LiveStream, MAX_CHANNELS_PER_ASK, StreamDirectory,
+    StreamPage, TwitchCategory,
 };
 use crate::channels::helix::TwitchEndpoints;
 
@@ -43,7 +43,7 @@ struct Categories {
     data: Vec<TwitchCategory>,
 }
 
-/// How many streams one page asks for, Helix's largest page.
+/// How many streams or videos one page asks for, Helix's largest page.
 const STREAMS_PER_PAGE: &str = "100";
 
 #[derive(Deserialize)]
@@ -88,6 +88,20 @@ impl From<Stream> for LiveStream {
             started_at: stream.started_at,
         }
     }
+}
+
+#[derive(Deserialize)]
+struct Videos {
+    data: Vec<Video>,
+}
+
+#[derive(Deserialize)]
+struct Video {
+    id: String,
+    stream_id: Option<String>,
+    url: String,
+    #[serde(with = "time::serde::rfc3339")]
+    created_at: time::OffsetDateTime,
 }
 
 fn failed(what: &str, error: &reqwest::Error) -> DirectoryError {
@@ -253,5 +267,33 @@ impl StreamDirectory for HelixDirectory {
 
     fn live_logins<'a>(&'a self, logins: &'a [String]) -> DirectoryFuture<'a, Vec<LiveStream>> {
         Box::pin(self.live_streams("user_login", logins))
+    }
+
+    fn archives<'a>(&'a self, channel_id: &'a str) -> DirectoryFuture<'a, Vec<Archive>> {
+        Box::pin(async move {
+            let videos: Videos = self
+                .get(
+                    "helix/videos",
+                    &[
+                        ("user_id", channel_id),
+                        ("type", "archive"),
+                        ("first", STREAMS_PER_PAGE),
+                    ],
+                )
+                .await?
+                .json()
+                .await
+                .map_err(|error| failed("Twitch's videos were not readable", &error))?;
+            Ok(videos
+                .data
+                .into_iter()
+                .map(|video| Archive {
+                    video_id: video.id,
+                    stream_id: video.stream_id.filter(|id| !id.is_empty()),
+                    url: video.url,
+                    created_at: video.created_at,
+                })
+                .collect())
+        })
     }
 }

@@ -6,11 +6,12 @@ mod support;
 
 use axum::http::StatusCode;
 use campaigen_server::attention;
-use campaigen_server::discovery::LiveStream;
 use campaigen_server::discovery::sampling::sample_round;
+use campaigen_server::discovery::{Archive, LiveStream};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use support::directory::{FakeDirectory, Studio, stream, studio_with_groups};
+use time::format_description::well_known::Rfc3339;
 use time::macros::datetime;
 use time::{Date, Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -181,12 +182,12 @@ async fn a_creator_under_contract_is_looked_up_by_login_wherever_they_stream(db:
     let summary = sample_round(&db, &twitch).await.unwrap();
 
     assert_eq!((summary.contracted, summary.contracted_live), (1, 1));
-    assert_eq!(twitch.asks(), ["logins yara_login"]);
+    assert_eq!(twitch.asks(), ["logins yara_login", "archives yara"]);
     let streams = studio.streams(&contract).await;
     assert_eq!(streams["streams"][0]["stream_id"], "b1");
     assert_eq!(
         streams["streams"][0]["categories"],
-        json!([{ "category_id": "other", "name": "Category other", "minutes": 15 }])
+        json!([{ "category_id": "other", "name": "Category other", "minutes": 15, "vod_links": [] }])
     );
 }
 
@@ -244,8 +245,8 @@ async fn each_broadcast_since_signing_is_listed_with_what_it_played(db: PgPool) 
     assert_eq!(
         b1["categories"],
         json!([
-            { "category_id": "1", "name": "Category 1", "minutes": 30 },
-            { "category_id": "2", "name": "Category 2", "minutes": 15 }
+            { "category_id": "1", "name": "Category 1", "minutes": 30, "vod_links": [] },
+            { "category_id": "2", "name": "Category 2", "minutes": 15, "vod_links": [] }
         ])
     );
 }
@@ -544,5 +545,176 @@ async fn confirming_keeps_the_evidence_a_member_wrote_before(db: PgPool) {
     assert!(
         evidence.starts_with("VOD noted by hand\n\nStreamed 120 of 120 minutes"),
         "{evidence}"
+    );
+}
+
+/// Yara's broadcast `b1`, started an hour ago, live in `category`.
+fn yara_now(category: &str) -> LiveStream {
+    LiveStream {
+        started_at: OffsetDateTime::now_utc() - Duration::hours(1),
+        ..yara("b1", category, 30)
+    }
+}
+
+fn archive_of_b1() -> (String, Archive) {
+    (
+        "yara".to_owned(),
+        Archive {
+            video_id: "77".to_owned(),
+            stream_id: Some("b1".to_owned()),
+            url: "https://www.twitch.tv/videos/77".to_owned(),
+            created_at: datetime!(2026-12-01 12:00 UTC),
+        },
+    )
+}
+
+/// Samples Yara live in each of `categories` in turn, then a round after
+/// the stream ended.
+async fn stream_then_end(db: &PgPool, twitch: &FakeDirectory, categories: &[&str]) {
+    for category in categories {
+        twitch.set_live(vec![yara_now(category)]);
+        sample_round(db, twitch).await.unwrap();
+    }
+    twitch.set_live(Vec::new());
+    sample_round(db, twitch).await.unwrap();
+}
+
+fn archive_asks(twitch: &FakeDirectory) -> usize {
+    twitch
+        .asks()
+        .iter()
+        .filter(|ask| ask.starts_with("archives"))
+        .count()
+}
+
+#[sqlx::test]
+async fn an_ended_streams_past_broadcast_is_linked_where_each_stretch_starts(db: PgPool) {
+    let studio = Deal::new(&db, &["1"]).await;
+    let contract = studio.contract("signed", "pending").await;
+    let twitch = FakeDirectory::default();
+    twitch.archives.lock().unwrap().push(archive_of_b1());
+
+    stream_then_end(&db, &twitch, &["1", "2", "1"]).await;
+    sample_round(&db, &twitch).await.unwrap();
+
+    assert_eq!(archive_asks(&twitch), 1);
+    let streams = studio.streams(&contract).await;
+    let b1 = &streams["streams"][0];
+    let last_round: OffsetDateTime = sqlx::query_scalar(
+        "select max(r.started_at) from stream_samples s
+         join sampling_rounds r on r.id = s.round_id where s.stream_id = 'b1'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        OffsetDateTime::parse(b1["last_seen"].as_str().unwrap(), &Rfc3339).unwrap(),
+        last_round
+    );
+    assert_eq!(
+        b1["vod"],
+        json!({ "url": "https://www.twitch.tv/videos/77", "kept_until": "2026-12-08T12:00:00Z" })
+    );
+    let links: Vec<usize> = b1["categories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|category| category["vod_links"].as_array().unwrap().len())
+        .collect();
+    assert_eq!(links, [2, 1]);
+    assert!(
+        b1["categories"][0]["vod_links"][0]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://www.twitch.tv/videos/77?t=0h4"),
+        "{b1}"
+    );
+}
+
+#[sqlx::test]
+async fn a_stream_its_channel_kept_no_past_broadcast_of_is_asked_about_once_after_it_ended(
+    db: PgPool,
+) {
+    let studio = Deal::new(&db, &["1"]).await;
+    let contract = studio.contract("signed", "pending").await;
+    let twitch = FakeDirectory::default();
+
+    stream_then_end(&db, &twitch, &["1", "1"]).await;
+    sample_round(&db, &twitch).await.unwrap();
+
+    assert_eq!(archive_asks(&twitch), 3);
+    assert_eq!(
+        studio.streams(&contract).await["streams"][0]["vod"],
+        Value::Null
+    );
+}
+
+#[sqlx::test]
+async fn past_broadcasts_that_cannot_be_read_are_asked_for_again_without_failing_the_round(
+    db: PgPool,
+) {
+    let studio = Deal::new(&db, &["1"]).await;
+    studio.contract("signed", "pending").await;
+    let twitch = FakeDirectory::default();
+    *twitch.archives_fail.lock().unwrap() = true;
+    twitch.set_live(vec![yara_now("1")]);
+    sample_round(&db, &twitch).await.unwrap();
+    twitch.set_live(Vec::new());
+
+    let failed = sample_round(&db, &twitch).await.unwrap();
+    *twitch.archives_fail.lock().unwrap() = false;
+    let retried = sample_round(&db, &twitch).await.unwrap();
+
+    assert_eq!((failed.vod_failures, failed.vods_looked_up), (1, 0));
+    assert_eq!((retried.vod_failures, retried.vods_looked_up), (0, 1));
+    let unfinished: i64 =
+        sqlx::query_scalar("select count(*) from sampling_rounds where finished_at is null")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(unfinished, 0);
+}
+
+#[sqlx::test]
+async fn a_proposals_evidence_links_into_the_past_broadcast_while_the_stream_is_live(db: PgPool) {
+    let studio = Deal::new(&db, &["1"]).await;
+    studio.contract("signed", "pending").await;
+    let twitch = FakeDirectory::default();
+    twitch.archives.lock().unwrap().push(archive_of_b1());
+
+    twitch.set_live(vec![yara_now("1")]);
+    for _ in 0..8 {
+        sample_round(&db, &twitch).await.unwrap();
+    }
+
+    let proposals = studio.proposals(&db, today()).await;
+    let evidence = proposals[0]["evidence"].as_str().unwrap();
+    assert!(
+        evidence.contains("minutes of Category 1, https://www.twitch.tv/videos/77?t="),
+        "{evidence}"
+    );
+}
+
+#[sqlx::test]
+async fn a_stream_that_ends_after_the_deliverables_are_confirmed_still_gets_its_past_broadcast(
+    db: PgPool,
+) {
+    let studio = Deal::new(&db, &["1"]).await;
+    let contract = studio.contract("signed", "pending").await;
+    let twitch = FakeDirectory::default();
+    twitch.set_live(vec![yara_now("1")]);
+    sample_round(&db, &twitch).await.unwrap();
+    sqlx::query("update deliverables set status = 'verified'")
+        .execute(&db)
+        .await
+        .unwrap();
+
+    twitch.archives.lock().unwrap().push(archive_of_b1());
+    twitch.set_live(Vec::new());
+    sample_round(&db, &twitch).await.unwrap();
+
+    assert_eq!(
+        studio.streams(&contract).await["streams"][0]["vod"]["url"],
+        "https://www.twitch.tv/videos/77"
     );
 }
