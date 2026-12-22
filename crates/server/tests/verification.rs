@@ -361,11 +361,8 @@ async fn enough_minutes_in_the_groups_categories_propose_a_deliverable_verified(
     assert_eq!(proposals[0]["deliverable_id"], deliverable.as_str());
     assert_eq!(proposals[0]["proposed"], "verified");
     assert_eq!(
-        (
-            proposals[0]["minutes_streamed"].clone(),
-            proposals[0]["minutes_needed"].clone()
-        ),
-        (json!(120), json!(120))
+        proposals[0]["measure"],
+        json!({ "kind": "minutes", "needed": 120, "streamed": 120 })
     );
     let evidence = proposals[0]["evidence"].as_str().unwrap();
     assert!(
@@ -392,7 +389,7 @@ async fn an_overdue_deliverable_without_its_minutes_by_then_is_proposed_missed(d
     assert_eq!(proposals.len(), 1, "{proposals:?}");
     assert_eq!(proposals[0]["deliverable_id"], overdue.as_str());
     assert_eq!(proposals[0]["proposed"], "missed");
-    assert_eq!(proposals[0]["minutes_streamed"], 0);
+    assert_eq!(proposals[0]["measure"]["streamed"], 0);
 }
 
 #[sqlx::test]

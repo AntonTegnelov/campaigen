@@ -80,10 +80,11 @@ async fn channels(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> (StatusCode, Json<Value>) {
+    let handle = query.get("forHandle").cloned();
     if let Err(refused) = checked("channels", &asks, &headers, query) {
         return refused;
     }
-    let found = json!({
+    let mut found = json!({
         "kind": "youtube#channelListResponse",
         "items": [
             {
@@ -100,6 +101,13 @@ async fn channels(
             }
         ]
     });
+    // YouTube matches a handle whatever its case, and lists nothing at all
+    // for a handle no channel has.
+    match handle.as_deref().map(str::to_lowercase).as_deref() {
+        None => {}
+        Some("@aeriaplays") => found["items"].as_array_mut().unwrap().truncate(1),
+        Some(_) => found = json!({ "kind": "youtube#channelListResponse" }),
+    }
     (StatusCode::OK, Json(found))
 }
 
@@ -141,6 +149,7 @@ async fn videos(
                 "id": "v1",
                 "snippet": {
                     "channelId": "UC1", "title": "A run", "publishedAt": "2026-12-01T10:00:00Z",
+                    "description": "Sponsored by Aeriasong.\nWishlist it now.",
                     "defaultAudioLanguage": "en", "liveBroadcastContent": "none"
                 },
                 "statistics": { "viewCount": "4321", "likeCount": "10" }
@@ -244,6 +253,23 @@ async fn channels_come_with_their_handle_subscribers_and_uploads() {
 }
 
 #[tokio::test]
+async fn a_channel_is_found_by_its_handle_whatever_its_case() {
+    let (youtube, asks) = fake_youtube("the-key").await;
+
+    let found = youtube.channel_by_handle("@AeriaPlays").await.unwrap();
+    let unknown = youtube.channel_by_handle("@nobody").await.unwrap();
+
+    assert_eq!(
+        found.map(|channel| channel.channel_id).as_deref(),
+        Some("UC1")
+    );
+    assert_eq!(unknown, None);
+    let asks = asks.lock().unwrap();
+    assert_eq!(asks[0].1["forHandle"], "@AeriaPlays");
+    assert_eq!(asks[0].1["part"], "snippet,statistics,contentDetails");
+}
+
+#[tokio::test]
 async fn a_channels_latest_uploads_are_read_from_its_uploads_playlist() {
     let (youtube, asks) = fake_youtube("the-key").await;
 
@@ -268,6 +294,10 @@ async fn videos_whose_views_are_hidden_are_left_out() {
     assert_eq!(videos[0].video_id, "v1");
     assert_eq!(videos[0].views, 4321);
     assert_eq!(videos[0].language.as_deref(), Some("en"));
+    assert_eq!(
+        videos[0].description,
+        "Sponsored by Aeriasong.\nWishlist it now."
+    );
     assert_eq!(videos[0].published_at, datetime!(2026-12-01 10:00 UTC));
 }
 

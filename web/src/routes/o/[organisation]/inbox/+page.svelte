@@ -194,10 +194,17 @@
 							})}>{proposal.description}</a
 						>
 						for {proposal.party_name}
-						<span class="muted"
-							>looks {proposal.proposed === 'verified' ? 'delivered' : 'missed'}: {proposal.minutes_streamed}
-							of {proposal.minutes_needed} minutes streamed in the group's categories</span
-						>
+						<span class="muted">
+							looks {proposal.proposed === 'verified' ? 'delivered' : 'missed'}:
+							{#if proposal.measure.kind === 'minutes'}
+								{proposal.measure.streamed} of {proposal.measure.needed} minutes streamed in the group's
+								categories
+							{:else}
+								uploaded
+								<a href={proposal.measure.url} rel="external noreferrer">{proposal.measure.title}</a
+								>, naming "{proposal.measure.term}"
+							{/if}
+						</span>
 						<button
 							type="button"
 							class="link"

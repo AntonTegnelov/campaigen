@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into youtube_channels (channel_id, title) values ($1, $2)\n             on conflict (channel_id) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8f100170a17836d414abc9907e01585f0fa52b48dd5f1143addb04fb52a6d23b"
+}

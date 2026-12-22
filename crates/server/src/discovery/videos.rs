@@ -43,6 +43,7 @@ pub struct Video {
     pub video_id: String,
     pub channel_id: String,
     pub title: String,
+    pub description: String,
     pub published_at: OffsetDateTime,
     pub views: u64,
     /// The spoken language, when the channel states it.
@@ -62,6 +63,12 @@ pub trait VideoDirectory: Send + Sync {
     /// The channels among `channel_ids` that exist, for at most
     /// [`MAX_IDS_PER_ASK`] ids.
     fn channels<'a>(&'a self, channel_ids: &'a [String]) -> DirectoryFuture<'a, Vec<VideoChannel>>;
+
+    /// The channel with `handle`, such as "@aeriasong", when one has it.
+    fn channel_by_handle<'a>(
+        &'a self,
+        handle: &'a str,
+    ) -> DirectoryFuture<'a, Option<VideoChannel>>;
 
     /// The ids of the latest `count` videos in an uploads playlist, newest
     /// first, for a `count` of at most [`MAX_IDS_PER_ASK`].

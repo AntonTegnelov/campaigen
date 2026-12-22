@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into youtube_uploads (video_id, channel_id, title, description, published_at)\n         values ($1, $2, $3, $4, $5)\n         on conflict (video_id) do update set\n             title = excluded.title, description = excluded.description, kept_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9a33896cad134e361509a553ecfc1d1d2aaca11a405e173153ddc3f9771db6db"
+}

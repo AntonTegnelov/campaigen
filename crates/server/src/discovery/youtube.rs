@@ -114,6 +114,8 @@ struct VideoResource {
 struct VideoSnippet {
     channel_id: String,
     title: String,
+    #[serde(default)]
+    description: String,
     #[serde(with = "time::serde::rfc3339")]
     published_at: OffsetDateTime,
     default_audio_language: Option<String>,
@@ -166,6 +168,7 @@ fn video(resource: VideoResource) -> Result<Option<Video>, DirectoryError> {
         video_id: resource.id,
         channel_id: resource.snippet.channel_id,
         title: resource.snippet.title,
+        description: resource.snippet.description,
         published_at: resource.snippet.published_at,
         views: count(&views)?,
         language: resource.snippet.default_audio_language,
@@ -215,6 +218,21 @@ impl YouTubeDirectory {
             .await
             .map_err(|error| failed(&format!("YouTube's {resource} were not readable"), &error))?;
         Ok(Some(page))
+    }
+
+    /// The channels `filter` picks out.
+    async fn channels_where(
+        &self,
+        filter: &[(&str, &str)],
+    ) -> Result<Vec<VideoChannel>, DirectoryError> {
+        let mut query = vec![("part", "snippet,statistics,contentDetails")];
+        query.extend_from_slice(filter);
+        self.get::<Channel>("channels", &query)
+            .await?
+            .map_or_else(Vec::new, |page| page.items)
+            .into_iter()
+            .map(VideoChannel::try_from)
+            .collect()
     }
 }
 
@@ -267,21 +285,21 @@ impl VideoDirectory for YouTubeDirectory {
                 "at most {MAX_IDS_PER_ASK} channels are asked about at once"
             );
             let ids = channel_ids.join(",");
-            let found = self
-                .get::<Channel>(
-                    "channels",
-                    &[
-                        ("part", "snippet,statistics,contentDetails"),
-                        ("id", ids.as_str()),
-                        ("maxResults", "50"),
-                    ],
-                )
-                .await?;
-            found
-                .map_or_else(Vec::new, |page| page.items)
+            self.channels_where(&[("id", ids.as_str()), ("maxResults", "50")])
+                .await
+        })
+    }
+
+    fn channel_by_handle<'a>(
+        &'a self,
+        handle: &'a str,
+    ) -> DirectoryFuture<'a, Option<VideoChannel>> {
+        Box::pin(async move {
+            Ok(self
+                .channels_where(&[("forHandle", handle)])
+                .await?
                 .into_iter()
-                .map(VideoChannel::try_from)
-                .collect()
+                .next())
         })
     }
 
