@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::support::deal::{Deal, archive_of_b1, yara_now};
+use crate::support::directory::FakeDirectory;
+use crate::support::{Providers, scratch_dir};
 use axum::http::StatusCode;
 use campaigen_server::clips::ytdlp::YtDlp;
 use campaigen_server::clips::{
@@ -16,9 +19,6 @@ use campaigen_server::discovery::sampling::sample_round;
 use campaigen_server::storage::local::LocalDirectory;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use crate::support::deal::{Deal, archive_of_b1, yara_now};
-use crate::support::directory::FakeDirectory;
-use crate::support::{Providers, scratch_dir};
 
 /// Writes what it was asked into the clip, or fails while `failing`.
 #[derive(Default)]
