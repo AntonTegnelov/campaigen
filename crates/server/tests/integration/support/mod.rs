@@ -85,16 +85,6 @@ impl TestApp {
         Self::with_providers(db, Providers::default())
     }
 
-    pub fn with_mail(db: PgPool, mail: Arc<dyn MailProvider>) -> Self {
-        Self::with_providers(
-            db,
-            Providers {
-                mail,
-                ..Providers::default()
-            },
-        )
-    }
-
     pub fn with_providers(db: PgPool, providers: Providers) -> Self {
         let state = AppState {
             db,
