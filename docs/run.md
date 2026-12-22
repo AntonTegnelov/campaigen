@@ -35,6 +35,9 @@ You are done when the definition of done in docs/run.md holds. Then update the "
    - `cargo sqlx prepare --workspace -- --locked --all-targets`, then `git status --porcelain -- .sqlx` is empty
    - in `web`: `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm check`, `pnpm test`, `pnpm build`
 
+   Each integration test makes its own database, which is slow when the container's disk is busy. A second Postgres with its data in `/dev/shm` and `fsync=off` runs all of them in seconds; point only the test program at it, so nothing is rebuilt:
+   `cargo test --locked --config 'target.x86_64-unknown-linux-gnu.runner=["env","DATABASE_URL=<its URL>"]'`. One file's tests: `cargo test --test integration clips::`.
+
    A change to the web app is also looked at in a headless browser, not only type-checked.
 3. **Review:** run `claude-review <number>` once, decide each finding once (fix, issue, or decline), reply to each.
 4. **Merge** into `develop` with a merge commit, close or comment on the issues, delete the branch.
@@ -49,7 +52,7 @@ The usual place is the `campaigen` container: Debian, toolchains from `mise.toml
 
 ## GitHub and CI
 
-GitHub Actions does not run on this account, so the checks in "How to run" are run locally and their result is stated in the pull request. If GitHub itself is unreachable, keep committing locally, retry later in the run, and do not stop.
+GitHub Actions runs `.github/workflows/ci.yml` on every pull request and on `develop`: every check in "How to run" except the headless browser look, in about six minutes. A pull request is merged only when `gh pr checks <number>` passes on its last commit; read a failure with `gh run view --log-failed`. If GitHub itself is unreachable, keep committing locally, retry later in the run, and do not stop.
 
 ## When the environment gets in the way
 
