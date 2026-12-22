@@ -213,7 +213,7 @@ pub async fn contract_streams(
            left join stream_vods v on v.stream_id = s.stream_id
            where c.organisation_id = $1 and c.id = $2
              and s.stream_id is not null and r.started_at >= c.signed_at
-           order by s.started_at desc, s.stream_id, r.started_at"#,
+           order by s.stream_id, r.started_at"#,
         organisation_id,
         contract_id
     )
@@ -238,10 +238,15 @@ pub async fn contract_streams(
             _ => by_stream.push((row.stream_id, vec![sample])),
         }
     }
-    let streams = by_stream
+    let mut streams: Vec<ContractStream> = by_stream
         .into_iter()
         .map(|(stream_id, samples)| stream_of(stream_id, &samples))
         .collect();
+    streams.sort_by(|a, b| {
+        b.started_at
+            .cmp(&a.started_at)
+            .then_with(|| a.stream_id.cmp(&b.stream_id))
+    });
     Ok(ContractStreams { signed_at, streams })
 }
 

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select s.stream_id as \"stream_id!\", t.login, s.started_at as \"started_at!\",\n                  r.started_at as seen_at, s.viewers, s.category_id, s.category_name,\n                  v.url as \"vod_url?\", v.created_at as \"vod_created_at?\"\n           from contracts c\n           join party_identities i on i.party_id = c.party_id and i.channel = 'twitch'\n           join tracked_channels t on t.login = lower(i.handle)\n           join stream_samples s on s.channel_id = t.channel_id\n           join sampling_rounds r on r.id = s.round_id\n           left join stream_vods v on v.stream_id = s.stream_id\n           where c.organisation_id = $1 and c.id = $2\n             and s.stream_id is not null and r.started_at >= c.signed_at\n           order by s.started_at desc, s.stream_id, r.started_at",
+  "query": "select s.stream_id as \"stream_id!\", t.login, s.started_at as \"started_at!\",\n                  r.started_at as seen_at, s.viewers, s.category_id, s.category_name,\n                  v.url as \"vod_url?\", v.created_at as \"vod_created_at?\"\n           from contracts c\n           join party_identities i on i.party_id = c.party_id and i.channel = 'twitch'\n           join tracked_channels t on t.login = lower(i.handle)\n           join stream_samples s on s.channel_id = t.channel_id\n           join sampling_rounds r on r.id = s.round_id\n           left join stream_vods v on v.stream_id = s.stream_id\n           where c.organisation_id = $1 and c.id = $2\n             and s.stream_id is not null and r.started_at >= c.signed_at\n           order by s.stream_id, r.started_at",
   "describe": {
     "columns": [
       {
@@ -121,5 +121,5 @@
       true
     ]
   },
-  "hash": "c49afee2e3ce18295a9d209cccc975bb953b1274284ee1f39d2369602c33ed06"
+  "hash": "3f4dc7c22ac1f1f257d51743ec1a4288f37afbc0c3614f71210625264eb3ea17"
 }

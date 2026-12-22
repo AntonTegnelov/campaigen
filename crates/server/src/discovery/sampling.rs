@@ -51,8 +51,8 @@ pub struct RoundSummary {
     pub contracted: usize,
     /// How many of those were live.
     pub contracted_live: usize,
-    /// The ended streams of creators under contract whose past broadcast
-    /// was looked up.
+    /// The channels of creators under contract whose past broadcasts were
+    /// read.
     pub vods_looked_up: usize,
     /// The channels whose past broadcasts could not be read; their streams
     /// are looked up again in the next round.
@@ -324,39 +324,43 @@ async fn sample_contracted_channels(
     Ok(())
 }
 
-/// Looks up the past broadcast of each ended stream of a creator under
-/// contract, once, so evidence can link to it. A stream is ended when this
-/// round, which looked its channel up, did not see it.
+/// Looks up the past broadcast of each stream of a creator under contract
+/// since signing, so the streams and the evidence can link to it. Twitch
+/// lists a stream's past broadcast while it is still live, so a live stream
+/// is asked about every round until it is found; an ended one, one that
+/// this round did not see, is asked about once, and is kept as having none
+/// if it is not found.
 async fn look_up_vods(
     db: &PgPool,
     directory: &dyn StreamDirectory,
     round_id: i64,
-    logins: &[String],
     summary: &mut RoundSummary,
 ) -> Result<(), sqlx::Error> {
-    let ended = sqlx::query!(
-        r#"select distinct s.channel_id, s.stream_id as "stream_id!"
-           from stream_samples s
-           join tracked_channels t on t.channel_id = s.channel_id
+    let unlinked = sqlx::query!(
+        r#"select distinct s.channel_id, s.stream_id as "stream_id!",
+                  exists (select 1 from stream_samples l
+                          where l.round_id = $1 and l.stream_id = s.stream_id) as "live!"
+           from contracts c
+           join party_identities i on i.party_id = c.party_id and i.channel = 'twitch'
+           join tracked_channels t on t.login = lower(i.handle)
+           join stream_samples s on s.channel_id = t.channel_id
            join sampling_rounds r on r.id = s.round_id
-           where t.login = any($1) and s.stream_id is not null
-             and r.started_at > now() - make_interval(days => $3)
+           where c.status = 'signed' and s.stream_id is not null
+             and r.started_at >= c.signed_at
+             and r.started_at > now() - make_interval(days => $2)
              and not exists (select 1 from stream_vods v where v.stream_id = s.stream_id)
-             and not exists (select 1 from stream_samples l
-                             where l.round_id = $2 and l.channel_id = s.channel_id
-                               and l.stream_id = s.stream_id)
            order by s.channel_id, 2"#,
-        logins,
         round_id,
         VOD_DAYS
     )
     .fetch_all(db)
     .await?;
-    let mut by_channel: Vec<(String, Vec<String>)> = Vec::new();
-    for row in ended {
+    let mut by_channel: Vec<(String, Vec<(String, bool)>)> = Vec::new();
+    for row in unlinked {
+        let stream = (row.stream_id, row.live);
         match by_channel.last_mut() {
-            Some((channel, streams)) if *channel == row.channel_id => streams.push(row.stream_id),
-            _ => by_channel.push((row.channel_id, vec![row.stream_id])),
+            Some((channel, streams)) if *channel == row.channel_id => streams.push(stream),
+            _ => by_channel.push((row.channel_id, vec![stream])),
         }
     }
     for (channel, streams) in by_channel {
@@ -369,10 +373,13 @@ async fn look_up_vods(
             }
         };
         let mut tx = db.begin().await?;
-        for stream in &streams {
+        for (stream, live) in &streams {
             let archive: Option<&Archive> = archives
                 .iter()
                 .find(|archive| archive.stream_id.as_deref() == Some(stream.as_str()));
+            if archive.is_none() && *live {
+                continue;
+            }
             sqlx::query!(
                 "insert into stream_vods (stream_id, channel_id, video_id, url, created_at)
                  values ($1, $2, $3, $4, $5)
@@ -387,7 +394,7 @@ async fn look_up_vods(
             .await?;
         }
         tx.commit().await?;
-        summary.vods_looked_up += streams.len();
+        summary.vods_looked_up += 1;
     }
     Ok(())
 }
@@ -447,7 +454,7 @@ pub async fn sample_round(
         sample_tracked_channels(db, directory, round_id, &found, &mut summary).await?;
     }
     sample_contracted_channels(db, directory, round_id, &contracted, &mut summary).await?;
-    look_up_vods(db, directory, round_id, &contracted, &mut summary).await?;
+    look_up_vods(db, directory, round_id, &mut summary).await?;
     sqlx::query!(
         "update sampling_rounds set finished_at = now() where id = $1",
         round_id
