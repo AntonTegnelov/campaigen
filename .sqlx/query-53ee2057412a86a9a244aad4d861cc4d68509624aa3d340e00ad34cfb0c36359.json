@@ -1,0 +1,113 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select c.id, c.deliverable_id as \"deliverable_id!\", c.stream_id, c.from_seconds,\n                  c.to_seconds, c.status, c.size_bytes, c.failure\n           from evidence_clips c\n           join deliverables d on d.id = c.deliverable_id\n           where c.organisation_id = $1 and d.contract_id = $2\n           order by c.deliverable_id, c.created_at, c.from_seconds, c.stream_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "evidence_clips",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "deliverable_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "evidence_clips",
+            "name": "deliverable_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "stream_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "evidence_clips",
+            "name": "stream_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "from_seconds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "evidence_clips",
+            "name": "from_seconds"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "to_seconds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "evidence_clips",
+            "name": "to_seconds"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "evidence_clips",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "size_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "evidence_clips",
+            "name": "size_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "failure",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "evidence_clips",
+            "name": "failure"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "53ee2057412a86a9a244aad4d861cc4d68509624aa3d340e00ad34cfb0c36359"
+}

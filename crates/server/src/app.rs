@@ -10,6 +10,7 @@ use crate::auth::IdentityProvider;
 use crate::channels::mail::MailProvider;
 use crate::channels::twitch::TwitchProvider;
 use crate::discovery::StreamDirectory;
+use crate::storage::ObjectStore;
 use crate::{api, auth};
 
 #[derive(Clone)]
@@ -19,6 +20,8 @@ pub struct AppState {
     pub mail: Arc<dyn MailProvider>,
     pub twitch: Arc<dyn TwitchProvider>,
     pub directory: Arc<dyn StreamDirectory>,
+    /// Where kept files, such as evidence clips, are read from.
+    pub store: Arc<dyn ObjectStore>,
     /// Whether cookies carry the `Secure` flag; true whenever the server is
     /// reached over HTTPS.
     pub secure_cookies: bool,

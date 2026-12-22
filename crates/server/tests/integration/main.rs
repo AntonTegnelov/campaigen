@@ -8,6 +8,7 @@ mod accounts;
 mod attention;
 mod channels;
 mod claude_agent;
+mod clips;
 mod contacts;
 mod contracts;
 mod discord;

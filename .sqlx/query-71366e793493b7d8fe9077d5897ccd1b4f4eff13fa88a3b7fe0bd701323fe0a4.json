@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update evidence_clips\n                     set attempts = attempts + 1, failure = $2,\n                         status = case when attempts + 1 >= $3 then 'lost' else 'waiting' end\n                     where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "71366e793493b7d8fe9077d5897ccd1b4f4eff13fa88a3b7fe0bd701323fe0a4"
+}

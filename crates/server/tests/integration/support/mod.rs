@@ -1,6 +1,7 @@
 //! Drives the whole HTTP surface in-process, with a fake identity provider
 //! standing in for Google.
 
+pub mod deal;
 pub mod directory;
 pub mod videos;
 
@@ -19,6 +20,8 @@ use campaigen_server::auth::{
 use campaigen_server::channels::mail::{MailProvider, NoMailProvider};
 use campaigen_server::channels::twitch::{NoTwitchProvider, TwitchProvider};
 use campaigen_server::discovery::{NoStreamDirectory, StreamDirectory};
+use campaigen_server::storage::ObjectStore;
+use campaigen_server::storage::local::LocalDirectory;
 use http_body_util::BodyExt;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -68,6 +71,7 @@ pub struct Providers {
     pub mail: Arc<dyn MailProvider>,
     pub twitch: Arc<dyn TwitchProvider>,
     pub directory: Arc<dyn StreamDirectory>,
+    pub store: Arc<dyn ObjectStore>,
 }
 
 impl Default for Providers {
@@ -76,8 +80,14 @@ impl Default for Providers {
             mail: Arc::new(NoMailProvider),
             twitch: Arc::new(NoTwitchProvider),
             directory: Arc::new(NoStreamDirectory),
+            store: Arc::new(LocalDirectory::new(scratch_dir())),
         }
     }
+}
+
+/// A directory of its own, not made yet, under the system's temporary one.
+pub fn scratch_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("campaigen-test-{}", uuid::Uuid::new_v4()))
 }
 
 impl TestApp {
@@ -92,6 +102,7 @@ impl TestApp {
             mail: providers.mail,
             twitch: providers.twitch,
             directory: providers.directory,
+            store: providers.store,
             secure_cookies: true,
         };
         Self {

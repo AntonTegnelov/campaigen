@@ -257,8 +257,12 @@
 				{/if}
 
 				{#if contract.signed_at}
-					{#key contract.signed_at}
-						<ContractStreams organisationId={params.organisation} contractId={contract.id} />
+					{#key [contract.signed_at, ...contract.deliverables.map((each) => each.status)].join()}
+						<ContractStreams
+							organisationId={params.organisation}
+							contractId={contract.id}
+							deliverables={contract.deliverables}
+						/>
 					{/key}
 				{/if}
 			</section>

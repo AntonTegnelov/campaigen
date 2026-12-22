@@ -8,6 +8,7 @@ use crate::channels::ChannelsError;
 use crate::channels::discord::PasteError;
 use crate::channels::drafts::DraftsError;
 use crate::channels::whispers::WhispersError;
+use crate::clips::OpenClipError;
 use crate::contacts::ContactsError;
 use crate::contracts::ContractsError;
 use crate::discovery::suggestions::LeadError;
@@ -35,6 +36,8 @@ pub enum AppError {
     BadBody(#[from] JsonRejection),
     #[error(transparent)]
     Database(#[from] sqlx::Error),
+    #[error(transparent)]
+    Store(#[from] crate::storage::StoreError),
 }
 
 impl IntoResponse for AppError {
@@ -52,6 +55,10 @@ impl IntoResponse for AppError {
             }
             Self::Database(error) => {
                 tracing::error!(%error, "database error");
+                (StatusCode::INTERNAL_SERVER_ERROR, "internal error")
+            }
+            Self::Store(error) => {
+                tracing::error!(%error, "object store error");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal error")
             }
         };
@@ -214,6 +221,16 @@ impl From<ConfirmError> for AppError {
                 Self::Conflict("The streams no longer propose anything for this deliverable.")
             }
             ConfirmError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<OpenClipError> for AppError {
+    fn from(error: OpenClipError) -> Self {
+        match error {
+            OpenClipError::NotFound => Self::NotFound,
+            OpenClipError::Store(error) => Self::Store(error),
+            OpenClipError::Database(error) => Self::Database(error),
         }
     }
 }

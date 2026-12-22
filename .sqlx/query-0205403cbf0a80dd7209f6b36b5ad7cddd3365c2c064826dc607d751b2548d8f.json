@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update evidence_clips c\n         set status = 'lost',\n             failure = case when v.stream_id is null\n                            then 'No past broadcast of the stream was found.'\n                            else 'Twitch kept no past broadcast of the stream.' end\n         from (select c2.id, v2.stream_id\n               from evidence_clips c2\n               left join stream_vods v2 on v2.stream_id = c2.stream_id\n               where c2.status = 'waiting' and c2.deliverable_id is not null\n                 and (v2.video_id is null)\n                 and (v2.stream_id is not null\n                      or not exists (select 1 from stream_samples s\n                                     join sampling_rounds r on r.id = s.round_id\n                                     where s.stream_id = c2.stream_id\n                                       and r.started_at > now() - make_interval(days => $1)))) v\n         where c.id = v.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0205403cbf0a80dd7209f6b36b5ad7cddd3365c2c064826dc607d751b2548d8f"
+}
