@@ -37,7 +37,7 @@ Web app:
 cd web
 pnpm install
 pnpm lint && pnpm check && pnpm test
-pnpm dev                       # proxies /api, /auth, /mail and /twitch to the server on :8080
+pnpm dev                       # proxies /api, /auth, /mail, /twitch and /ads to the server on :8080
 ```
 
 Running the server needs a Google OAuth client (web application type) with `<PUBLIC_URL>/auth/callback` as an authorised redirect URI:

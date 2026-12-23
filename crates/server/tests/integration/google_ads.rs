@@ -235,16 +235,23 @@ async fn a_consent_reaches_direct_accounts_and_the_clients_of_managers_once_each
 }
 
 #[tokio::test]
-async fn an_account_that_is_not_enabled_is_left_out() {
+async fn accounts_google_refuses_to_read_are_left_out() {
     let mut google = direct();
-    google.accessible.insert(0, "10");
+    google.accessible = vec!["9", "10", "90", "11"];
+    let refused = |code| refusal(StatusCode::FORBIDDEN, "authorizationError", code);
+    google
+        .answers
+        .insert("9", vec![refused("CUSTOMER_NOT_ENABLED")]);
     google.answers.insert(
         "10",
-        vec![refusal(
-            StatusCode::FORBIDDEN,
-            "authorizationError",
-            "CUSTOMER_NOT_ENABLED",
-        )],
+        vec![refused("CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION")],
+    );
+    google.answers.insert(
+        "90",
+        vec![
+            customer("90", "Agency", true),
+            refused("USER_PERMISSION_DENIED"),
+        ],
     );
     let (_, platform) = start(google).await;
 
@@ -331,6 +338,58 @@ async fn costs_are_read_per_campaign_and_day_across_pages() {
     );
     assert_eq!(first.body.get("pageToken"), None);
     assert_eq!(second.body, json!({ "query": query, "pageToken": "p2" }));
+}
+
+#[tokio::test]
+async fn a_cost_google_leaves_out_is_zero() {
+    let (google, platform) = start(direct()).await;
+    let grant = direct_grant(&platform).await;
+    let row = |metrics: Value| {
+        let mut row = json!({
+            "campaign": { "id": "5", "name": "Launch" }, "segments": { "date": "2026-12-01" }
+        });
+        if !metrics.is_null() {
+            row["metrics"] = metrics;
+        }
+        row
+    };
+    google.lock().unwrap().answers.insert(
+        "11",
+        vec![page(
+            json!({ "results": [row(json!({})), row(Value::Null)] }),
+        )],
+    );
+
+    let costs = platform
+        .daily_costs("11", &grant, date!(2026 - 12 - 01), date!(2026 - 12 - 01))
+        .await
+        .unwrap();
+
+    let micros: Vec<i64> = costs.iter().map(|cost| cost.cost_micros).collect();
+    assert_eq!(micros, [0, 0]);
+}
+
+#[tokio::test]
+async fn losing_permission_for_an_account_is_reported_as_revoked() {
+    let (google, platform) = start(direct()).await;
+    let grant = direct_grant(&platform).await;
+    google.lock().unwrap().answers.insert(
+        "11",
+        vec![refusal(
+            StatusCode::FORBIDDEN,
+            "authorizationError",
+            "USER_PERMISSION_DENIED",
+        )],
+    );
+
+    let refused = platform
+        .daily_costs("11", &grant, date!(2026 - 12 - 01), date!(2026 - 12 - 01))
+        .await;
+
+    assert!(
+        matches!(refused, Err(AdPlatformError::Revoked)),
+        "{refused:?}"
+    );
 }
 
 #[tokio::test]

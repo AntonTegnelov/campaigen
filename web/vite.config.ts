@@ -20,6 +20,12 @@ export default defineConfig({
 		})
 	],
 	server: {
-		proxy: { '/api': server, '/auth': server, '/mail': server, '/twitch': server }
+		proxy: {
+			'/api': server,
+			'/auth': server,
+			'/mail': server,
+			'/twitch': server,
+			'/ads': server
+		}
 	}
 });

@@ -24,6 +24,14 @@ const SCOPES: &[&str] = &["https://www.googleapis.com/auth/adwords"];
 /// Names the manager account a client account is reached through.
 const LOGIN_CUSTOMER_HEADER: &str = "login-customer-id";
 
+/// The refusals only connecting the account again can end: the member's
+/// grant, Google account or permission for the account is gone.
+const LOST_ACCESS: &[&str] = &[
+    "authenticationError.OAUTH_TOKEN_REVOKED",
+    "authenticationError.GOOGLE_ACCOUNT_DELETED",
+    "authorizationError.USER_PERMISSION_DENIED",
+];
+
 /// Where Google's OAuth and the Google Ads API live; other places only in
 /// tests.
 #[derive(Debug, Clone)]
@@ -90,8 +98,26 @@ enum ApiError {
 }
 
 impl ApiError {
-    fn has_code(&self, wanted: &str) -> bool {
-        matches!(self, Self::Refused { codes, .. } if codes.iter().any(|code| code == wanted))
+    /// The error codes of a refusal; none when there was no answer.
+    fn codes(&self) -> &[String] {
+        match self {
+            Self::Refused { codes, .. } => codes,
+            Self::Failed(_) => &[],
+        }
+    }
+
+    /// Whether the member or the project may not read this account, which
+    /// says nothing about the others.
+    fn is_about_the_account(&self) -> bool {
+        self.codes()
+            .iter()
+            .any(|code| code.starts_with("authorizationError."))
+    }
+
+    fn is_lost_access(&self) -> bool {
+        self.codes()
+            .iter()
+            .any(|code| LOST_ACCESS.contains(&code.as_str()))
     }
 }
 
@@ -112,7 +138,7 @@ struct SearchPage<T> {
 }
 
 /// An account, as `customer` and `customer_client` describe it. Fields at
-/// their default are left out of the API's JSON.
+/// their default may be left out of the API's JSON.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Customer {
@@ -139,6 +165,7 @@ struct ClientRow {
 struct CostRow {
     campaign: Campaign,
     segments: Segments,
+    #[serde(default)]
     metrics: Metrics,
 }
 
@@ -153,11 +180,19 @@ struct Segments {
     date: String,
 }
 
-/// The API writes 64-bit numbers as JSON strings.
+/// The API writes 64-bit numbers as JSON strings, and may leave out zero.
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 struct Metrics {
     cost_micros: String,
+}
+
+impl Default for Metrics {
+    fn default() -> Self {
+        Self {
+            cost_micros: "0".to_owned(),
+        }
+    }
 }
 
 impl GoogleAds {
@@ -211,7 +246,9 @@ impl GoogleAds {
 
     /// The accounts with spend the member's access reaches: those it opens
     /// directly, and the clients of the manager accounts among them. An
-    /// account reached both ways is kept as reached directly.
+    /// account reached both ways is kept as reached directly. An account
+    /// the API refuses to read is left out: the list names cancelled ones
+    /// too, and a project may be limited to test accounts.
     async fn reachable(
         &self,
         token: &str,
@@ -228,6 +265,7 @@ impl GoogleAds {
             .map_err(failed)?;
         let mut found: Vec<ConnectedAdAccount> = Vec::new();
         let mut managers: Vec<String> = Vec::new();
+        let mut refusals: Vec<String> = Vec::new();
         for resource in &accessible.resource_names {
             let id = resource.strip_prefix("customers/").ok_or_else(|| {
                 ConnectionError(format!("{resource} is not the name of an account"))
@@ -242,8 +280,11 @@ impl GoogleAds {
                 )
                 .await
             {
-                // The list names cancelled accounts too.
-                Err(error) if error.has_code("CUSTOMER_NOT_ENABLED") => continue,
+                Err(error) if error.is_about_the_account() => {
+                    tracing::warn!(account = id, %error, "an ad account could not be read");
+                    refusals.push(format!("{id}: {}", error.codes().join(", ")));
+                    continue;
+                }
                 answered => answered.map_err(failed)?,
             };
             for CustomerRow { customer } in rows {
@@ -255,7 +296,7 @@ impl GoogleAds {
             }
         }
         for manager in &managers {
-            let clients: Vec<ClientRow> = self
+            let clients: Vec<ClientRow> = match self
                 .search(
                     token,
                     manager,
@@ -265,7 +306,14 @@ impl GoogleAds {
                      FROM customer_client WHERE customer_client.status = 'ENABLED'",
                 )
                 .await
-                .map_err(failed)?;
+            {
+                Err(error) if error.is_about_the_account() => {
+                    tracing::warn!(account = manager, %error, "a manager's clients could not be read");
+                    refusals.push(format!("{manager}: {}", error.codes().join(", ")));
+                    continue;
+                }
+                answered => answered.map_err(failed)?,
+            };
             for ClientRow { customer_client } in clients {
                 let known = found
                     .iter()
@@ -276,9 +324,10 @@ impl GoogleAds {
             }
         }
         if found.is_empty() {
-            return Err(ConnectionError(
-                "the Google account reaches no active Google Ads account".to_owned(),
-            ));
+            return Err(ConnectionError(format!(
+                "the Google account reaches no Google Ads account that can be read; refused: [{}]",
+                refusals.join("; ")
+            )));
         }
         Ok(found)
     }
@@ -309,7 +358,7 @@ impl GoogleAds {
             .search(&token, external_id, access.manager, &query)
             .await
             .map_err(|error| {
-                if error.has_code("OAUTH_TOKEN_REVOKED") {
+                if error.is_lost_access() {
                     AdPlatformError::Revoked
                 } else {
                     AdPlatformError::Failed(error.to_string())
@@ -384,7 +433,8 @@ async fn answer<T: DeserializeOwned>(request: RequestBuilder) -> Result<T, ApiEr
         .map_err(|error| ApiError::Failed(format!("Google Ads' answer is unreadable: {error}")))
 }
 
-/// The error codes in a refusal, such as `CUSTOMER_NOT_ENABLED`. Google's
+/// The error codes in a refusal, each after its kind, such as
+/// `authorizationError.CUSTOMER_NOT_ENABLED`. Google's
 /// documentation shows the status object without the `error` envelope other
 /// Google APIs put it in, so both are read.
 fn error_codes(body: &str) -> Vec<String> {
@@ -399,8 +449,8 @@ fn error_codes(body: &str) -> Vec<String> {
         .iter()
         .flat_map(|detail| list(detail, "errors"))
         .filter_map(|error| error["errorCode"].as_object().cloned())
-        .flat_map(|code| code.into_iter().map(|(_, value)| value))
-        .filter_map(|value| value.as_str().map(str::to_owned))
+        .flatten()
+        .filter_map(|(kind, code)| code.as_str().map(|code| format!("{kind}.{code}")))
         .collect()
 }
 
