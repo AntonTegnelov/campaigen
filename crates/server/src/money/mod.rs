@@ -46,16 +46,14 @@ impl Currency {
         &self.0
     }
 
-    /// How many decimals the currency's minor units have. The web app reads
-    /// and shows amounts by its browser's list, which this one follows; it
-    /// differs from ISO 4217 for currencies whose decimals are not used.
+    /// How many decimals the currency's minor units have, by ISO 4217. The
+    /// web app has the same list in `web/src/lib/currency-decimals.json`.
     fn decimals(&self) -> u32 {
         match self.as_str() {
-            "AFN" | "ALL" | "BIF" | "CLP" | "COP" | "DJF" | "GNF" | "HUF" | "IDR" | "IQD"
-            | "IRR" | "ISK" | "JPY" | "KMF" | "KPW" | "KRW" | "LAK" | "LBP" | "MGA" | "MMK"
-            | "PKR" | "PYG" | "RWF" | "SLL" | "SOS" | "SYP" | "UGX" | "VND" | "VUV" | "XAF"
-            | "XOF" | "XPF" | "YER" => 0,
-            "BHD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
+            "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF"
+            | "UGX" | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
+            "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
+            "CLF" | "UYW" => 4,
             _ => 2,
         }
     }
@@ -210,6 +208,28 @@ mod tests {
         assert_eq!(minor("SEK", 5_000), 1);
         assert_eq!(minor("JPY", 12_340_000), 12);
         assert_eq!(minor("KWD", 1_234_500), 1_235);
+    }
+
+    #[test]
+    fn the_web_app_shows_every_currency_with_the_decimals_it_is_stored_with() {
+        let shown: BTreeMap<String, u32> = serde_json::from_str(include_str!(
+            "../../../../web/src/lib/currency-decimals.json"
+        ))
+        .unwrap();
+
+        let letters = || 'A'..='Z';
+        for code in letters()
+            .flat_map(|a| letters().map(move |b| (a, b)))
+            .flat_map(|(a, b)| letters().map(move |c| String::from_iter([a, b, c])))
+        {
+            let currency = Currency::parse(&code).unwrap();
+
+            assert_eq!(
+                currency.decimals(),
+                shown.get(&code).copied().unwrap_or(2),
+                "{code}"
+            );
+        }
     }
 
     #[test]
