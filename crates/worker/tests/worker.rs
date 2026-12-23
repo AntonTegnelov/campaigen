@@ -11,13 +11,18 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use campaigen_worker::Worker;
 use campaigen_worker::library::Library;
 use campaigen_worker::media::content_hash;
 use campaigen_worker::server::{Server, ServerError};
+use campaigen_worker::stills::{StillFuture, StillTaker};
 use campaigen_worker::tools::{InstalledTools, Tools};
 use campaigen_worker::transcribe::{Heard, HeardFuture, Stretch, Transcriber, WhisperCli};
-use campaigen_worker_api::{CLAIM_PATH, ClaimedJob, Outcome, Part, Report, Tool, Word, Work};
+use campaigen_worker_api::{
+    CLAIM_PATH, ClaimedJob, Outcome, Part, Report, StillAt, Tool, Word, Work,
+};
 use uuid::Uuid;
 
 /// What the stand-in answers, and what it was told.
@@ -76,6 +81,7 @@ async fn start(fake: Fake, tools: FakeTools) -> (Shared, Worker) {
         library: Library::new(&folder()),
         tools: Box::new(tools),
         transcriber: Box::new(Counting),
+        stills: Box::new(Timestamps),
     };
     (shared, worker)
 }
@@ -83,6 +89,20 @@ async fn start(fake: Fake, tools: FakeTools) -> (Shared, Worker) {
 /// A folder of its own under the system's temporary one, not made yet.
 fn folder() -> PathBuf {
     std::env::temp_dir().join(format!("campaigen-worker-{}", Uuid::new_v4()))
+}
+
+/// Takes stills that hold only when they are from, and none after an hour.
+struct Timestamps;
+
+impl StillTaker for Timestamps {
+    fn take<'a>(&'a self, _file: &'a FilePath, at_ms: u64) -> StillFuture<'a> {
+        Box::pin(async move {
+            if at_ms > 3_600_000 {
+                return Err("there is no picture".to_owned());
+            }
+            Ok(at_ms.to_string().into_bytes())
+        })
+    }
 }
 
 /// Hears the number of each minute at its start, in English, and nothing in
@@ -441,4 +461,62 @@ async fn a_failing_program_does_not_tell_the_server_where_the_video_is() {
         assert!(!reason.contains("secret"), "{reason}");
     }
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// The work to take stills of a video that is registered.
+fn stills_at(worker: &Worker, moments: &[u64]) -> Work {
+    let (_, work) = registered(worker, "en", 0);
+    let Work::Transcribe {
+        source_id,
+        content_hash,
+        ..
+    } = work
+    else {
+        unreachable!("the work is to transcribe")
+    };
+    Work::Stills {
+        source_id,
+        content_hash,
+        stills: moments
+            .iter()
+            .map(|at_ms| StillAt {
+                cut_id: Uuid::new_v4(),
+                at_ms: *at_ms,
+            })
+            .collect(),
+    }
+}
+
+#[tokio::test]
+async fn a_still_that_fails_keeps_no_other_from_being_sent() {
+    let (fake, worker) = start(Fake::default(), READY).await;
+    let all = stills_at(&worker, &[1_000, 2_000]);
+    let failing = stills_at(&worker, &[1_000, 4_000_000, 2_000]);
+
+    for (work, sent, ended) in [
+        (all, vec!["1000", "2000"], "StillsTaken"),
+        (failing, vec!["1000", "2000"], "there is no picture"),
+    ] {
+        fake.lock().unwrap().work = Some(work);
+        fake.lock().unwrap().reports.clear();
+        worker.work_once().await.unwrap();
+
+        let reports = fake.lock().unwrap().reports.clone();
+        let pictures: Vec<String> = reports
+            .iter()
+            .filter_map(|report| match report {
+                Report::Part {
+                    part: Part::Still { still, jpeg_base64 },
+                } => {
+                    let picture = String::from_utf8(STANDARD.decode(jpeg_base64).unwrap()).unwrap();
+                    assert_eq!(picture, still.at_ms.to_string());
+                    Some(picture)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pictures, sent);
+        let last = format!("{:?}", reports.last().unwrap());
+        assert!(last.contains(ended), "{last}");
+    }
 }

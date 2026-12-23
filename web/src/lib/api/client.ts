@@ -819,3 +819,13 @@ export function decideCut(
 		decision
 	);
 }
+
+/** Where a cut's still frame is served; the moment lets a browser keep it. */
+export function cutStillUrl(organisationId: string, cutId: string, atMs: number): string {
+	return organisationPath(organisationId, `/video-cuts/${cutId}/still?at=${String(atMs)}`);
+}
+
+/** Has the stills the video's cuts lack taken again; returns the cuts. */
+export function askForStills(organisationId: string, videoId: string): Promise<CutBoard> {
+	return sendJson('POST', organisationPath(organisationId, `/video-sources/${videoId}/stills`));
+}

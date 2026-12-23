@@ -12,6 +12,7 @@ use axum::{Json, Router};
 use campaigen_worker::library::Library;
 use campaigen_worker::media::MediaError;
 use campaigen_worker::server::{Server, ServerError};
+use campaigen_worker::stills::{FfmpegStills, StillTaker};
 use campaigen_worker::{AddError, add};
 use campaigen_worker_api::{FrameRate, NewSource, RegisteredSource, Rejection, SOURCES_PATH};
 use uuid::Uuid;
@@ -231,4 +232,63 @@ fn videos_added_at_the_same_time_are_all_remembered() {
         assert!(library.find(id).unwrap().is_some());
     }
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// The width and height a JPEG says it has.
+fn size_of(jpeg: &[u8], folder: &Path) -> String {
+    let file = folder.join("still.jpg");
+    std::fs::write(&file, jpeg).unwrap();
+    let probed = Command::new("ffprobe")
+        .args(["-v", "error", "-show_entries", "stream=width,height"])
+        .args(["-of", "csv=p=0"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    String::from_utf8(probed.stdout).unwrap().trim().to_owned()
+}
+
+#[tokio::test]
+async fn a_still_is_a_small_jpeg_as_the_video_is_shown() {
+    let computer = Computer::new().await;
+    let small = computer.video("small.mp4", 440);
+    // Stored 1440 wide, and shown 1920 wide.
+    let wide = computer.folder.join("wide.mp4");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=duration=2:size=1440x1080:rate=5",
+        "-vf",
+        "setsar=4/3",
+        wide.to_str().unwrap(),
+    ]);
+    let stills = FfmpegStills {
+        ffmpeg: "ffmpeg".into(),
+    };
+
+    let of_small = stills.take(&small, 1_000).await.unwrap();
+    let of_wide = stills.take(&wide, 1_000).await.unwrap();
+    let past_the_end = stills.take(&small, 60_000).await;
+
+    assert!(of_wide.len() < 300_000);
+    assert_eq!(size_of(&of_small, &computer.folder), "320,180");
+    assert_eq!(size_of(&of_wide, &computer.folder), "480,270");
+    assert!(past_the_end.is_err());
+}
+
+#[test]
+fn a_video_is_looked_up_once_the_process_that_adds_it_is_done() {
+    let folder = std::env::temp_dir().join(format!("campaigen-{}", Uuid::new_v4()));
+    let library = Library::new(&folder);
+    let id = Uuid::new_v4();
+    let adding = library.open().unwrap();
+
+    let looking = {
+        let library = library.clone();
+        std::thread::spawn(move || library.find(id).unwrap())
+    };
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    adding.remember(id, "video.mp4").unwrap();
+
+    assert_eq!(looking.join().unwrap().unwrap(), Path::new("video.mp4"));
 }

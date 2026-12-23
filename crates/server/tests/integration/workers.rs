@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use campaigen_worker::Worker;
 use campaigen_worker::library::Library;
 use campaigen_worker::server::Server;
+use campaigen_worker::stills::FfmpegStills;
 use campaigen_worker::tools::Tools;
 use campaigen_worker::transcribe::WhisperCli;
 use campaigen_worker_api::{CLAIM_PATH, Tool, report_path};
@@ -309,6 +310,9 @@ async fn the_worker_program_does_the_servers_job(db: PgPool) {
         .unwrap(),
         library: Library::new(&folder),
         tools: Box::new(OneTool),
+        stills: Box::new(FfmpegStills {
+            ffmpeg: "ffmpeg".into(),
+        }),
         transcriber: Box::new(WhisperCli {
             ffmpeg: "ffmpeg".into(),
             whisper: "whisper-cli".into(),

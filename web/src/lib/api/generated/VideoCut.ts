@@ -5,4 +5,9 @@ export type VideoCut = { id: string, from_ms: number, to_ms: number, title: stri
 /**
  * What is said in it.
  */
-text: string, };
+text: string, 
+/**
+ * Where its still frame is from; null until a worker has taken one of
+ * the cut as it is now.
+ */
+still_at_ms: number | null, };

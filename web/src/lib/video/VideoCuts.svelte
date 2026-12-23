@@ -1,5 +1,12 @@
 <script lang="ts">
-	import { decideCut, getCuts, searchCuts, updateCut } from '#lib/api/client.ts';
+	import {
+		askForStills,
+		cutStillUrl,
+		decideCut,
+		getCuts,
+		searchCuts,
+		updateCut
+	} from '#lib/api/client.ts';
 	import type { CutBoard } from '#lib/api/generated/CutBoard.ts';
 	import type { CutInput } from '#lib/api/generated/CutInput.ts';
 	import type { CutStatus } from '#lib/api/generated/CutStatus.ts';
@@ -121,10 +128,29 @@
 						: 'Find moments'}</button
 			>
 		{/if}
+		{#if board.stills_failure}
+			<p class="error">
+				Pictures of the moments could not be taken: {board.stills_failure}
+				<button
+					type="button"
+					class="link"
+					disabled={busy}
+					onclick={() => {
+						void attempt((organisation) => askForStills(organisation, videoId));
+					}}>Try again</button
+				>
+			</p>
+		{/if}
 		<ul>
 			{#each kept as cut (cut.id)}
 				<li>
 					{@render described(cut)}
+					{#if cut.still_at_ms !== null}
+						<img
+							src={cutStillUrl(organisationId, cut.id, cut.still_at_ms)}
+							alt="The video at {clock(cut.still_at_ms)}"
+						/>
+					{/if}
 					<div class="muted">{cut.why}</div>
 					<blockquote>{cut.text}</blockquote>
 					{#if editing === cut.id}
@@ -224,6 +250,14 @@
 	li {
 		border-top: 1px solid var(--border);
 		padding: 0.75rem 0;
+	}
+
+	img {
+		display: block;
+		max-width: min(100%, 20rem);
+		max-height: 20rem;
+		margin: 0.5rem 0;
+		border-radius: 0.25rem;
 	}
 
 	blockquote {

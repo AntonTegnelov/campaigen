@@ -3,19 +3,24 @@
 
 pub mod library;
 pub mod media;
+mod programs;
 pub mod server;
+pub mod stills;
 pub mod tools;
 pub mod transcribe;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use campaigen_worker_api::{ClaimedJob, NewSource, Outcome, Part, REPORT_PERIOD, Report, Work};
 use uuid::Uuid;
 
 use library::{Library, LibraryError};
 use media::MediaError;
 use server::{Server, ServerError};
+use stills::StillTaker;
 use tools::Tools;
 use transcribe::Transcriber;
 
@@ -85,6 +90,7 @@ pub struct Worker {
     pub library: Library,
     pub tools: Box<dyn Tools>,
     pub transcriber: Box<dyn Transcriber>,
+    pub stills: Box<dyn StillTaker>,
 }
 
 /// Why a job ended without an outcome.
@@ -175,23 +181,59 @@ impl Worker {
                         language: settled,
                         words: heard.words,
                     };
-                    match self.report_surely(job, &Report::Part { part }).await {
-                        Ok(()) => from_ms = stretch.to_ms,
-                        Err(ServerError::Rejected(reason)) => return Err(Stopped::Failed(reason)),
-                        Err(error) => return Err(Stopped::Server(error)),
-                    }
+                    self.send_part(job, part).await?;
+                    from_ms = stretch.to_ms;
                 }
                 Ok(Outcome::Transcribed)
             }
+            Work::Stills {
+                source_id,
+                content_hash,
+                stills,
+            } => {
+                let file = self.video(*source_id, content_hash).await?;
+                // One moment without a picture keeps no other from having one.
+                let mut failure = None;
+                for still in stills {
+                    let jpeg = match self.stills.take(&file, still.at_ms).await {
+                        Ok(jpeg) => jpeg,
+                        Err(reason) => {
+                            failure.get_or_insert(reason);
+                            continue;
+                        }
+                    };
+                    let part = Part::Still {
+                        still: *still,
+                        jpeg_base64: STANDARD.encode(jpeg),
+                    };
+                    self.send_part(job, part).await?;
+                }
+                match failure {
+                    None => Ok(Outcome::StillsTaken),
+                    Some(reason) => Err(Stopped::Failed(reason)),
+                }
+            }
         }
+    }
+
+    /// Sends a part of the job that is done. One the server does not accept
+    /// fails the job.
+    async fn send_part(&self, job: &ClaimedJob, part: Part) -> Result<(), Stopped> {
+        self.report_surely(job, &Report::Part { part })
+            .await
+            .map_err(|error| match error {
+                ServerError::Rejected(reason) => Stopped::Failed(reason),
+                error => Stopped::Server(error),
+            })
     }
 
     /// Where the video is, once it is certain to be the one registered.
     async fn video(&self, source_id: Uuid, content_hash: &str) -> Result<PathBuf, String> {
         const ADD_AGAIN: &str = "Add it again with campaigen-worker add.";
-        let file = self
-            .library
-            .find(source_id)
+        let library = self.library.clone();
+        let file = tokio::task::spawn_blocking(move || library.find(source_id))
+            .await
+            .expect("reading the list does not panic")
             .map_err(|error| {
                 tracing::warn!(%error, "the list of videos cannot be read");
                 "The worker's list of videos cannot be read. Its log says why.".to_owned()

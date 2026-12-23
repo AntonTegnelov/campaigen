@@ -8,8 +8,8 @@ use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::transcripts;
 use super::workers::CurrentWorker;
+use super::{stills, transcripts};
 
 /// How many claims in a row may come to nothing before the job fails.
 pub const MAX_FRUITLESS_CLAIMS: i32 = 3;
@@ -21,7 +21,7 @@ pub enum ReportError {
     ClaimLost,
     #[error("the report is about another kind of job")]
     NotThisJob,
-    #[error("the part does not follow on what was sent before, or its words are not in order")]
+    #[error("the part is not one the server can keep")]
     InvalidPart,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
@@ -104,16 +104,22 @@ pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJ
         return Ok(None);
     };
     let mut work = job.work.0;
-    if let Work::Transcribe {
-        source_id,
-        from_ms,
-        language,
-        ..
-    } = &mut work
-    {
-        let standing = transcripts::standing(&mut tx, *source_id).await?;
-        *from_ms = standing.done_ms;
-        *language = standing.language;
+    // Some of what there is to do is settled only now.
+    match &mut work {
+        Work::CheckTools => {}
+        Work::Transcribe {
+            source_id,
+            from_ms,
+            language,
+            ..
+        } => {
+            let standing = transcripts::standing(&mut tx, *source_id).await?;
+            *from_ms = standing.done_ms;
+            *language = standing.language;
+        }
+        Work::Stills {
+            source_id, stills, ..
+        } => *stills = stills::missing(&mut tx, *source_id).await?,
     }
     tx.commit().await?;
     Ok(Some(ClaimedJob {
@@ -162,15 +168,31 @@ pub async fn report(
             }
             heard(&mut tx, claim_id, true).await?;
         }
+        Report::Part {
+            part: Part::Still { still, jpeg_base64 },
+        } => {
+            let Work::Stills { source_id, .. } = work else {
+                return Err(ReportError::NotThisJob);
+            };
+            if !stills::keep(&mut tx, source_id, still, &jpeg_base64).await? {
+                return Err(ReportError::InvalidPart);
+            }
+            heard(&mut tx, claim_id, true).await?;
+        }
         Report::Done { outcome } => {
             match (&work, &outcome) {
-                (Work::CheckTools, Outcome::Tools { .. }) => {}
+                (Work::CheckTools, Outcome::Tools { .. })
+                | (Work::Stills { .. }, Outcome::StillsTaken) => {}
                 (Work::Transcribe { source_id, .. }, Outcome::Transcribed) => {
                     transcripts::finish(&mut tx, *source_id).await?;
                 }
                 _ => return Err(ReportError::NotThisJob),
             }
             end(&mut tx, claim_id, "done", Some(outcome), None).await?;
+            if let Work::Stills { source_id, .. } = work {
+                // Of cuts that did not fit in the job or moved meanwhile.
+                stills::ask(&mut tx, worker.organisation_id, source_id).await?;
+            }
         }
         Report::Failed { reason } => {
             end(&mut tx, claim_id, "failed", None, Some(reason)).await?;

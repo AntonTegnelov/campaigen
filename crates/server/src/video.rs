@@ -4,5 +4,6 @@
 pub mod cuts;
 pub mod jobs;
 pub mod sources;
+pub mod stills;
 pub mod transcripts;
 pub mod workers;
