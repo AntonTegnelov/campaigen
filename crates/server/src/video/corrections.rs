@@ -22,6 +22,8 @@ pub struct LineCorrection {
     #[ts(type = "number")]
     pub from_ms: i64,
     pub position: i32,
+    /// How the line read when the member began to correct it.
+    pub was: String,
     /// Nothing, when nobody says anything there.
     pub text: String,
 }
@@ -30,6 +32,9 @@ pub struct LineCorrection {
 pub enum CorrectionsError {
     #[error("not found")]
     NotFound,
+    /// Another member corrected it, or the video was transcribed anew.
+    #[error("the line changed meanwhile")]
+    Changed,
     #[error("a line has at most 60 words, and a word 100 letters")]
     TooLong,
     #[error(transparent)]
@@ -54,8 +59,8 @@ pub async fn correct(
         return Err(CorrectionsError::TooLong);
     }
     let mut tx = db.begin().await?;
-    let heard = sqlx::query_scalar!(
-        r#"select l.words as "words: Json<Vec<Word>>"
+    let heard = sqlx::query!(
+        r#"select l.text, l.words as "words: Json<Vec<Word>>"
            from transcript_lines l join video_sources s on s.id = l.source_id
            where s.organisation_id = $1 and s.id = $2 and l.from_ms = $3 and l.position = $4
            for update of l"#,
@@ -66,8 +71,10 @@ pub async fn correct(
     )
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or(CorrectionsError::NotFound)?
-    .0;
+    .ok_or(CorrectionsError::NotFound)?;
+    if heard.text != correction.was {
+        return Err(CorrectionsError::Changed);
+    }
     let line = if wanted.is_empty() {
         sqlx::query!(
             "delete from transcript_lines where source_id = $1 and from_ms = $2 and position = $3",
@@ -88,7 +95,7 @@ pub async fn correct(
             correction.from_ms,
             correction.position,
             wanted.join(" "),
-            Json(corrected(&heard, &wanted)) as _
+            Json(corrected(&heard.words, &wanted)) as _
         )
         .fetch_one(&mut *tx)
         .await?;
@@ -196,8 +203,19 @@ fn unchanged(heard: &[Word], wanted: &[&str]) -> Vec<(usize, usize)> {
     places
 }
 
-/// The words in the time of those heard, each as long as it has letters.
+/// The words in the time of those heard: one for one if they are as many,
+/// and otherwise each as long as it has letters.
 fn shared_time(heard: &[Word], wanted: &[&str]) -> Vec<Word> {
+    if heard.len() == wanted.len() {
+        return heard
+            .iter()
+            .zip(wanted)
+            .map(|(word, text)| Word {
+                text: (*text).to_owned(),
+                ..*word
+            })
+            .collect();
+    }
     let from_ms = heard[0].from_ms;
     let to_ms = heard.iter().map(|word| word.to_ms).max().unwrap_or(from_ms);
     let letters =
@@ -254,6 +272,14 @@ mod tests {
                 word("Aeriasong", 2000, 4000),
                 word("here", 4000, 5000)
             ]
+        );
+    }
+
+    #[test]
+    fn words_replaced_one_for_one_keep_their_times() {
+        assert_eq!(
+            corrected_to("We mate Aeria song here")[1..3],
+            [word("mate", 1000, 2000), word("Aeria", 2000, 3000)]
         );
     }
 

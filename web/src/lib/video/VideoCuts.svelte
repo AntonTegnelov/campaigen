@@ -171,7 +171,9 @@
 							cutId={cut.id}
 							{oncorrected}
 							onclose={() => {
-								correcting = null;
+								if (correcting === cut.id) {
+									correcting = null;
+								}
 								load();
 							}}
 						/>

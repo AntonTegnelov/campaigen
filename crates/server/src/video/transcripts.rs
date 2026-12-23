@@ -125,9 +125,8 @@ pub async fn start(
 ) -> Result<(), TranscriptsError> {
     let mut tx = db.begin().await?;
     let source = sqlx::query!(
-        "select s.worker_id, s.content_hash, s.duration_ms, s.has_sound, b.name as brand
-         from video_sources s join brands b on b.id = s.brand_id
-         where s.organisation_id = $1 and s.id = $2 for update of s",
+        "select worker_id, content_hash, duration_ms, has_sound from video_sources
+         where organisation_id = $1 and id = $2 for update",
         organisation_id,
         source_id
     )
@@ -177,9 +176,9 @@ pub async fn start(
         content_hash: source.content_hash,
         duration_ms: u64::try_from(source.duration_ms).expect("a check keeps lengths positive"),
         language: language.0.clone(),
-        brand: source.brand,
-        // This and the language are set to how the transcript stands when the
-        // job is claimed.
+        // These and the language are set to how things stand when the job is
+        // claimed.
+        brand: String::new(),
         from_ms: 0,
     };
     jobs::ask_worker(&mut tx, organisation_id, worker_id, Some(source_id), &work).await?;
@@ -187,11 +186,12 @@ pub async fn start(
     Ok(())
 }
 
-/// How a transcript stands: how much of the video is done, and in which
-/// language.
+/// How a transcript stands: how much of the video is done, in which
+/// language, and the brand the video is about.
 pub(super) struct Standing {
     pub done_ms: u64,
     pub language: String,
+    pub brand: String,
 }
 
 pub(super) async fn standing(
@@ -199,7 +199,11 @@ pub(super) async fn standing(
     source_id: Uuid,
 ) -> Result<Standing, sqlx::Error> {
     let transcript = sqlx::query!(
-        "select done_ms, language from transcripts where source_id = $1",
+        "select t.done_ms, t.language, b.name as brand
+         from transcripts t
+         join video_sources s on s.id = t.source_id
+         join brands b on b.id = s.brand_id
+         where t.source_id = $1",
         source_id
     )
     .fetch_one(db)
@@ -207,6 +211,7 @@ pub(super) async fn standing(
     Ok(Standing {
         done_ms: u64::try_from(transcript.done_ms).expect("a check keeps it from being negative"),
         language: transcript.language,
+        brand: transcript.brand,
     })
 }
 

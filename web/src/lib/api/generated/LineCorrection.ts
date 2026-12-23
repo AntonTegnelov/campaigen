@@ -9,6 +9,10 @@ export type LineCorrection = {
  */
 from_ms: number, position: number, 
 /**
+ * How the line read when the member began to correct it.
+ */
+was: string, 
+/**
  * Nothing, when nobody says anything there.
  */
 text: string, };

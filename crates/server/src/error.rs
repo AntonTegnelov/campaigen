@@ -361,6 +361,9 @@ impl From<CorrectionsError> for AppError {
     fn from(error: CorrectionsError) -> Self {
         match error {
             CorrectionsError::NotFound => Self::NotFound,
+            CorrectionsError::Changed => Self::Conflict(
+                "A line changed meanwhile. Close this and open it again to see how it reads now.",
+            ),
             CorrectionsError::TooLong => Self::Invalid(error.to_string()),
             CorrectionsError::Database(error) => Self::Database(error),
         }

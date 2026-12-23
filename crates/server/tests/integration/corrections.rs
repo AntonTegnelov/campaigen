@@ -13,9 +13,11 @@ async fn lines(studio: &Studio, cut: &str) -> Value {
     studio.call("GET", &path, None).await.body
 }
 
+/// Corrects the line of ten seconds from `from_ms`, as it was heard.
 async fn correct(studio: &Studio, from_ms: i64, text: &str) -> crate::support::Response {
     let path = format!("/video-sources/{}/transcript/line", studio.video);
-    let correction = json!({ "from_ms": from_ms, "position": 0, "text": text });
+    let was = format!("line {}", from_ms / 10_000);
+    let correction = json!({ "from_ms": from_ms, "position": 0, "was": was, "text": text });
     studio.call("PUT", &path, Some(correction)).await
 }
 
@@ -91,10 +93,42 @@ async fn another_organisation_neither_reads_nor_corrects_a_line(db: PgPool) {
         .call("GET", &format!("{norclin}/video-cuts/{id}/lines"), None)
         .await;
     let path = format!("{norclin}/video-sources/{}/transcript/line", studio.video);
-    let correction = json!({ "from_ms": 40_000, "position": 0, "text": "" });
+    let correction = json!({ "from_ms": 40_000, "position": 0, "was": "line 4", "text": "" });
     let corrected = stranger.call("PUT", &path, Some(correction)).await;
 
     assert_eq!(read.body, json!([]));
     assert_eq!(corrected.status, StatusCode::NOT_FOUND);
     assert_eq!(lines(&studio, &id).await.as_array().unwrap().len(), 3);
+}
+
+#[sqlx::test]
+async fn a_correction_of_a_line_that_changed_meanwhile_is_refused(db: PgPool) {
+    let (studio, _) = with_cut(&db).await;
+    correct(&studio, 40_000, "lane 4").await;
+
+    let late = correct(&studio, 40_000, "line four").await;
+
+    assert_eq!(late.status, StatusCode::CONFLICT);
+    assert_eq!(
+        studio.board().await["cuts"][0]["text"],
+        "line 3 lane 4 line 5"
+    );
+}
+
+#[sqlx::test]
+async fn a_word_corrected_over_the_end_of_a_cut_stays_in_it(db: PgPool) {
+    let (studio, id) = with_cut(&db).await;
+    // The cut starts at the second word of a line, which the correction
+    // joins with a bit of the first.
+    let input = json!({ "title": "The spell", "from_ms": 35_000, "to_ms": 60_000 });
+    studio
+        .call("PUT", &format!("/video-cuts/{id}"), Some(input))
+        .await;
+
+    correct(&studio, 30_000, "wowed numbers it").await;
+
+    assert_eq!(
+        studio.board().await["cuts"][0]["text"],
+        "numbers it line 4 line 5"
+    );
 }

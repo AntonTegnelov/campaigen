@@ -44,7 +44,13 @@
 			for (const entry of changed) {
 				const { from_ms, position } = entry.line;
 				const text = entry.typed.trim();
-				const corrected = await correctLine(organisationId, videoId, { from_ms, position, text });
+				const was = entry.line.text;
+				const corrected = await correctLine(organisationId, videoId, {
+					from_ms,
+					position,
+					was,
+					text
+				});
 				oncorrected(entry.line, corrected);
 				entry.line = { ...entry.line, text: corrected?.text ?? '' };
 				entry.typed = entry.line.text;
