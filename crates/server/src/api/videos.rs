@@ -10,7 +10,7 @@ use serde::Deserialize;
 use tokio_util::io::StreamReader;
 use uuid::Uuid;
 
-use super::{ItemPath, JsonBody, MemberOf, mp4};
+use super::{ItemPath, JsonBody, MemberOf, WantedPart, mp4};
 use crate::app::AppState;
 use crate::auth::CurrentSession;
 use crate::error::AppError;
@@ -301,9 +301,10 @@ async fn short_video(
     State(state): State<AppState>,
     MemberOf(organisation_id): MemberOf,
     Path(ItemPath { id }): Path<ItemPath>,
+    WantedPart(part): WantedPart,
 ) -> Result<Response, AppError> {
-    let video = shorts::open(&state.db, state.store.as_ref(), organisation_id, id).await?;
-    Ok(mp4(video))
+    let video = shorts::open(&state.db, state.store.as_ref(), organisation_id, id, part).await?;
+    Ok(mp4(video, part))
 }
 
 async fn lines_of_cut(

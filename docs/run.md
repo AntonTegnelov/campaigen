@@ -75,11 +75,7 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 Phase 8 of [plan.md](plan.md), video cut-downs, split into pull-request-sized tasks. Take them from the top.
 
-1. **Videos in ranges.** Shorts and evidence clips are served whole, and Safari plays only what a server gives in byte ranges. The object store reads a range, and both routes answer `Range` requests.
-
-After them comes the task of phase 6 that waited for transcription:
-
-- **VOD review by the agent.** For terms that minutes cannot check, such as "showed the store page", the kept clip's transcript and sampled frames are checked by the planning agent against the contract's terms, and its finding is proposed for a member to confirm. Kept clips are in the object store, so any of the organisation's workers can transcribe one.
+1. **VOD review by the agent.** For terms that minutes cannot check, such as "showed the store page", the kept clip's transcript and sampled frames are checked by the planning agent against the contract's terms, and its finding is proposed for a member to confirm. Kept clips are in the object store, so any of the organisation's workers can transcribe one.
 
 When the queue is empty, splitting the next phase of `plan.md` into tasks here is the next task, and the run continues.
 

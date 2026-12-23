@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::jobs::{self, ReportError};
 use super::workers::CurrentWorker;
-use crate::storage::{Object, ObjectStore, StoreError};
+use crate::storage::{Object, ObjectStore, Part, StoreError};
 
 /// How often the files of shorts that belong to no cut are deleted.
 const DELETE_PERIOD: Duration = Duration::from_hours(1);
@@ -465,6 +465,7 @@ pub async fn open(
     store: &dyn ObjectStore,
     organisation_id: Uuid,
     id: Uuid,
+    part: Part,
 ) -> Result<Object, ShortsError> {
     let id = sqlx::query_scalar!(
         "select id from short_renders
@@ -476,7 +477,7 @@ pub async fn open(
     .fetch_optional(db)
     .await?
     .ok_or(ShortsError::NotFound)?;
-    Ok(store.get(&key(id)).await?)
+    Ok(store.get(&key(id), part).await?)
 }
 
 /// Deletes the shorts that belong to no cut any more, and their files;

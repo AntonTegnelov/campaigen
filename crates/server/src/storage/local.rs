@@ -1,12 +1,13 @@
 //! An object store in a directory on the server's disk, where a key is a
 //! path under the directory.
 
-use std::io::ErrorKind;
+use std::io::{ErrorKind, SeekFrom};
 use std::path::{Path, PathBuf};
 
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use uuid::Uuid;
 
-use super::{Object, ObjectStore, StoreFuture};
+use super::{Object, ObjectStore, Part, StoreFuture};
 
 pub struct LocalDirectory {
     root: PathBuf,
@@ -34,13 +35,17 @@ impl ObjectStore for LocalDirectory {
         })
     }
 
-    fn get<'a>(&'a self, key: &'a str) -> StoreFuture<'a, Object> {
+    fn get<'a>(&'a self, key: &'a str, part: Part) -> StoreFuture<'a, Object> {
         Box::pin(async move {
-            let file = tokio::fs::File::open(self.root.join(key)).await?;
+            let mut file = tokio::fs::File::open(self.root.join(key)).await?;
             let size_bytes = file.metadata().await?.len();
+            let (from, length) = part.within(size_bytes);
+            file.seek(SeekFrom::Start(from)).await?;
             Ok(Object {
                 size_bytes,
-                body: Box::pin(file),
+                from,
+                length,
+                body: Box::pin(file.take(length)),
             })
         })
     }
