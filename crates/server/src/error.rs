@@ -19,6 +19,7 @@ use crate::money::MoneyError;
 use crate::planning::PlanningError;
 use crate::verification::ConfirmError;
 use crate::video::jobs::ReportError;
+use crate::video::sources::SourcesError;
 use crate::video::workers::WorkersError;
 
 /// Errors a request handler can end with. Internal details are logged here
@@ -78,7 +79,7 @@ impl From<PlanningError> for AppError {
                 Self::Conflict("A brand with that name already exists.")
             }
             PlanningError::InUse => Self::Conflict(
-                "This cannot be deleted while it has campaigns under it, contracts or recorded spend.",
+                "This cannot be deleted while it has campaigns under it, contracts, recorded spend or videos.",
             ),
             PlanningError::GroupNameTaken => {
                 Self::Conflict("A group with that name already exists in the campaign.")
@@ -267,6 +268,18 @@ impl From<WorkersError> for AppError {
         match error {
             WorkersError::NotFound => Self::NotFound,
             WorkersError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<SourcesError> for AppError {
+    fn from(error: SourcesError) -> Self {
+        match error {
+            SourcesError::NotFound => Self::NotFound,
+            SourcesError::UnknownBrand { .. } | SourcesError::Invalid(_) => {
+                Self::Invalid(error.to_string())
+            }
+            SourcesError::Database(error) => Self::Database(error),
         }
     }
 }

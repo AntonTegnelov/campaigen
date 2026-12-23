@@ -35,5 +35,7 @@ jobs:
           rustup toolchain install $version --profile minimal --component clippy
           rustup default $version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # The tests read real videos, which ffmpeg makes.
+      - run: choco install ffmpeg --yes --no-progress
       - run: cargo clippy --locked --all-targets -p campaigen-worker -p campaigen-worker-api
       - run: cargo test --locked -p campaigen-worker -p campaigen-worker-api

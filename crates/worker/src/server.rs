@@ -1,6 +1,9 @@
 //! The Campaigen server, as the worker talks to it.
 
-use campaigen_worker_api::{CLAIM_PATH, ClaimedJob, Report, report_path};
+use campaigen_worker_api::{
+    CLAIM_PATH, ClaimedJob, NewSource, RegisteredSource, Rejection, Report, SOURCES_PATH,
+    report_path,
+};
 use reqwest::{RequestBuilder, Response, StatusCode};
 use url::{Host, Url};
 use uuid::Uuid;
@@ -13,6 +16,9 @@ pub enum ServerError {
     /// The job was given to another claim, or has ended.
     #[error("the worker does not hold this job any more")]
     ClaimLost,
+    /// What was sent is not acceptable, for the reason the server gives.
+    #[error("{0}")]
+    Rejected(String),
     #[error("the server was not reached: {0}")]
     Unreachable(String),
 }
@@ -68,6 +74,18 @@ impl Server {
         Ok(())
     }
 
+    /// Registers a video, and returns its id.
+    pub(crate) async fn register(&self, source: &NewSource) -> Result<Uuid, ServerError> {
+        let response = self
+            .send(self.http.post(self.url(SOURCES_PATH)).json(source))
+            .await?;
+        let registered: RegisteredSource = response
+            .json()
+            .await
+            .map_err(|error| ServerError::Unreachable(error.to_string()))?;
+        Ok(registered.id)
+    }
+
     fn url(&self, path: &str) -> Url {
         self.base
             .join(path)
@@ -83,6 +101,13 @@ impl Server {
         match response.status() {
             StatusCode::UNAUTHORIZED => Err(ServerError::Refused),
             StatusCode::CONFLICT => Err(ServerError::ClaimLost),
+            StatusCode::UNPROCESSABLE_ENTITY => {
+                let rejection: Rejection = response
+                    .json()
+                    .await
+                    .map_err(|error| ServerError::Unreachable(error.to_string()))?;
+                Err(ServerError::Rejected(rejection.error))
+            }
             status if status.is_success() => Ok(response),
             status => {
                 let body = response.text().await.unwrap_or_default();

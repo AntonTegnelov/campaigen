@@ -1,13 +1,19 @@
 //! The video worker: claims jobs from a Campaigen server and does them on
 //! the machine it runs on.
 
+pub mod library;
+pub mod media;
 pub mod server;
 pub mod tools;
 
+use std::path::Path;
 use std::time::Duration;
 
-use campaigen_worker_api::{ClaimedJob, Outcome, REPORT_PERIOD, Report, Work};
+use campaigen_worker_api::{ClaimedJob, NewSource, Outcome, REPORT_PERIOD, Report, Work};
+use uuid::Uuid;
 
+use library::{Library, LibraryError};
+use media::MediaError;
 use server::{Server, ServerError};
 use tools::Tools;
 
@@ -18,6 +24,49 @@ const ASK_AGAIN_AFTER: Duration = Duration::from_secs(10);
 /// How many times the end of a job is reported before it is given up; the
 /// server then hands the job out again.
 const END_REPORT_ATTEMPTS: u32 = 5;
+
+#[derive(Debug, thiserror::Error)]
+pub enum AddError {
+    #[error(transparent)]
+    Media(#[from] MediaError),
+    #[error(transparent)]
+    Server(#[from] ServerError),
+    #[error(transparent)]
+    Library(#[from] LibraryError),
+}
+
+/// Registers the video at `file` with the server, about the brand named
+/// `brand`, and remembers where it is. Adding a file that was moved or
+/// renamed since finds the same video again.
+///
+/// # Errors
+///
+/// When the file is not a video, or the server does not take it.
+pub async fn add(
+    server: &Server,
+    library: &Library,
+    ffprobe: &Path,
+    file: &Path,
+    brand: &str,
+) -> Result<Uuid, AddError> {
+    let file = std::path::absolute(file).map_err(|error| MediaError::File(file.into(), error))?;
+    let media = media::probe(ffprobe, &file).await?;
+    let name = file.file_stem().unwrap_or(file.as_os_str());
+    let name = name.to_string_lossy().into_owned();
+    let source = NewSource {
+        brand: brand.to_owned(),
+        name,
+        content_hash: media::content_hash(&file)?,
+        duration_ms: media.duration_ms,
+        width: media.width,
+        height: media.height,
+        frame_rate: media.frame_rate,
+        has_sound: media.has_sound,
+    };
+    let id = server.register(&source).await?;
+    library.remember(id, file)?;
+    Ok(id)
+}
 
 /// Claims a job and does it. Returns whether there was one.
 ///

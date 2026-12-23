@@ -3,7 +3,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use campaigen_worker_api::{CLAIM_PATH, Report};
+use campaigen_worker_api::{CLAIM_PATH, NewSource, RegisteredSource, Report, SOURCES_PATH};
 use uuid::Uuid;
 
 use super::{ItemPath, JsonBody, MemberOf};
@@ -11,21 +11,25 @@ use crate::app::AppState;
 use crate::auth::CurrentSession;
 use crate::error::AppError;
 use crate::video::jobs;
+use crate::video::sources::{self, VideoSource};
 use crate::video::workers::{self, AddedWorker, CurrentWorker, WorkerInput, WorkerSummary};
 
 /// Routes relative to `/api/v1/organisations/{organisation_id}`. Every
-/// change answers with the refreshed workers.
+/// change answers with the refreshed workers or videos.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/workers", get(list_workers).post(add_worker))
         .route("/workers/{id}", delete(remove_worker))
         .route("/workers/{id}/check", post(check_worker))
+        .route("/video-sources", get(list_sources))
+        .route("/video-sources/{id}", delete(delete_source))
 }
 
 /// The routes of the workers themselves, which sign in with their token.
 pub fn worker_router() -> Router<AppState> {
     Router::new()
         .route(CLAIM_PATH, post(claim))
+        .route(SOURCES_PATH, post(register_source))
         .route("/api/worker/v1/claims/{claim_id}", post(report))
 }
 
@@ -80,4 +84,29 @@ async fn report(
 ) -> Result<StatusCode, AppError> {
     jobs::report(&state.db, worker, claim_id, said).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_sources(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+) -> Result<Json<Vec<VideoSource>>, AppError> {
+    Ok(Json(sources::list(&state.db, organisation_id).await?))
+}
+
+async fn delete_source(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Vec<VideoSource>>, AppError> {
+    sources::delete(&state.db, organisation_id, id).await?;
+    Ok(Json(sources::list(&state.db, organisation_id).await?))
+}
+
+async fn register_source(
+    State(state): State<AppState>,
+    worker: CurrentWorker,
+    JsonBody(source): JsonBody<NewSource>,
+) -> Result<Json<RegisteredSource>, AppError> {
+    let id = sources::register(&state.db, worker, &source).await?;
+    Ok(Json(RegisteredSource { id }))
 }

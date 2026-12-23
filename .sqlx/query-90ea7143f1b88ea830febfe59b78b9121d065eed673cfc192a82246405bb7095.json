@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into video_sources\n             (organisation_id, brand_id, worker_id, name, content_hash, duration_ms, width,\n              height, frame_rate_numerator, frame_rate_denominator, has_sound)\n         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)\n         on conflict (organisation_id, content_hash)\n         do update set brand_id = excluded.brand_id, worker_id = excluded.worker_id,\n                       name = excluded.name\n         returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Int8",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "90ea7143f1b88ea830febfe59b78b9121d065eed673cfc192a82246405bb7095"
+}

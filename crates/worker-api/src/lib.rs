@@ -69,3 +69,41 @@ pub struct Tool {
     /// The first line it says about itself; none when it does not run.
     pub version: Option<String>,
 }
+
+/// Where a [`NewSource`] is registered; answers with a
+/// [`RegisteredSource`], or `422` with what is wrong with it.
+pub const SOURCES_PATH: &str = "/api/worker/v1/sources";
+
+/// A video on the worker's computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewSource {
+    /// The name of the brand it is about.
+    pub brand: String,
+    pub name: String,
+    /// 64 lower-case hexadecimal digits that tell its content from others'.
+    pub content_hash: String,
+    pub duration_ms: u64,
+    /// As it is shown, after any rotation.
+    pub width: u32,
+    pub height: u32,
+    pub frame_rate: FrameRate,
+    pub has_sound: bool,
+}
+
+/// Frames a second, as a fraction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrameRate {
+    pub numerator: u32,
+    pub denominator: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegisteredSource {
+    pub id: Uuid,
+}
+
+/// Why the server refused a request, in words for a person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rejection {
+    pub error: String,
+}

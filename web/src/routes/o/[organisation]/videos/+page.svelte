@@ -1,5 +1,13 @@
 <script lang="ts">
-	import { addWorker, checkWorker, listWorkers, removeWorker } from '#lib/api/client.ts';
+	import {
+		addWorker,
+		checkWorker,
+		deleteVideoSource,
+		listVideoSources,
+		listWorkers,
+		removeWorker
+	} from '#lib/api/client.ts';
+	import type { VideoSource } from '#lib/api/generated/VideoSource.ts';
 	import type { WorkerSummary } from '#lib/api/generated/WorkerSummary.ts';
 	import { formatDateTime } from '#lib/contacts.ts';
 	import { session } from '#lib/session.svelte.ts';
@@ -8,6 +16,7 @@
 
 	let { params }: PageProps = $props();
 
+	let videos: VideoSource[] | null = $state(null);
 	let workers: WorkerSummary[] | null = $state(null);
 	let name = $state('');
 	/** The worker just added and its token, shown until the page is left. */
@@ -26,13 +35,15 @@
 	$effect(() => {
 		if (organisation) {
 			const organisationId = organisation.id;
+			videos = null;
 			workers = null;
 			added = null;
 			error = null;
-			listWorkers(organisationId).then(
-				(loaded) => {
+			Promise.all([listVideoSources(organisationId), listWorkers(organisationId)]).then(
+				([loadedVideos, loadedWorkers]) => {
 					if (organisationId === params.organisation) {
-						workers = loaded;
+						videos = loadedVideos;
+						workers = loadedWorkers;
 					}
 				},
 				(cause: unknown) => {
@@ -44,15 +55,18 @@
 		}
 	});
 
-	/** Runs a change of the organisation's workers and shows them as they are then. */
-	async function change(action: (organisationId: string) => Promise<WorkerSummary[]>) {
+	/** Runs a change, then has `show` show what it answered. */
+	async function change<T>(
+		action: (organisationId: string) => Promise<T>,
+		show: (answer: T) => void
+	) {
 		const organisationId = params.organisation;
 		busy = true;
 		error = null;
 		try {
-			const changed = await action(organisationId);
+			const answer = await action(organisationId);
 			if (organisationId === params.organisation) {
-				workers = changed;
+				show(answer);
 			}
 		} catch (cause) {
 			error = message(cause);
@@ -64,20 +78,45 @@
 	function add(event: SubmitEvent) {
 		event.preventDefault();
 		const adding = name;
-		void change(async (organisationId) => {
-			const answer = await addWorker(organisationId, { name: adding });
-			if (organisationId === params.organisation) {
+		void change(
+			(organisationId) => addWorker(organisationId, { name: adding }),
+			(answer) => {
 				added = { name: adding, token: answer.token };
 				name = '';
+				workers = answer.workers;
 			}
-			return answer.workers;
-		});
+		);
 	}
 
 	function remove(worker: WorkerSummary) {
 		if (confirm(`Remove "${worker.name}"? Its token stops working at once.`)) {
-			void change((organisationId) => removeWorker(organisationId, worker.id));
+			void change((organisationId) => removeWorker(organisationId, worker.id), showWorkers);
 		}
+	}
+
+	function showWorkers(changed: WorkerSummary[]) {
+		workers = changed;
+	}
+
+	function forget(video: VideoSource) {
+		if (confirm(`Forget "${video.name}"? The file itself is not touched.`)) {
+			void change(
+				(organisationId) => deleteVideoSource(organisationId, video.id),
+				(changed) => {
+					videos = changed;
+				}
+			);
+		}
+	}
+
+	/** Such as "10:05:30", or "5:30" under an hour. */
+	function length(milliseconds: number): string {
+		const seconds = Math.round(milliseconds / 1000);
+		const two = (value: number) => String(value).padStart(2, '0');
+		const minutes = Math.floor(seconds / 60);
+		return minutes < 60
+			? `${String(minutes)}:${two(seconds % 60)}`
+			: `${String(Math.floor(minutes / 60))}:${two(minutes % 60)}:${two(seconds % 60)}`;
 	}
 </script>
 
@@ -89,6 +128,46 @@
 	{#if error}
 		<p class="error" role="alert">{error}</p>
 	{/if}
+
+	<section>
+		<h2>Source videos</h2>
+		<p class="muted">
+			What shorts are made from. Add one on the computer that has it, with
+			<code>campaigen-worker add "file" --brand "Aeriasong"</code>. The file stays there.
+		</p>
+		{#if videos}
+			<ul>
+				{#each videos as video (video.id)}
+					<li>
+						<div class="row">
+							<div>
+								<strong>{video.name}</strong>
+								<span class="muted">{video.brand}</span>
+								<div class="muted">
+									{length(video.duration_ms)}, {video.width} by {video.height}{video.has_sound
+										? ''
+										: ', without sound'},
+									{video.worker ? `on ${video.worker}` : 'on a computer whose worker was removed'}
+								</div>
+							</div>
+							<div class="row-actions">
+								<button
+									type="button"
+									class="link"
+									disabled={busy}
+									onclick={() => {
+										forget(video);
+									}}>Forget</button
+								>
+							</div>
+						</div>
+					</li>
+				{:else}
+					<li class="muted">No video has been added yet.</li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
 
 	<section>
 		<h2>Workers</h2>
@@ -136,7 +215,10 @@ CAMPAIGEN_WORKER_TOKEN={added.token}</pre>
 									class="link"
 									disabled={busy || worker.check?.status === 'waiting'}
 									onclick={() => {
-										void change((organisationId) => checkWorker(organisationId, worker.id));
+										void change(
+											(organisationId) => checkWorker(organisationId, worker.id),
+											showWorkers
+										);
 									}}>Check again</button
 								>
 								<button
@@ -173,6 +255,7 @@ CAMPAIGEN_WORKER_TOKEN={added.token}</pre>
 		border: 1px solid var(--border);
 		border-radius: 0.5rem;
 		padding: 1rem;
+		margin-bottom: 1.5rem;
 	}
 
 	h2 {

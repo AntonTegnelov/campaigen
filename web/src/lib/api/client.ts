@@ -53,6 +53,7 @@ import type { PhaseOrder } from './generated/PhaseOrder';
 import type { SwitchOrganisation } from './generated/SwitchOrganisation';
 import type { WorkerInput } from './generated/WorkerInput';
 import type { WorkerSummary } from './generated/WorkerSummary';
+import type { VideoSource } from './generated/VideoSource';
 
 export class ApiError extends Error {
 	constructor(
@@ -743,4 +744,14 @@ export function removeWorker(organisationId: string, id: string): Promise<Worker
 /** Asks a worker to look at the programs on its computer again. */
 export function checkWorker(organisationId: string, id: string): Promise<WorkerSummary[]> {
 	return sendJson('POST', organisationPath(organisationId, `/workers/${id}/check`));
+}
+
+/** The videos the organisation's workers registered, latest first. */
+export function listVideoSources(organisationId: string): Promise<VideoSource[]> {
+	return sendJson('GET', organisationPath(organisationId, '/video-sources'));
+}
+
+/** Forgets a video; the file on the worker's computer is not touched. */
+export function deleteVideoSource(organisationId: string, id: string): Promise<VideoSource[]> {
+	return sendJson('DELETE', organisationPath(organisationId, `/video-sources/${id}`));
 }
