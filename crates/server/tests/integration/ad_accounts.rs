@@ -5,7 +5,8 @@ use std::sync::Arc;
 use crate::support::{Member, Providers, cookie_value};
 use axum::http::StatusCode;
 use campaigen_server::ads::{
-    AdCampaignsFuture, AdConnectionFuture, AdPlatform, ConnectedAdAccount, DailyCostsFuture,
+    AdCampaignsFuture, AdConnectionFuture, AdPlatform, BudgetChange, BudgetChangeFuture,
+    ConnectedAdAccount, DailyCostsFuture,
 };
 use campaigen_server::channels::connections::{ConnectionError, ConnectionStart};
 use campaigen_server::money::Currency;
@@ -56,6 +57,15 @@ impl AdPlatform for ConsentingPlatform {
         _until: Date,
     ) -> DailyCostsFuture<'a> {
         unreachable!("connecting reads no costs")
+    }
+
+    fn change_daily_budget<'a>(
+        &'a self,
+        _external_id: &'a str,
+        _grant: &'a str,
+        _change: BudgetChange<'a>,
+    ) -> BudgetChangeFuture<'a> {
+        unreachable!("connecting changes no budget")
     }
 }
 

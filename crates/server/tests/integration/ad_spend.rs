@@ -1,77 +1,16 @@
 //! What ad campaigns cost, read into the ledger for the campaigns a member
 //! linked to the plan.
 
-use std::sync::Mutex;
-
+use crate::support::ads::{FakePlatform, no_criteria};
 use crate::support::directory::{Studio, studio_with_groups};
 use axum::http::StatusCode;
 use campaigen_server::ads::spend::{SpendRound, read_due_accounts};
-use campaigen_server::ads::{
-    AdCampaign, AdCampaignsFuture, AdConnectionFuture, AdPlatform, AdPlatformError,
-    ConnectedAdAccount, DailyCost, DailyCostsFuture, connect_accounts,
-};
-use campaigen_server::channels::connections::{ConnectionError, ConnectionStart};
+use campaigen_server::ads::{AdPlatformError, ConnectedAdAccount, connect_accounts};
 use campaigen_server::money::Currency;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::{Date, Duration, OffsetDateTime};
 use uuid::Uuid;
-
-/// A platform with the ad campaign Launch, whose costs a test sets.
-#[derive(Default)]
-struct FakePlatform {
-    /// Costs in whole units of the currency per day.
-    costs: Mutex<Vec<(Date, i64)>>,
-    /// Answered instead of the campaigns, once.
-    failure: Mutex<Option<AdPlatformError>>,
-    /// The periods asked about.
-    asks: Mutex<Vec<(Date, Date)>>,
-}
-
-impl AdPlatform for FakePlatform {
-    fn start_connection(&self) -> Result<ConnectionStart, ConnectionError> {
-        unreachable!("reading spend connects nothing")
-    }
-
-    fn finish_connection(&self, _code: String, _secret: String) -> AdConnectionFuture<'_> {
-        unreachable!("reading spend connects nothing")
-    }
-
-    fn campaigns<'a>(&'a self, external_id: &'a str, grant: &'a str) -> AdCampaignsFuture<'a> {
-        assert_eq!((external_id, grant), ("11", "grant"));
-        let answer = match self.failure.lock().unwrap().take() {
-            Some(error) => Err(error),
-            None => Ok(vec![AdCampaign {
-                campaign_id: "5".to_owned(),
-                name: "Launch ads".to_owned(),
-            }]),
-        };
-        Box::pin(async move { answer })
-    }
-
-    fn daily_costs<'a>(
-        &'a self,
-        _external_id: &'a str,
-        _grant: &'a str,
-        from: Date,
-        until: Date,
-    ) -> DailyCostsFuture<'a> {
-        self.asks.lock().unwrap().push((from, until));
-        let costs = self
-            .costs
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|(day, _)| (from..=until).contains(day))
-            .map(|(day, units)| DailyCost {
-                campaign_id: "5".to_owned(),
-                day: *day,
-                cost_micros: units * 1_000_000,
-            })
-            .collect();
-        Box::pin(async move { Ok(costs) })
-    }
-}
 
 fn today() -> Date {
     OffsetDateTime::now_utc().date()
@@ -88,14 +27,6 @@ struct Ads {
     studio: Studio,
     platform: FakePlatform,
     ad_campaign: String,
-}
-
-fn no_criteria() -> Value {
-    json!({
-        "categories": [], "languages": [], "min_average_viewers": null,
-        "max_average_viewers": null, "min_hours_per_week": null, "youtube_terms": [],
-        "min_average_views": null, "max_average_views": null
-    })
 }
 
 impl Ads {

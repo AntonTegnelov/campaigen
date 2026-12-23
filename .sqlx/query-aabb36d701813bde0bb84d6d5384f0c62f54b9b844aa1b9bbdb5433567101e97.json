@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from ad_budget_changes\n         where organisation_id = $1 and id = $2 and status <> 'applied'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aabb36d701813bde0bb84d6d5384f0c62f54b9b844aa1b9bbdb5433567101e97"
+}

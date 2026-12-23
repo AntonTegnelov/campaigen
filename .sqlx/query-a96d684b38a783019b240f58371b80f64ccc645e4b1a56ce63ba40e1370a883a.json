@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update ad_accounts set needs_reconnect = true where id = $1 and access_grant = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a96d684b38a783019b240f58371b80f64ccc645e4b1a56ce63ba40e1370a883a"
+}

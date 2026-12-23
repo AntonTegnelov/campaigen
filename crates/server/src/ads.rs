@@ -2,6 +2,7 @@
 //! campaigns cost. A platform sits behind the [`AdPlatform`] trait, with
 //! Google Ads as its first implementation.
 
+pub mod budgets;
 pub mod google_ads;
 pub mod spend;
 
@@ -39,6 +40,49 @@ pub struct AdCampaign {
     /// The platform's stable id for the ad campaign.
     pub campaign_id: String,
     pub name: String,
+    pub budget: PlatformBudget,
+}
+
+/// What an ad campaign may spend, as its platform says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlatformBudget {
+    /// An amount a day, which only this ad campaign spends.
+    Daily { micros: i64 },
+    /// A budget that other ad campaigns can spend too.
+    Shared,
+    /// An amount for the ad campaign's whole run.
+    Total,
+}
+
+/// A change of an ad campaign's daily budget.
+#[derive(Debug, Clone, Copy)]
+pub struct BudgetChange<'a> {
+    pub campaign_id: &'a str,
+    /// What the account is billed in.
+    pub currency: &'a Currency,
+    /// The budget the change was proposed from.
+    pub from_minor: i64,
+    pub to_minor: i64,
+}
+
+/// Why a budget was not changed, as a member reads it.
+#[derive(Debug, thiserror::Error)]
+pub enum BudgetChangeError {
+    /// The organisation has to connect the account again.
+    #[error("The ad account no longer gives access; connect it again.")]
+    Revoked,
+    /// The ad campaign no longer has the budget the change was proposed
+    /// from.
+    #[error(
+        "The ad campaign's budget has changed since this was proposed. Delete the change and propose it again."
+    )]
+    Outdated,
+    /// The platform refused or could not be reached; nothing changed.
+    #[error("The budget was not changed: {0}")]
+    Refused(String),
+    /// The platform did not confirm the change, so it may have been made.
+    #[error("The ad platform did not confirm the change, so it may have been made: {0}")]
+    Unconfirmed(String),
 }
 
 /// What one of an account's ad campaigns cost on one day.
@@ -67,6 +111,9 @@ pub type AdConnectionFuture<'a> =
 pub type AdCampaignsFuture<'a> =
     Pin<Box<dyn Future<Output = Result<Vec<AdCampaign>, AdPlatformError>> + Send + 'a>>;
 
+pub type BudgetChangeFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<(), BudgetChangeError>> + Send + 'a>>;
+
 pub type DailyCostsFuture<'a> =
     Pin<Box<dyn Future<Output = Result<Vec<DailyCost>, AdPlatformError>> + Send + 'a>>;
 
@@ -94,6 +141,17 @@ pub trait AdPlatform: Send + Sync {
         from: Date,
         until: Date,
     ) -> DailyCostsFuture<'a>;
+
+    /// Changes the daily budget of one of the account's ad campaigns, if it
+    /// still is the one the change was proposed from. A budget that is the
+    /// new one already is left alone, so a change that was not confirmed
+    /// can be asked for again.
+    fn change_daily_budget<'a>(
+        &'a self,
+        external_id: &'a str,
+        grant: &'a str,
+        change: BudgetChange<'a>,
+    ) -> BudgetChangeFuture<'a>;
 }
 
 /// Ads on a server that is not set up for an ad platform.
@@ -122,6 +180,15 @@ impl AdPlatform for NoAdPlatform {
         _until: Date,
     ) -> DailyCostsFuture<'a> {
         Box::pin(async { Err(AdPlatformError::Failed(NOT_CONFIGURED.to_owned())) })
+    }
+
+    fn change_daily_budget<'a>(
+        &'a self,
+        _external_id: &'a str,
+        _grant: &'a str,
+        _change: BudgetChange<'a>,
+    ) -> BudgetChangeFuture<'a> {
+        Box::pin(async { Err(BudgetChangeError::Refused(NOT_CONFIGURED.to_owned())) })
     }
 }
 
@@ -153,6 +220,34 @@ pub async fn accounts(
     )
     .fetch_all(db)
     .await
+}
+
+/// Marks an account the platform no longer gives access to, while it still
+/// holds the grant that was refused.
+async fn mark_needs_reconnect(
+    db: &PgPool,
+    account_id: Uuid,
+    refused_grant: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "update ad_accounts set needs_reconnect = true where id = $1 and access_grant = $2",
+        account_id,
+        refused_grant
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Makes the account due to be read.
+async fn read_soon(db: impl sqlx::PgExecutor<'_>, account_id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "update ad_accounts set read_due_at = now() where id = $1",
+        account_id
+    )
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Connects the accounts to the organisation. Connecting an account the

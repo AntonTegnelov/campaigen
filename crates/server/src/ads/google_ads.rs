@@ -11,8 +11,9 @@ use time::macros::format_description;
 use url::Url;
 
 use super::{
-    AdCampaign, AdCampaignsFuture, AdConnectionFuture, AdPlatform, AdPlatformError,
-    ConnectedAdAccount, DailyCost, DailyCostsFuture,
+    AdCampaign, AdCampaignsFuture, AdConnectionFuture, AdPlatform, AdPlatformError, BudgetChange,
+    BudgetChangeError, BudgetChangeFuture, ConnectedAdAccount, DailyCost, DailyCostsFuture,
+    PlatformBudget,
 };
 use crate::channels::connections::{ConnectionError, ConnectionStart};
 use crate::channels::google_consent::{ConsentEndpoints, GoogleConsent};
@@ -93,6 +94,10 @@ enum ApiError {
         codes: Vec<String>,
         body: String,
     },
+    /// The request never reached the API.
+    #[error("Google Ads was not reached: {0}")]
+    NotSent(String),
+    /// The API may have received the request, but gave no readable answer.
     #[error("{0}")]
     Failed(String),
 }
@@ -102,7 +107,7 @@ impl ApiError {
     fn codes(&self) -> &[String] {
         match self {
             Self::Refused { codes, .. } => codes,
-            Self::Failed(_) => &[],
+            Self::NotSent(_) | Self::Failed(_) => &[],
         }
     }
 
@@ -170,8 +175,31 @@ struct CostRow {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct CampaignRow {
     campaign: NamedCampaign,
+    campaign_budget: CampaignBudget,
+}
+
+/// The parts of a budget [`BUDGET_FIELDS`] asks for. Fields at their
+/// default may be left out.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CampaignBudget {
+    resource_name: String,
+    /// Set for a daily budget.
+    #[serde(default = "zero")]
+    amount_micros: String,
+    #[serde(default)]
+    explicitly_shared: bool,
+    period: String,
+}
+
+const BUDGET_FIELDS: &str = "campaign_budget.resource_name, campaign_budget.amount_micros, \
+                             campaign_budget.explicitly_shared, campaign_budget.period";
+
+fn zero() -> String {
+    "0".to_owned()
 }
 
 #[derive(Deserialize)]
@@ -200,7 +228,7 @@ struct Metrics {
 impl Default for Metrics {
     fn default() -> Self {
         Self {
-            cost_micros: "0".to_owned(),
+            cost_micros: zero(),
         }
     }
 }
@@ -358,6 +386,89 @@ impl GoogleAds {
         rows.into_iter().map(daily_cost).collect()
     }
 
+    /// Reads the ad campaign's budget as it is now, and changes it if it is
+    /// the one the change was proposed from.
+    async fn change_budget(
+        &self,
+        external_id: &str,
+        grant: &str,
+        change: BudgetChange<'_>,
+    ) -> Result<(), BudgetChangeError> {
+        // Nothing has been asked for yet, so a failure here changed nothing.
+        let not_read = |error| match error {
+            AdPlatformError::Revoked => BudgetChangeError::Revoked,
+            AdPlatformError::Failed(reason) => BudgetChangeError::Refused(reason),
+        };
+        let query = format!(
+            "SELECT campaign.id, campaign.name, {BUDGET_FIELDS} FROM campaign \
+             WHERE campaign.id = {}",
+            change.campaign_id
+        );
+        let rows: Vec<CampaignRow> = self
+            .read(external_id, grant, &query)
+            .await
+            .map_err(not_read)?;
+        let Some(CampaignRow {
+            campaign_budget: budget,
+            ..
+        }) = rows.into_iter().next()
+        else {
+            return Err(BudgetChangeError::Refused(
+                "the ad campaign no longer exists".to_owned(),
+            ));
+        };
+        let PlatformBudget::Daily { micros } = platform_budget(&budget).map_err(not_read)? else {
+            return Err(BudgetChangeError::Refused(
+                "the ad campaign has no daily budget of its own any more".to_owned(),
+            ));
+        };
+        let now_minor = change.currency.minor_from_micros(micros);
+        if now_minor == change.to_minor {
+            return Ok(());
+        }
+        if now_minor != change.from_minor {
+            return Err(BudgetChangeError::Outdated);
+        }
+        let access = Access::from_grant(grant);
+        let token = self.token(&access).await.map_err(not_read)?;
+        let url = self
+            .api
+            .join(&format!("customers/{external_id}/campaignBudgets:mutate"))
+            .map_err(|error| BudgetChangeError::Refused(error.to_string()))?;
+        let mut request = self.http.post(url).bearer_auth(token).json(&json!({
+            "operations": [{
+                "updateMask": "amount_micros",
+                "update": {
+                    "resourceName": budget.resource_name,
+                    "amountMicros": change.currency.micros_from_minor(change.to_minor).to_string()
+                }
+            }]
+        }));
+        if let Some(manager) = access.manager {
+            request = request.header(LOGIN_CUSTOMER_HEADER, manager);
+        }
+        match answer::<Value>(request).await {
+            Ok(_) => Ok(()),
+            Err(error) if error.is_lost_access() => Err(BudgetChangeError::Revoked),
+            Err(error @ ApiError::NotSent(_)) => Err(BudgetChangeError::Refused(error.to_string())),
+            Err(error @ ApiError::Refused { status, .. }) if !status.is_server_error() => {
+                Err(BudgetChangeError::Refused(error.to_string()))
+            }
+            Err(error) => Err(BudgetChangeError::Unconfirmed(error.to_string())),
+        }
+    }
+
+    async fn token(&self, access: &Access<'_>) -> Result<String, AdPlatformError> {
+        self.consent
+            .tokens(access.sealed)
+            .token()
+            .await
+            .map_err(|error| match error {
+                RefreshError::Revoked => AdPlatformError::Revoked,
+                RefreshError::Failed(reason) => AdPlatformError::Failed(reason),
+            })
+    }
+
     /// Every row of a query about a connected account.
     async fn read<T: DeserializeOwned>(
         &self,
@@ -366,15 +477,7 @@ impl GoogleAds {
         query: &str,
     ) -> Result<Vec<T>, AdPlatformError> {
         let access = Access::from_grant(grant);
-        let token =
-            self.consent
-                .tokens(access.sealed)
-                .token()
-                .await
-                .map_err(|error| match error {
-                    RefreshError::Revoked => AdPlatformError::Revoked,
-                    RefreshError::Failed(reason) => AdPlatformError::Failed(reason),
-                })?;
+        let token = self.token(&access).await?;
         self.search(&token, external_id, access.manager, query)
             .await
             .map_err(|error| {
@@ -412,10 +515,28 @@ fn connected(
     })
 }
 
+fn unreadable(what: &str, value: &str) -> AdPlatformError {
+    AdPlatformError::Failed(format!("{what} {value:?} is unreadable"))
+}
+
+/// A budget marked as shared can be given to other ad campaigns at any
+/// time, so it counts as shared also while only one uses it.
+fn platform_budget(budget: &CampaignBudget) -> Result<PlatformBudget, AdPlatformError> {
+    Ok(if budget.explicitly_shared {
+        PlatformBudget::Shared
+    } else if budget.period == "DAILY" {
+        PlatformBudget::Daily {
+            micros: budget
+                .amount_micros
+                .parse()
+                .map_err(|_| unreadable("the budget", &budget.amount_micros))?,
+        }
+    } else {
+        PlatformBudget::Total
+    })
+}
+
 fn daily_cost(row: CostRow) -> Result<DailyCost, AdPlatformError> {
-    let unreadable = |what: &str, value: &str| {
-        AdPlatformError::Failed(format!("{what} {value:?} is unreadable"))
-    };
     Ok(DailyCost {
         day: Date::parse(
             &row.segments.date,
@@ -432,10 +553,13 @@ fn daily_cost(row: CostRow) -> Result<DailyCost, AdPlatformError> {
 }
 
 async fn answer<T: DeserializeOwned>(request: RequestBuilder) -> Result<T, ApiError> {
-    let response = request
-        .send()
-        .await
-        .map_err(|error| ApiError::Failed(format!("Google Ads was not reached: {error}")))?;
+    let response = request.send().await.map_err(|error| {
+        if error.is_connect() || error.is_builder() {
+            ApiError::NotSent(error.to_string())
+        } else {
+            ApiError::Failed(format!("Google Ads did not answer: {error}"))
+        }
+    })?;
     let status = response.status();
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
@@ -490,17 +614,21 @@ impl AdPlatform for GoogleAds {
                 .read(
                     external_id,
                     grant,
-                    "SELECT campaign.id, campaign.name FROM campaign \
-                     WHERE campaign.status != 'REMOVED'",
+                    &format!(
+                        "SELECT campaign.id, campaign.name, {BUDGET_FIELDS} FROM campaign \
+                         WHERE campaign.status != 'REMOVED'"
+                    ),
                 )
                 .await?;
-            Ok(rows
-                .into_iter()
-                .map(|CampaignRow { campaign }| AdCampaign {
-                    campaign_id: campaign.id,
-                    name: campaign.name,
+            rows.into_iter()
+                .map(|row| {
+                    Ok(AdCampaign {
+                        campaign_id: row.campaign.id,
+                        name: row.campaign.name,
+                        budget: platform_budget(&row.campaign_budget)?,
+                    })
                 })
-                .collect())
+                .collect()
         })
     }
 
@@ -512,5 +640,14 @@ impl AdPlatform for GoogleAds {
         until: Date,
     ) -> DailyCostsFuture<'a> {
         Box::pin(self.costs(external_id, grant, from, until))
+    }
+
+    fn change_daily_budget<'a>(
+        &'a self,
+        external_id: &'a str,
+        grant: &'a str,
+        change: BudgetChange<'a>,
+    ) -> BudgetChangeFuture<'a> {
+        Box::pin(self.change_budget(external_id, grant, change))
     }
 }

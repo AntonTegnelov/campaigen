@@ -1,0 +1,114 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update ad_budget_changes b\n         set status = 'applying', approved_by = $3, failure = null\n         from ad_campaigns c join ad_accounts a on a.id = c.ad_account_id\n         where b.organisation_id = $1 and b.id = $2 and c.id = b.ad_campaign_id\n           and b.status in ('awaiting_approval', 'failed', 'unconfirmed')\n         returning b.from_minor, b.to_minor, c.id as ad_campaign_id,\n                   c.external_id as campaign, a.external_id as account, a.id as account_id,\n                   a.currency, a.access_grant",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "from_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ad_budget_changes",
+            "name": "from_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "to_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ad_budget_changes",
+            "name": "to_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ad_campaign_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "campaign",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "external_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "account",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_accounts",
+            "name": "external_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "account_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_accounts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "currency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_accounts",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "access_grant",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_accounts",
+            "name": "access_grant"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4e3efdffbc67d5ddd430f42bd50d3589ab286cb10a8d96ea63418f4ae2571ce3"
+}
