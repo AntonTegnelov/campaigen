@@ -24,7 +24,7 @@ Decisions taken and decisions still open are listed at the end.
 ```
 
 - **One server binary.** It serves the API and the built web app, and runs the background jobs (mail sync, Twitch polling, agent runs). Two users do not justify separate services.
-- **Local video worker.** A second binary from the same workspace, run on a team member's machine. It claims video jobs from the server, reads the raw footage from local disk, renders locally, and uploads only the finished video and its metadata. Raw footage never leaves the machine.
+- **Local video worker.** A second binary from the same workspace, run on a team member's machine. It claims video jobs from the server, reads the raw footage from local disk, renders locally, and uploads only the finished video, its metadata, and one small still of each proposed cut to choose by. Raw footage never leaves the machine.
 - **Every external system behind a trait** owned by the domain: LLM, email, Twitch, Discord, Google Ads, object store, TTS, transcription. Tests use in-memory fakes through the same constructor; nothing in the suite talks to a live service.
 
 ### Stack
