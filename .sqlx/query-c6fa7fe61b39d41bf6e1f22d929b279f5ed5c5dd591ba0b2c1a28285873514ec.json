@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update video_cuts\n         set status = $3, decided_by = $4,\n             decided_at = case when $4::uuid is null then null else now() end\n         where organisation_id = $1 and id = $2\n         returning source_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_cuts",
+            "name": "source_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c6fa7fe61b39d41bf6e1f22d929b279f5ed5c5dd591ba0b2c1a28285873514ec"
+}

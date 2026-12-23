@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into video_cuts (organisation_id, source_id, from_ms, to_ms, title, why)\n             select $1, $2, $3, $4, $5, $6\n             where not exists (select 1 from video_cuts\n                               where source_id = $2 and from_ms < $4 and to_ms > $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5f4c75d914964e009af7f4b7a84870a30adf9ccb244bc8d57d1094721713b856"
+}

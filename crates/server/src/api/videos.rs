@@ -1,7 +1,7 @@
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use campaigen_worker_api::{CLAIM_PATH, NewSource, RegisteredSource, Report, SOURCES_PATH};
 use serde::Deserialize;
@@ -11,13 +11,14 @@ use super::{ItemPath, JsonBody, MemberOf};
 use crate::app::AppState;
 use crate::auth::CurrentSession;
 use crate::error::AppError;
+use crate::video::cuts::{self, CutBoard, CutDecision, CutInput, CutsError};
 use crate::video::jobs;
 use crate::video::sources::{self, VideoSource};
 use crate::video::transcripts::{self, TranscriptInput, TranscriptPage};
 use crate::video::workers::{self, AddedWorker, CurrentWorker, WorkerInput, WorkerSummary};
 
 /// Routes relative to `/api/v1/organisations/{organisation_id}`. Every
-/// change answers with the refreshed workers or videos.
+/// change answers with the refreshed workers, videos or cuts of the video.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/workers", get(list_workers).post(add_worker))
@@ -29,6 +30,9 @@ pub fn router() -> Router<AppState> {
             "/video-sources/{id}/transcript",
             get(read_transcript).post(start_transcript),
         )
+        .route("/video-sources/{id}/cuts", get(cut_board).post(search_cuts))
+        .route("/video-cuts/{id}", put(update_cut))
+        .route("/video-cuts/{id}/decision", put(decide_cut))
 }
 
 /// The routes of the workers themselves, which sign in with their token.
@@ -150,5 +154,57 @@ async fn read_transcript(
             query.search.trim(),
         )
         .await?,
+    ))
+}
+
+async fn cut_board(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<CutBoard>, AppError> {
+    Ok(Json(cuts::board(&state.db, organisation_id, id).await?))
+}
+
+async fn search_cuts(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<CutBoard>, AppError> {
+    if !state.finds_cuts {
+        return Err(CutsError::NoFinder.into());
+    }
+    cuts::search(&state.db, organisation_id, id).await?;
+    Ok(Json(cuts::board(&state.db, organisation_id, id).await?))
+}
+
+async fn update_cut(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<CutInput>,
+) -> Result<Json<CutBoard>, AppError> {
+    let source_id = cuts::update(&state.db, organisation_id, id, &input).await?;
+    Ok(Json(
+        cuts::board(&state.db, organisation_id, source_id).await?,
+    ))
+}
+
+async fn decide_cut(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    session: CurrentSession,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(decision): JsonBody<CutDecision>,
+) -> Result<Json<CutBoard>, AppError> {
+    let source_id = cuts::decide(
+        &state.db,
+        organisation_id,
+        id,
+        session.user_id,
+        decision.status,
+    )
+    .await?;
+    Ok(Json(
+        cuts::board(&state.db, organisation_id, source_id).await?,
     ))
 }

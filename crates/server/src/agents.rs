@@ -48,11 +48,11 @@ pub struct AgentDraft {
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {
-    #[error("the planning agent could not be reached: {0}")]
+    #[error("the language model could not be reached: {0}")]
     Unavailable(String),
-    #[error("the planning agent declined to draft this message")]
+    #[error("the language model declined to answer")]
     Refused,
-    #[error("the planning agent's reply is not a usable draft: {0}")]
+    #[error("the language model's answer is not usable: {0}")]
     Unusable(String),
 }
 

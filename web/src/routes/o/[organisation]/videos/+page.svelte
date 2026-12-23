@@ -13,7 +13,7 @@
 	import { formatDateTime } from '#lib/contacts.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { nonBlank } from '#lib/text.ts';
-	import { clock, describeTranscript } from '#lib/videos.ts';
+	import { clock, describeTranscript } from '#lib/video/format.ts';
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into cut_searches (source_id) values ($1)\n         on conflict (source_id) do update\n         set done_ms = case when cut_searches.status = 'stopped' then cut_searches.done_ms\n                            else 0 end,\n             status = 'waiting', failure = null, asked_at = now()\n         where cut_searches.status <> 'waiting'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c8c52c9f396dd3b3d42d4bfef0db79cc42bdc7426dd3306ee84a6ed6fca116e6"
+}

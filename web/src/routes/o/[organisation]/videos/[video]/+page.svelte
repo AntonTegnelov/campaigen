@@ -4,7 +4,8 @@
 	import type { TranscriptLine } from '#lib/api/generated/TranscriptLine.ts';
 	import type { VideoSource } from '#lib/api/generated/VideoSource.ts';
 	import { session } from '#lib/session.svelte.ts';
-	import { clock, describeTranscript, languageName, languages } from '#lib/videos.ts';
+	import { clock, describeTranscript, languageName, languages } from '#lib/video/format.ts';
+	import VideoCuts from '#lib/video/VideoCuts.svelte';
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();
@@ -124,6 +125,13 @@
 				? `on ${video.worker}`
 				: 'on a computer whose worker was removed'}
 		</p>
+		{#if video.transcript?.state.kind === 'finished'}
+			<VideoCuts
+				organisationId={organisation.id}
+				videoId={video.id}
+				durationMs={video.duration_ms}
+			/>
+		{/if}
 		<section>
 			<h2>What is said</h2>
 			{#if video.transcript}

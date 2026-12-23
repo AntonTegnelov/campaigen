@@ -1,0 +1,95 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select c.id, c.from_ms, c.to_ms, c.title, c.why, c.status,\n                  coalesce((select string_agg(w->>'text', ' ' order by (w->>'from_ms')::bigint, i)\n                            from transcript_lines l,\n                                 jsonb_array_elements(l.words) with ordinality as said (w, i)\n                            where l.source_id = c.source_id\n                              and l.from_ms < c.to_ms and l.to_ms > c.from_ms\n                              and (w->>'from_ms')::bigint >= c.from_ms\n                              and (w->>'to_ms')::bigint <= c.to_ms), '') as \"text!\"\n           from video_cuts c\n           where c.source_id = $1\n           order by c.from_ms, c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_cuts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "from_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "video_cuts",
+            "name": "from_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "to_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "video_cuts",
+            "name": "to_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_cuts",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "why",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_cuts",
+            "name": "why"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_cuts",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "text!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "b49f64387489abc590d58962a23fb37a55a7aade869e9fe559b91c29e439a385"
+}

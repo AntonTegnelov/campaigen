@@ -22,6 +22,8 @@ pub struct AppState {
     pub twitch: Arc<dyn TwitchProvider>,
     pub directory: Arc<dyn StreamDirectory>,
     pub ads: Arc<dyn AdPlatform>,
+    /// Whether a language model looks for the cuts members ask for.
+    pub finds_cuts: bool,
     /// Where kept files, such as evidence clips, are read from.
     pub store: Arc<dyn ObjectStore>,
     /// Whether cookies carry the `Secure` flag; true whenever the server is
