@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id, external_id, name, charged_from as \"charged_from!\", read_through\n           from ad_campaigns\n           where ad_account_id = $1 and num_nonnulls(brand_id, campaign_id, group_id) = 1",
+  "query": "select c.id, c.external_id, c.name, c.read_through,\n                  case when num_nonnulls(c.brand_id, c.campaign_id, c.group_id) = 1\n                       then c.charged_from end as charged_from,\n                  exists (select 1 from ledger_entries e\n                          where e.ad_campaign_id = c.id\n                            and e.occurred_on between $2 and $3) as \"may_be_revised!\"\n           from ad_campaigns c where c.ad_account_id = $1",
   "describe": {
     "columns": [
       {
@@ -38,17 +38,6 @@
       },
       {
         "ordinal": 3,
-        "name": "charged_from!",
-        "type_info": "Date",
-        "origin": {
-          "Table": {
-            "table": "ad_campaigns",
-            "name": "charged_from"
-          }
-        }
-      },
-      {
-        "ordinal": 4,
         "name": "read_through",
         "type_info": "Date",
         "origin": {
@@ -57,11 +46,25 @@
             "name": "read_through"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "charged_from",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "may_be_revised!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "Date",
+        "Date"
       ]
     },
     "nullable": [
@@ -69,8 +72,9 @@
       false,
       false,
       true,
-      true
+      null,
+      null
     ]
   },
-  "hash": "503bc8406d0a713dc8eb32375878f5e973fe931f6e5937fc4e4f2a20e0e271ea"
+  "hash": "88ea8d05a74ec330852f42aa774535bd7c30d55a04c08638c373adedf96f86ed"
 }

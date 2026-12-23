@@ -321,6 +321,33 @@ async fn a_changed_link_charges_new_days_and_corrects_old_ones_where_they_were(d
 }
 
 #[sqlx::test]
+async fn recorded_days_are_still_corrected_after_their_link_moves_on_or_ends(db: PgPool) {
+    let ads = Ads::new(&db).await;
+    ads.link(0, days_ago(5)).await;
+    ads.set_costs(&[(days_ago(4), 1)]);
+    ads.read(today()).await;
+
+    ads.link(1, days_ago(2)).await;
+    ads.set_costs(&[(days_ago(4), 3), (days_ago(3), 9)]);
+    let moved = ads.read(today()).await;
+    ads.call(
+        "DELETE",
+        &format!("/ad-campaigns/{}/link", ads.ad_campaign),
+        None,
+    )
+    .await;
+    ads.set_costs(&[(days_ago(3), 9), (days_ago(1), 9)]);
+    let ended = ads.read(today()).await;
+
+    assert_eq!((moved.entries, ended.entries), (1, 1));
+    let day = days_ago(4).to_string();
+    assert_eq!(
+        ads.charged().await,
+        [(day.clone(), 100, 0), (day.clone(), 200, 0), (day, -300, 0)]
+    );
+}
+
+#[sqlx::test]
 async fn a_long_interruption_loses_no_day(db: PgPool) {
     let ads = Ads::new(&db).await;
     ads.link(0, days_ago(200)).await;

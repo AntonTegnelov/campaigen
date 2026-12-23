@@ -263,20 +263,22 @@ async fn read_again_after(
     Ok(())
 }
 
-/// An ad campaign linked to a target, as it was when its account's read
-/// began.
-struct LinkedCampaign {
+/// An ad campaign with days to read, as it was when its account's read
+/// began: it is linked, or has recorded days that may have been revised.
+struct ReadCampaign {
     id: Uuid,
     external_id: String,
     name: String,
-    charged_from: Date,
+    /// None when it is linked to nothing.
+    charged_from: Option<Date>,
     read_through: Option<Date>,
     /// The first day to read.
     from: Date,
 }
 
-/// Learns the account's ad campaigns, and records the cost of the linked
-/// ones. Returns how many ledger entries that made.
+/// Learns the account's ad campaigns, records the cost of the linked ones,
+/// and corrects recorded days that were revised, whatever became of their
+/// link. Returns how many ledger entries that made.
 async fn read_account(
     db: &PgPool,
     platform: &dyn AdPlatform,
@@ -302,36 +304,48 @@ async fn read_account(
     // The last full day. Where the account's time zone is behind UTC its
     // last hours may be missing; later reads correct the day.
     let until = today - Duration::days(1);
-    let linked: Vec<LinkedCampaign> = sqlx::query!(
-        r#"select id, external_id, name, charged_from as "charged_from!", read_through
-           from ad_campaigns
-           where ad_account_id = $1 and num_nonnulls(brand_id, campaign_id, group_id) = 1"#,
-        account.id
+    let revised_from = until + Duration::days(1) - REVISED_DAYS;
+    let campaigns: Vec<ReadCampaign> = sqlx::query!(
+        r#"select c.id, c.external_id, c.name, c.read_through,
+                  case when num_nonnulls(c.brand_id, c.campaign_id, c.group_id) = 1
+                       then c.charged_from end as charged_from,
+                  exists (select 1 from ledger_entries e
+                          where e.ad_campaign_id = c.id
+                            and e.occurred_on between $2 and $3) as "may_be_revised!"
+           from ad_campaigns c where c.ad_account_id = $1"#,
+        account.id,
+        revised_from,
+        until
     )
     .fetch_all(db)
     .await?
     .into_iter()
-    .map(|row| LinkedCampaign {
-        from: row.read_through.map_or(row.charged_from, |read| {
-            row.charged_from
-                .max(read + Duration::days(1) - REVISED_DAYS)
-        }),
-        id: row.id,
-        external_id: row.external_id,
-        name: row.name,
-        charged_from: row.charged_from,
-        read_through: row.read_through,
+    .filter_map(|row| {
+        let unread_from = row.charged_from.map(|charged_from| {
+            row.read_through.map_or(charged_from, |read| {
+                charged_from.max(read + Duration::days(1) - REVISED_DAYS)
+            })
+        });
+        let revised_from = row.may_be_revised.then_some(revised_from);
+        let from = unread_from.into_iter().chain(revised_from).min()?;
+        (from <= until).then_some(ReadCampaign {
+            id: row.id,
+            external_id: row.external_id,
+            name: row.name,
+            charged_from: row.charged_from,
+            read_through: row.read_through,
+            from,
+        })
     })
-    .filter(|campaign| campaign.from <= until)
     .collect();
-    let Some(from) = linked.iter().map(|campaign| campaign.from).min() else {
+    let Some(from) = campaigns.iter().map(|campaign| campaign.from).min() else {
         return Ok(0);
     };
     let costs = platform
         .daily_costs(&account.external_id, &account.grant, from, until)
         .await?;
     let mut entries = 0;
-    for campaign in &linked {
+    for campaign in &campaigns {
         let days: BTreeMap<Date, i64> = costs
             .iter()
             .filter(|cost| cost.campaign_id == campaign.external_id && cost.day >= campaign.from)
@@ -342,14 +356,14 @@ async fn read_account(
     Ok(entries)
 }
 
-/// Records the cost of the campaign's days from its first unread day to
-/// `until`. A recorded day `days` leaves out costs nothing any more.
-/// Records nothing when the link changed since the read began; the change
-/// made the account due again.
+/// Records the cost of the campaign's days from the first one read to
+/// `until`: days already recorded, and days its link charges. A recorded
+/// day `days` leaves out costs nothing any more. Records nothing when the
+/// link changed since the read began; the change made the account due again.
 async fn record_days(
     db: &PgPool,
     account: &DueAccount,
-    campaign: &LinkedCampaign,
+    campaign: &ReadCampaign,
     mut days: BTreeMap<Date, i64>,
     until: Date,
 ) -> Result<usize, sqlx::Error> {
@@ -361,18 +375,22 @@ async fn record_days(
     )
     .fetch_one(&mut *tx)
     .await?;
-    let target = Target::from_optional_columns(now.brand_id, now.campaign_id, now.group_id);
-    let unchanged = now.charged_from == Some(campaign.charged_from)
-        && now.read_through == campaign.read_through;
-    let Some(target) = target.filter(|_| unchanged) else {
+    let link = Target::from_optional_columns(now.brand_id, now.campaign_id, now.group_id)
+        .zip(now.charged_from);
+    if link.map(|(_, charged_from)| charged_from) != campaign.charged_from
+        || now.read_through != campaign.read_through
+    {
         return Ok(0);
-    };
+    }
     for day in ledger::ad_spend_days(&mut tx, campaign.id, campaign.from, until).await? {
         days.entry(day).or_insert(0);
     }
     let currency = Currency::stored(&account.currency);
     let mut entries = 0;
     for (day, cost_micros) in days {
+        let target = link
+            .filter(|(_, charged_from)| day >= *charged_from)
+            .map(|(target, _)| target);
         let recorded = ledger::record_ad_spend(
             &mut tx,
             &AdSpend {
@@ -390,13 +408,15 @@ async fn record_days(
         .await?;
         entries += usize::from(recorded);
     }
-    sqlx::query!(
-        "update ad_campaigns set read_through = $2 where id = $1",
-        campaign.id,
-        until
-    )
-    .execute(&mut *tx)
-    .await?;
+    if link.is_some() {
+        sqlx::query!(
+            "update ad_campaigns set read_through = $2 where id = $1",
+            campaign.id,
+            until
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(entries)
 }

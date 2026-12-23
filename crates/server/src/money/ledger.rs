@@ -275,8 +275,9 @@ pub async fn record(
 pub(crate) struct AdSpend<'a> {
     pub organisation_id: Uuid,
     pub ad_campaign_id: Uuid,
-    /// What a day not in the ledger yet is charged to.
-    pub target: Target,
+    /// What the day is charged to when it is not in the ledger yet; none
+    /// when only a recorded day is corrected.
+    pub target: Option<Target>,
     pub day: Date,
     pub amount_minor: i64,
     pub currency: &'a Currency,
@@ -306,7 +307,7 @@ pub(crate) async fn ad_spend_days(
 /// Makes the ledger say what the ad campaign cost on the day: with a first
 /// entry, or with a correction of the day's newest entry for the difference,
 /// charged to what that entry was charged to. Returns whether an entry was
-/// needed.
+/// made.
 pub(crate) async fn record_ad_spend(
     db: &mut PgConnection,
     spend: &AdSpend<'_>,
@@ -327,9 +328,16 @@ pub(crate) async fn record_ad_spend(
         return Ok(false);
     }
     let newest = recorded.iter().find(|entry| entry.newest);
-    let (brand_id, campaign_id, group_id) = newest.map_or(spend.target.columns(), |entry| {
-        (entry.brand_id, entry.campaign_id, entry.group_id)
+    let target = newest.map_or(spend.target, |entry| {
+        Some(Target::from_columns(
+            entry.brand_id,
+            entry.campaign_id,
+            entry.group_id,
+        ))
     });
+    let Some((brand_id, campaign_id, group_id)) = target.map(Target::columns) else {
+        return Ok(false);
+    };
     sqlx::query!(
         "insert into ledger_entries
              (organisation_id, brand_id, campaign_id, group_id, occurred_on, amount_minor,
