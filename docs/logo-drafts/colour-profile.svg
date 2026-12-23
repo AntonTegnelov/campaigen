@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><title>Hypelican</title>
-<path fill="#fff" stroke="#14213d" stroke-width="16" stroke-linejoin="round" d="M98 150 L52 128 L88 122 L58 88 L104 98 C122 66 154 50 190 50 C246 50 284 92 284 146 C284 196 258 222 236 252 C214 284 226 318 250 352 C276 388 288 424 288 470 L72 470 C72 400 132 356 132 290 C132 240 98 214 98 150 Z"/>
-<path fill="#ffb703" stroke="#14213d" stroke-width="16" stroke-linejoin="round" d="M250 200 L456 204 C452 290 398 344 332 338 C268 332 238 270 250 200 Z"/>
-<path fill="#fb8500" stroke="#14213d" stroke-width="16" stroke-linejoin="round" d="M270 134 C340 150 410 166 466 178 C486 183 488 204 480 226 C472 214 462 210 448 209 L250 208 C240 180 250 150 270 134 Z"/>
-<path fill="none" stroke="#14213d" stroke-width="18" stroke-linecap="round" d="M106 128 L180 122"/>
-<path fill="#14213d" d="M160 108 C160 102 165 100 170 100 L304 108 C314 109 318 116 316 126 C310 164 288 182 248 180 C204 178 170 158 160 108 Z"/>
-<path fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" d="M212 124 L196 146 M240 126 L216 158"/>
-</svg>

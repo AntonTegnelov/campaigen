@@ -56,7 +56,7 @@
 </script>
 
 <svelte:head>
-	<link rel="icon" href={favicon} />
+	<link rel="icon" href={favicon} type="image/svg+xml" />
 	<title>Campaigen</title>
 </svelte:head>
 
@@ -66,7 +66,7 @@
 
 {#if session.me === null}
 	<main class="sign-in">
-		<h1>Campaigen</h1>
+		<h1><span class="logo"></span>Campaigen</h1>
 		{#if signInMessage}
 			<p class="error" role="alert">{signInMessage}</p>
 		{/if}
@@ -75,7 +75,7 @@
 	</main>
 {:else if session.me}
 	<header>
-		<strong>Campaigen</strong>
+		<strong><span class="logo"></span>Campaigen</strong>
 		{#if session.me.organisations.length > 0}
 			<label>
 				<span class="visually-hidden">Organisation</span>
@@ -122,6 +122,17 @@
 {/if}
 
 <style>
+	/* The logo in the colour of the text beside it. */
+	.logo {
+		display: inline-block;
+		width: 1.4em;
+		height: 1.4em;
+		margin-right: 0.35em;
+		vertical-align: -0.35em;
+		background: currentColor;
+		mask: url('../lib/assets/logo.svg') center / contain no-repeat;
+	}
+
 	:global(:root) {
 		--bg: #f6f6f4;
 		--surface: #ffffff;
