@@ -175,7 +175,7 @@ pub async fn report(
                 (Work::CheckTools, Outcome::Tools { .. })
                 | (Work::Stills { .. }, Outcome::StillsTaken) => {}
                 (Work::Render { render_id, .. }, Outcome::Rendered) => {
-                    if !shorts::is_kept(&mut tx, *render_id).await? {
+                    if !shorts::is_finished(&mut tx, *render_id).await? {
                         return Err(ReportError::InvalidPart);
                     }
                 }

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update short_renders set cut_id = null where cut_id = $1 and size_bytes is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "38443a4a2e331d5a7b711ced1ba0401a6446919eb393bc9ca1c54f3ba277b084"
+}

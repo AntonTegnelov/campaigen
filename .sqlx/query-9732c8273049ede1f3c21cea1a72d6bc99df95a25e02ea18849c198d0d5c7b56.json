@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select cut_id as \"cut_id!\" from short_renders\n           where organisation_id = $1 and id = $2 and cut_id is not null",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cut_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "short_renders",
+            "name": "cut_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "9732c8273049ede1f3c21cea1a72d6bc99df95a25e02ea18849c198d0d5c7b56"
+}

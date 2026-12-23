@@ -102,6 +102,10 @@ impl Approved {
         self.studio.board().await["cuts"][0]["short"].clone()
     }
 
+    async fn rendering(&self) -> Value {
+        self.studio.board().await["cuts"][0]["rendering"].clone()
+    }
+
     async fn accept(&self, id: &str, accepted: bool) -> Response {
         let path = format!("/video-shorts/{id}/acceptance");
         let acceptance = json!({ "accepted": accepted });
@@ -137,8 +141,8 @@ async fn an_approved_cut_is_rendered_with_its_words_watched_and_accepted(db: PgP
     let done = approved.done(&claim).await;
 
     assert_eq!(
-        asked.body["cuts"][0]["short"]["state"],
-        json!({ "kind": "working" })
+        asked.body["cuts"][0]["rendering"],
+        json!({ "crop_at": 250, "failure": null })
     );
     let short = &claim["work"]["short"];
     assert_eq!(
@@ -155,19 +159,19 @@ async fn an_approved_cut_is_rendered_with_its_words_watched_and_accepted(db: PgP
     assert_eq!(uploaded.status, StatusCode::NO_CONTENT);
     assert_eq!(done, StatusCode::NO_CONTENT);
     let rendered = approved.short().await;
-    assert_eq!(rendered["crop_at"], 250);
-    assert_eq!(
-        rendered["state"],
-        json!({ "kind": "rendered", "size_bytes": MP4.len(), "accepted": false })
-    );
     let id = rendered["id"].as_str().unwrap();
+    assert_eq!(
+        rendered,
+        json!({ "id": id, "crop_at": 250, "size_bytes": MP4.len(), "accepted": false })
+    );
+    assert_eq!(approved.rendering().await, Value::Null);
     let watched = approved
         .studio
         .call("GET", &format!("/video-shorts/{id}"), None)
         .await;
     assert_eq!(watched.body, String::from_utf8_lossy(MP4).as_ref());
     let accepted = approved.accept(id, true).await;
-    assert_eq!(accepted.body["cuts"][0]["short"]["state"]["accepted"], true);
+    assert_eq!(accepted.body["cuts"][0]["short"]["accepted"], true);
 }
 
 #[sqlx::test]
@@ -207,6 +211,53 @@ async fn an_accepted_short_is_neither_replaced_nor_dropped_until_that_is_taken_b
     assert_eq!(approved.short().await, Value::Null);
     assert_eq!(approved.delete_dropped().await, 1);
     assert_eq!(approved.files(), [] as [String; 0]);
+}
+
+#[sqlx::test]
+async fn a_short_stays_until_another_is_finished(db: PgPool) {
+    let approved = Approved::new(&db).await;
+    let id = approved.render().await;
+
+    approved.ask(json!(0)).await;
+    let while_working = approved.short().await;
+    let claim = approved.claim().await;
+    let failed = json!({ "kind": "failed", "reason": "the video was moved" });
+    approved.report(&claim, failed).await;
+    approved.delete_dropped().await;
+
+    assert_eq!(while_working["id"], id.as_str());
+    assert_eq!(approved.short().await["id"], id.as_str());
+    assert_eq!(approved.files(), [format!("{id}.mp4")]);
+}
+
+#[sqlx::test]
+async fn accepting_a_short_ends_the_work_on_another(db: PgPool) {
+    let approved = Approved::new(&db).await;
+    let id = approved.render().await;
+    approved.ask(json!(0)).await;
+    let claim = approved.claim().await;
+
+    approved.accept(&id, true).await;
+    let uploaded = approved.upload(&claim, MP4).await;
+
+    assert_eq!(uploaded.status, StatusCode::CONFLICT);
+    assert_eq!(approved.short().await["id"], id.as_str());
+    assert_eq!(approved.rendering().await, Value::Null);
+}
+
+#[sqlx::test]
+async fn a_second_upload_leaves_the_short_as_it_was_accepted(db: PgPool) {
+    let approved = Approved::new(&db).await;
+    approved.ask(Value::Null).await;
+    let claim = approved.claim().await;
+    approved.upload(&claim, MP4).await;
+    let first = approved.short().await;
+    approved.accept(first["id"].as_str().unwrap(), true).await;
+
+    let again = approved.upload(&claim, &[MP4, b", twice"].concat()).await;
+
+    assert_eq!(again.status, StatusCode::NO_CONTENT);
+    assert_eq!(approved.short().await["size_bytes"], MP4.len());
 }
 
 #[sqlx::test]
@@ -257,18 +308,13 @@ async fn a_failure_is_shown_and_another_render_can_be_asked_for(db: PgPool) {
 
     let failed = json!({ "kind": "failed", "reason": "no libass" });
     approved.report(&claim, failed).await;
-    let shown = approved.short().await;
+    let shown = approved.rendering().await;
     let again = approved.ask(Value::Null).await;
 
     assert_eq!(working.status, StatusCode::CONFLICT);
-    assert_eq!(
-        shown["state"],
-        json!({ "kind": "failed", "reason": "no libass" })
-    );
-    assert_eq!(
-        again.body["cuts"][0]["short"]["state"],
-        json!({ "kind": "working" })
-    );
+    assert_eq!(shown["failure"], "no libass");
+    assert_eq!(again.status, StatusCode::OK);
+    assert_eq!(approved.rendering().await["failure"], Value::Null);
 }
 
 #[sqlx::test]

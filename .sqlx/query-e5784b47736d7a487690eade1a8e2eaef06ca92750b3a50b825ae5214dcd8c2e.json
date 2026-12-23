@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select c.id as cut_id, r.id, r.crop_at, r.size_bytes,\n                  r.accepted_at is not null as \"accepted!\", j.status as \"job?\", j.failure\n           from video_cuts c\n           join short_renders r on r.cut_id = c.id\n           left join worker_jobs j\n             on j.work->>'kind' = 'render' and j.work->>'render_id' = r.id::text\n           where c.source_id = $1",
+  "query": "select c.id as cut_id, r.id, r.crop_at, r.size_bytes,\n                  r.accepted_at is not null as \"accepted!\", j.id as \"job?\", j.failure\n           from video_cuts c\n           join short_renders r on r.cut_id = c.id\n           left join worker_jobs j\n             on j.work->>'kind' = 'render' and j.work->>'render_id' = r.id::text\n           where c.source_id = $1",
   "describe": {
     "columns": [
       {
@@ -56,11 +56,11 @@
       {
         "ordinal": 5,
         "name": "job?",
-        "type_info": "Text",
+        "type_info": "Uuid",
         "origin": {
           "Table": {
             "table": "worker_jobs",
-            "name": "status"
+            "name": "id"
           }
         }
       },
@@ -91,5 +91,5 @@
       true
     ]
   },
-  "hash": "5f4428da2bc89bf84d033446d7c7e0109a3819e25a1183c6c6874799dd2ae325"
+  "hash": "e5784b47736d7a487690eade1a8e2eaef06ca92750b3a50b825ae5214dcd8c2e"
 }

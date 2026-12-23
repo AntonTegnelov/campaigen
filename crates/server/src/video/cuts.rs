@@ -14,7 +14,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::shorts::{self, VideoShort};
+use super::shorts::{self, ShortRender, VideoShort};
 use super::stills;
 use crate::agents::AgentError;
 use crate::text::{Name, Note};
@@ -117,8 +117,10 @@ pub struct VideoCut {
     /// the cut as it is now.
     #[ts(type = "number | null")]
     pub still_at_ms: Option<i64>,
-    /// The short it was rendered as, or is being rendered as.
+    /// The finished short it was rendered as.
     pub short: Option<VideoShort>,
+    /// The short it is being rendered as, or could not be.
+    pub rendering: Option<ShortRender>,
 }
 
 /// How far the search for a video's cuts has come.
@@ -294,16 +296,20 @@ pub async fn board(
         }),
         cuts: cuts
             .into_iter()
-            .map(|row| VideoCut {
-                short: shorts.remove(&row.id),
-                id: row.id,
-                from_ms: row.from_ms,
-                to_ms: row.to_ms,
-                title: row.title,
-                why: row.why,
-                status: CutStatus::stored(&row.status),
-                text: row.text,
-                still_at_ms: row.still_at_ms,
+            .map(|row| {
+                let shorts = shorts.remove(&row.id).unwrap_or_default();
+                VideoCut {
+                    short: shorts.finished,
+                    rendering: shorts.unfinished,
+                    id: row.id,
+                    from_ms: row.from_ms,
+                    to_ms: row.to_ms,
+                    title: row.title,
+                    why: row.why,
+                    status: CutStatus::stored(&row.status),
+                    text: row.text,
+                    still_at_ms: row.still_at_ms,
+                }
             })
             .collect(),
     })
