@@ -26,8 +26,9 @@ jobs:
           POSTGRES_USER: campaigen
           POSTGRES_PASSWORD: campaigen
           POSTGRES_DB: campaigen
-        # Docker picks a free port on the machine, which other jobs share.
-        ports: ["5432"]
+        # Only the machine itself can reach it, on a free port that Docker
+        # picks, since other jobs share the machine.
+        ports: ["127.0.0.1::5432"]
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
@@ -36,6 +37,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # The runner keeps its home folder; without this, the action
+          # deletes the rustup that mise put there.
+          cache-bin: "false"
       - name: Point the build and the tests at the Postgres service
         run: echo "DATABASE_URL=postgres://campaigen:campaigen@localhost:${{ job.services.postgres.ports['5432'] }}/campaigen" >> "$GITHUB_ENV"
       - run: cargo fmt --all --check
