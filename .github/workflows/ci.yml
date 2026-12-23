@@ -1,5 +1,8 @@
 name: CI
 
+# These jobs run on our own machine, without root: system packages (a C
+# toolchain, ffmpeg) and Docker, for the Postgres service, are installed there
+# beforehand.
 on:
   push:
     branches: [develop, main]
@@ -14,7 +17,7 @@ concurrency:
 
 jobs:
   server:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, home]
     timeout-minutes: 30
     services:
       postgres:
@@ -23,18 +26,18 @@ jobs:
           POSTGRES_USER: campaigen
           POSTGRES_PASSWORD: campaigen
           POSTGRES_DB: campaigen
-        ports: ["5432:5432"]
+        # Docker picks a free port on the machine, which other jobs share.
+        ports: ["5432"]
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      DATABASE_URL: postgres://campaigen:campaigen@localhost/campaigen
       RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      # The worker's tests read real videos, which ffmpeg makes.
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
+      - name: Point the build and the tests at the Postgres service
+        run: echo "DATABASE_URL=postgres://campaigen:campaigen@localhost:${{ job.services.postgres.ports['5432'] }}/campaigen" >> "$GITHUB_ENV"
       - run: cargo fmt --all --check
       - run: sqlx migrate run --source crates/server/migrations
       - run: cargo clippy --locked --all-targets
@@ -50,7 +53,7 @@ jobs:
           test -z "$(git status --porcelain -- .sqlx)"
 
   web:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, home]
     timeout-minutes: 15
     defaults:
       run:
