@@ -268,6 +268,27 @@ impl Member {
         answer(self.app.router.clone().oneshot(request).await.unwrap()).await
     }
 
+    /// Asks for a part of a file; returns the status, the `Content-Range`
+    /// and what came.
+    pub async fn part_of(&self, uri: &str, range: &str) -> (StatusCode, String, String) {
+        let request = Request::get(uri)
+            .header(
+                header::COOKIE,
+                format!("campaigen_session={}", self.session),
+            )
+            .header(header::RANGE, range)
+            .body(Body::empty())
+            .unwrap();
+        let response = self.app.router.clone().oneshot(request).await.unwrap();
+        let of = response.headers()[header::CONTENT_RANGE]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, of, String::from_utf8_lossy(&body).into_owned())
+    }
+
     /// Uploads a file with a worker's token.
     pub async fn upload_with_token(&self, token: &str, uri: &str, file: Vec<u8>) -> Response {
         let request = Request::put(uri)

@@ -175,6 +175,35 @@ async fn an_approved_cut_is_rendered_with_its_words_watched_and_accepted(db: PgP
 }
 
 #[sqlx::test]
+async fn a_player_gets_the_part_of_a_short_it_asks_for(db: PgPool) {
+    let approved = Approved::new(&db).await;
+    let id = approved.render().await;
+    let uri = format!("{}/video-shorts/{id}", approved.studio.parabel);
+    let size = MP4.len();
+
+    let member = &approved.studio.member;
+    let (middle, of_middle, brand) = member.part_of(&uri, "bytes=4-7").await;
+    let (end, of_end, rest) = member.part_of(&uri, "bytes=-2").await;
+    let (outside, of_outside, _) = member.part_of(&uri, "bytes=9999999999999999999-").await;
+
+    assert_eq!(middle, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        (of_middle, brand),
+        (format!("bytes 4-7/{size}"), "ftyp".to_owned())
+    );
+    assert_eq!(end, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        (of_end, rest),
+        (
+            format!("bytes {}-{}/{size}", size - 2, size - 1),
+            "it".to_owned()
+        )
+    );
+    assert_eq!(outside, StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(of_outside, format!("bytes */{size}"));
+}
+
+#[sqlx::test]
 async fn another_render_takes_the_place_of_the_short_and_its_file(db: PgPool) {
     let approved = Approved::new(&db).await;
 

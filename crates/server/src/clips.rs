@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::contracts::ContractsError;
 use crate::discovery::sampling::VOD_DAYS;
-use crate::storage::{Object, ObjectStore, StoreError};
+use crate::storage::{Object, ObjectStore, Part, StoreError};
 
 /// A stretch of a stream, in seconds into its broadcast.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,6 +211,7 @@ pub async fn open(
     store: &dyn ObjectStore,
     organisation_id: Uuid,
     clip_id: Uuid,
+    part: Part,
 ) -> Result<Object, OpenClipError> {
     let key = sqlx::query_scalar!(
         r#"select object_key as "object_key!" from evidence_clips
@@ -222,7 +223,7 @@ pub async fn open(
     .fetch_optional(db)
     .await?
     .ok_or(OpenClipError::NotFound)?;
-    Ok(store.get(&key).await?)
+    Ok(store.get(&key, part).await?)
 }
 
 /// What one round of clipping did.
