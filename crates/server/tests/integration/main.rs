@@ -6,6 +6,7 @@
 
 mod accounts;
 mod ad_accounts;
+mod ad_budgets;
 mod ad_spend;
 mod attention;
 mod channels;

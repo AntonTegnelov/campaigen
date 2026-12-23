@@ -1,0 +1,132 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select b.status, b.from_minor, b.to_minor, c.id as ad_campaign_id,\n                  c.external_id as campaign, a.external_id as account, a.id as account_id,\n                  a.currency, a.access_grant,\n                  num_nonnulls(c.brand_id, c.campaign_id, c.group_id) = 1 as \"charged!\"\n           from ad_budget_changes b\n           join ad_campaigns c on c.id = b.ad_campaign_id\n           join ad_accounts a on a.id = c.ad_account_id\n           where b.organisation_id = $1 and b.id = $2\n           for update of b",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_budget_changes",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "from_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ad_budget_changes",
+            "name": "from_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "to_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ad_budget_changes",
+            "name": "to_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "ad_campaign_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "campaign",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "external_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "account",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_accounts",
+            "name": "external_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "account_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_accounts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "currency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_accounts",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "access_grant",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_accounts",
+            "name": "access_grant"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "charged!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "67b1e82ff6537ca802364d2a075696b212994f6abbafb0fc38d57e044599b436"
+}

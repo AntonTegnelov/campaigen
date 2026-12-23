@@ -1,11 +1,14 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import {
+		approveAdBudgetChange,
 		confirmDeliverableProposal,
+		deleteAdBudgetChange,
 		deleteMailDraft,
 		deleteWhisperDraft,
 		getAttention,
 		getInbox,
+		listAdBudgetChanges,
 		listMailboxes,
 		listTwitchAccounts,
 		sendMailDraft,
@@ -13,6 +16,7 @@
 		updateMailDraft,
 		updateWhisperDraft
 	} from '#lib/api/client.ts';
+	import type { AdBudgetChange } from '#lib/api/generated/AdBudgetChange.ts';
 	import type { Attention } from '#lib/api/generated/Attention.ts';
 	import type { DeliverableProposal } from '#lib/api/generated/DeliverableProposal.ts';
 	import type { InboxItem } from '#lib/api/generated/InboxItem.ts';
@@ -24,6 +28,8 @@
 	import MailDraftForm from '#lib/contacts/MailDraftForm.svelte';
 	import WhisperDraftForm from '#lib/contacts/WhisperDraftForm.svelte';
 	import { channelLabel, describeAuthor, formatDateTime } from '#lib/contacts.ts';
+	import { formatMoney } from '#lib/money.ts';
+	import AdBudgetCard from '#lib/money/AdBudgetCard.svelte';
 	import { formatDate } from '#lib/planning/timing.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import type { PageProps } from './$types';
@@ -31,6 +37,7 @@
 	let { params }: PageProps = $props();
 
 	let items: InboxItem[] | null = $state(null);
+	let budgetChanges: AdBudgetChange[] = $state([]);
 	let attention: Attention | null = $state(null);
 	let mailboxes: MailboxSummary[] = $state([]);
 	let accounts: TwitchAccountSummary[] = $state([]);
@@ -57,13 +64,15 @@
 			Promise.all([
 				getInbox(organisationId),
 				getAttention(organisationId),
+				listAdBudgetChanges(organisationId),
 				listMailboxes(organisationId),
 				listTwitchAccounts(organisationId)
 			]).then(
-				([loadedItems, loadedAttention, loadedMailboxes, loadedAccounts]) => {
+				([loadedItems, loadedAttention, loadedChanges, loadedMailboxes, loadedAccounts]) => {
 					if (organisationId === params.organisation) {
 						items = loadedItems;
 						attention = loadedAttention;
+						budgetChanges = loadedChanges;
 						mailboxes = loadedMailboxes;
 						accounts = loadedAccounts;
 					}
@@ -88,13 +97,15 @@
 			error = message(cause);
 		}
 		try {
-			const [reloadedItems, reloadedAttention] = await Promise.all([
+			const [reloadedItems, reloadedAttention, reloadedChanges] = await Promise.all([
 				getInbox(organisationId),
-				getAttention(organisationId)
+				getAttention(organisationId),
+				listAdBudgetChanges(organisationId)
 			]);
 			if (organisationId === params.organisation) {
 				items = reloadedItems;
 				attention = reloadedAttention;
+				budgetChanges = reloadedChanges;
 			}
 		} catch (cause) {
 			error = message(cause);
@@ -124,6 +135,21 @@
 				? deleteMailDraft(organisationId, item.draft.id)
 				: deleteWhisperDraft(organisationId, item.draft.id)
 		);
+	}
+
+	function approveBudget(proposed: AdBudgetChange) {
+		const amounts = `from ${formatMoney(proposed.from)} to ${formatMoney(proposed.to)}`;
+		if (!confirm(`Change the daily budget of "${proposed.ad_campaign}" ${amounts} now?`)) {
+			return;
+		}
+		void change((organisationId) => approveAdBudgetChange(organisationId, proposed.id));
+	}
+
+	function removeBudget(proposed: AdBudgetChange) {
+		if (!confirm(`Delete this budget change of "${proposed.ad_campaign}"?`)) {
+			return;
+		}
+		void change((organisationId) => deleteAdBudgetChange(organisationId, proposed.id));
 	}
 
 	/** Saves through the form, which shows the error if saving fails. */
@@ -167,7 +193,7 @@
 {:else}
 	<h1>Inbox</h1>
 	<p class="muted">
-		Everything waiting for a decision. Nothing here is sent until someone approves it.
+		Everything waiting for a decision. Nothing here is sent or changed until someone approves it.
 	</p>
 
 	{#if error}
@@ -260,6 +286,18 @@
 	{#if items}
 		<h2>Waiting for approval</h2>
 		<section>
+			{#each budgetChanges as budgetChange (budgetChange.id)}
+				<AdBudgetCard
+					change={budgetChange}
+					{busy}
+					onapprove={() => {
+						approveBudget(budgetChange);
+					}}
+					ondelete={() => {
+						removeBudget(budgetChange);
+					}}
+				/>
+			{/each}
 			{#each items as item (item.draft.id)}
 				<div class="item">
 					<a
@@ -312,7 +350,9 @@
 					{/if}
 				</div>
 			{:else}
-				<p class="muted">Nothing is waiting for a decision.</p>
+				{#if budgetChanges.length === 0}
+					<p class="muted">Nothing is waiting for a decision.</p>
+				{/if}
 			{/each}
 		</section>
 	{/if}

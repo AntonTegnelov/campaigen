@@ -13,9 +13,9 @@ use time::{Date, Duration, OffsetDateTime};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::{AdPlatform, AdPlatformError, PLATFORM_NAME};
+use super::{AdPlatform, AdPlatformError, PLATFORM_NAME, PlatformBudget};
 use crate::money::ledger::{self, AdSpend};
-use crate::money::{Currency, Target};
+use crate::money::{Currency, Money, Target};
 use crate::planning::days::PlanDate;
 
 /// How many days back a read looks for costs revised since the last one.
@@ -44,9 +44,24 @@ pub struct AdCampaignSummary {
     /// The name of its ad account.
     pub account: String,
     pub link: Option<AdCampaignLink>,
+    /// None until its account has been read.
+    pub budget: Option<AdCampaignBudget>,
     /// The last day whose cost is in the ledger, when one is.
     #[ts(type = "string | null")]
     pub read_through: Option<Date>,
+}
+
+/// What an ad campaign may spend, when its account was last read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum AdCampaignBudget {
+    /// An amount a day of its own, the only budget Campaigen changes.
+    Daily { amount: Money },
+    /// A budget that other ad campaigns can spend too.
+    Shared,
+    /// An amount for the ad campaign's whole run.
+    Total,
 }
 
 /// What an ad campaign's cost is charged to, and from which day.
@@ -83,7 +98,7 @@ pub async fn campaigns(
 ) -> Result<Vec<AdCampaignSummary>, sqlx::Error> {
     let rows = sqlx::query!(
         "select c.id, c.name, a.name as account, c.brand_id, c.campaign_id, c.group_id,
-                c.charged_from, c.read_through
+                c.charged_from, c.read_through, c.budget_kind, c.daily_budget_minor, a.currency
          from ad_campaigns c join ad_accounts a on a.id = c.ad_account_id
          where c.organisation_id = $1
          order by a.name, a.external_id, c.name, c.external_id",
@@ -107,6 +122,19 @@ pub async fn campaigns(
                 },
             ),
             read_through: row.read_through,
+            budget: row.budget_kind.map(|kind| match kind.as_str() {
+                "daily" => AdCampaignBudget::Daily {
+                    amount: Money {
+                        amount_minor: row
+                            .daily_budget_minor
+                            .expect("a check constraint keeps a daily budget's amount"),
+                        currency: Currency::stored(&row.currency),
+                    },
+                },
+                "shared" => AdCampaignBudget::Shared,
+                "total" => AdCampaignBudget::Total,
+                other => unreachable!("the table allows no budget kind {other}"),
+            }),
         })
         .collect())
 }
@@ -157,12 +185,7 @@ pub async fn link(
         }
     })?
     .ok_or(AdCampaignError::NotFound)?;
-    sqlx::query!(
-        "update ad_accounts set read_due_at = now() where id = $1",
-        account
-    )
-    .execute(&mut *tx)
-    .await?;
+    super::read_soon(&mut *tx, account).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -231,15 +254,7 @@ pub async fn read_due_accounts(
                 tracing::warn!(account = %account.id, %error, "an ad account could not be read");
                 round.accounts_failed += 1;
                 if matches!(error, AdPlatformError::Revoked) {
-                    // Only while it still holds the grant it was read with.
-                    sqlx::query!(
-                        "update ad_accounts set needs_reconnect = true
-                         where id = $1 and access_grant = $2",
-                        account.id,
-                        account.grant
-                    )
-                    .execute(db)
-                    .await?;
+                    super::mark_needs_reconnect(db, account.id, &account.grant).await?;
                 }
                 read_again_after(db, account.id, RETRY_AFTER).await?;
             }
@@ -285,18 +300,30 @@ async fn read_account(
     account: &DueAccount,
     today: Date,
 ) -> Result<usize, ReadError> {
+    let currency = Currency::stored(&account.currency);
     for campaign in platform
         .campaigns(&account.external_id, &account.grant)
         .await?
     {
+        let (budget_kind, daily_budget_minor) = match campaign.budget {
+            PlatformBudget::Daily { micros } => ("daily", Some(currency.minor_from_micros(micros))),
+            PlatformBudget::Shared => ("shared", None),
+            PlatformBudget::Total => ("total", None),
+        };
         sqlx::query!(
-            "insert into ad_campaigns (organisation_id, ad_account_id, external_id, name)
-             values ($1, $2, $3, $4)
-             on conflict (ad_account_id, external_id) do update set name = excluded.name",
+            "insert into ad_campaigns
+                 (organisation_id, ad_account_id, external_id, name, budget_kind,
+                  daily_budget_minor)
+             values ($1, $2, $3, $4, $5, $6)
+             on conflict (ad_account_id, external_id)
+             do update set name = excluded.name, budget_kind = excluded.budget_kind,
+                           daily_budget_minor = excluded.daily_budget_minor",
             account.organisation_id,
             account.id,
             campaign.campaign_id,
-            campaign.name
+            campaign.name,
+            budget_kind,
+            daily_budget_minor
         )
         .execute(db)
         .await?;

@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
+use crate::ads::budgets::AdBudgetError;
 use crate::ads::spend::AdCampaignError;
 use crate::channels::ChannelsError;
 use crate::channels::discord::PasteError;
@@ -232,6 +233,29 @@ impl From<AdCampaignError> for AppError {
             AdCampaignError::NotFound => Self::NotFound,
             AdCampaignError::ChargedFromTooEarly => Self::Invalid(error.to_string()),
             AdCampaignError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<AdBudgetError> for AppError {
+    fn from(error: AdBudgetError) -> Self {
+        match error {
+            AdBudgetError::NotFound => Self::NotFound,
+            AdBudgetError::AlreadyProposed => Self::Conflict(
+                "This ad campaign has a budget change waiting already; approve or delete it first.",
+            ),
+            AdBudgetError::AlreadyApplied => {
+                Self::Conflict("This budget change is being made or was made.")
+            }
+            AdBudgetError::NotCharged
+            | AdBudgetError::NoDailyBudget
+            | AdBudgetError::InvalidAmount
+            | AdBudgetError::Unchanged => Self::Invalid(error.to_string()),
+            AdBudgetError::Platform(error) => {
+                tracing::warn!(%error, "changing an ad budget failed");
+                Self::Unavailable(error.to_string())
+            }
+            AdBudgetError::Database(error) => Self::Database(error),
         }
     }
 }

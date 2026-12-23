@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update ad_budget_changes set status = 'applying', approved_by = $2, failure = null\n         where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fb5cccf3a06d7767ca4552a3090cd32c5a28143229fb0f619819d432a277dadb"
+}

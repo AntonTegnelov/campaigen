@@ -1,6 +1,7 @@
 //! Drives the whole HTTP surface in-process, with a fake identity provider
 //! standing in for Google.
 
+pub mod ads;
 pub mod deal;
 pub mod directory;
 pub mod videos;

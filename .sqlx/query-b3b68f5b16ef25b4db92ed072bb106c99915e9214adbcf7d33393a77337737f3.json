@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into ad_budget_changes\n             (organisation_id, ad_campaign_id, from_minor, to_minor, reason, created_by)\n         values ($1, $2, $3, $4, $5, $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b3b68f5b16ef25b4db92ed072bb106c99915e9214adbcf7d33393a77337737f3"
+}

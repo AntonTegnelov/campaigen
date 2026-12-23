@@ -64,6 +64,12 @@ impl Currency {
         let micros_per_minor = 10_i64.pow(6 - self.decimals());
         (micros + micros_per_minor / 2).div_euclid(micros_per_minor)
     }
+
+    /// An amount in the currency's minor units in millionths of it. The
+    /// amount is at most [`MAX_AMOUNT_MINOR`].
+    pub(crate) fn micros_from_minor(&self, minor: i64) -> i64 {
+        minor * 10_i64.pow(6 - self.decimals())
+    }
 }
 
 impl TryFrom<String> for Currency {
@@ -208,6 +214,8 @@ mod tests {
         assert_eq!(minor("SEK", 5_000), 1);
         assert_eq!(minor("JPY", 12_340_000), 12);
         assert_eq!(minor("KWD", 1_234_500), 1_235);
+        let sek = Currency::parse("SEK").unwrap();
+        assert_eq!(sek.micros_from_minor(1_234), 12_340_000);
     }
 
     #[test]

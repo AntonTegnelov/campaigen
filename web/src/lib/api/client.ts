@@ -1,4 +1,6 @@
 import type { AdAccountSummary } from './generated/AdAccountSummary';
+import type { AdBudgetChange } from './generated/AdBudgetChange';
+import type { AdBudgetChangeInput } from './generated/AdBudgetChangeInput';
 import type { AdCampaignLink } from './generated/AdCampaignLink';
 import type { AdCampaignSummary } from './generated/AdCampaignSummary';
 import type { Brand } from './generated/Brand';
@@ -686,4 +688,37 @@ export function unlinkAdCampaign(
 	adCampaignId: string
 ): Promise<AdCampaignSummary[]> {
 	return sendJson('DELETE', organisationPath(organisationId, `/ad-campaigns/${adCampaignId}/link`));
+}
+
+/** The changes of ad campaigns' daily budgets that have not been made. */
+export function listAdBudgetChanges(organisationId: string): Promise<AdBudgetChange[]> {
+	return sendJson('GET', organisationPath(organisationId, '/ad-budget-changes'));
+}
+
+/** Proposes a daily budget for an ad campaign; it changes only once approved. */
+export function proposeAdBudget(
+	organisationId: string,
+	adCampaignId: string,
+	input: AdBudgetChangeInput
+): Promise<AdBudgetChange[]> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/ad-campaigns/${adCampaignId}/budget-changes`),
+		input
+	);
+}
+
+/** Changes the ad campaign's budget at Google Ads. */
+export function approveAdBudgetChange(
+	organisationId: string,
+	id: string
+): Promise<AdBudgetChange[]> {
+	return sendJson('POST', organisationPath(organisationId, `/ad-budget-changes/${id}/approve`));
+}
+
+export function deleteAdBudgetChange(
+	organisationId: string,
+	id: string
+): Promise<AdBudgetChange[]> {
+	return sendJson('DELETE', organisationPath(organisationId, `/ad-budget-changes/${id}`));
 }

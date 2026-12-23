@@ -12,11 +12,13 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use campaigen_server::ads::google_ads::{GoogleAds, GoogleAdsEndpoints};
 use campaigen_server::ads::{
-    AdCampaign, AdPlatform, AdPlatformError, ConnectedAdAccount, DailyCost,
+    AdCampaign, AdPlatform, AdPlatformError, BudgetChange, BudgetChangeError, ConnectedAdAccount,
+    DailyCost, PlatformBudget,
 };
 use campaigen_server::channels::connections::ConnectionError;
 use campaigen_server::channels::google_consent::ConsentEndpoints;
 use campaigen_server::channels::grant::{GrantKey, OAuthClient};
+use campaigen_server::money::Currency;
 use serde_json::{Value, json};
 use time::macros::date;
 use url::Url;
@@ -43,6 +45,9 @@ struct Google {
     answers: HashMap<&'static str, Vec<Answer>>,
     grant_revoked: bool,
     searches: Vec<Search>,
+    /// The answer to a budget change; success when none is set.
+    mutation: Option<Answer>,
+    mutations: Vec<Value>,
 }
 
 type Shared = Arc<Mutex<Google>>;
@@ -83,9 +88,16 @@ async fn search(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    assert_eq!(method, "googleAds:search");
     assert_eq!(headers["authorization"], "Bearer access");
     let mut google = google.lock().unwrap();
+    if method == "campaignBudgets:mutate" {
+        google.mutations.push(body);
+        let (status, answer) = google.mutation.take().unwrap_or_else(|| {
+            page(json!({ "results": [{ "resourceName": "customers/11/campaignBudgets/7" }] }))
+        });
+        return (status, Json(answer)).into_response();
+    }
+    assert_eq!(method, "googleAds:search");
     let answer = google
         .answers
         .get_mut(customer.as_str())
@@ -342,24 +354,37 @@ async fn costs_are_read_per_campaign_and_day_across_pages() {
 }
 
 #[tokio::test]
-async fn an_accounts_campaigns_are_listed_without_deleted_ones() {
+async fn an_accounts_campaigns_are_listed_with_their_budgets_without_deleted_ones() {
     let (google, platform) = start(direct()).await;
     let grant = direct_grant(&platform).await;
     google.lock().unwrap().answers.insert(
         "11",
         vec![page(json!({ "results": [
-            { "campaign": { "resourceName": "customers/11/campaigns/5", "id": "5", "name": "Launch" } }
+            campaign_row(&daily("50000000")),
+            campaign_row(&json!({
+                "resourceName": "customers/11/campaignBudgets/8", "amountMicros": "50000000",
+                "explicitlyShared": true, "period": "DAILY"
+            })),
+            campaign_row(&json!({
+                "resourceName": "customers/11/campaignBudgets/9", "period": "CUSTOM_PERIOD"
+            }))
         ]}))],
     );
 
     let campaigns = platform.campaigns("11", &grant).await.unwrap();
 
+    let launch = |budget| AdCampaign {
+        campaign_id: "5".to_owned(),
+        name: "Launch".to_owned(),
+        budget,
+    };
     assert_eq!(
         campaigns,
-        [AdCampaign {
-            campaign_id: "5".to_owned(),
-            name: "Launch".to_owned()
-        }]
+        [
+            launch(PlatformBudget::Daily { micros: 50_000_000 }),
+            launch(PlatformBudget::Shared),
+            launch(PlatformBudget::Total)
+        ]
     );
     let google = google.lock().unwrap();
     let query = google.searches.last().unwrap().body["query"]
@@ -479,5 +504,136 @@ async fn a_grant_google_no_longer_accepts_is_reported_as_revoked() {
     assert!(
         matches!(not_refreshed, Err(AdPlatformError::Revoked)),
         "{not_refreshed:?}"
+    );
+}
+
+fn daily(micros: &str) -> Value {
+    json!({
+        "resourceName": "customers/11/campaignBudgets/7", "amountMicros": micros,
+        "explicitlyShared": false, "period": "DAILY"
+    })
+}
+
+fn campaign_row(budget: &Value) -> Value {
+    json!({ "campaign": { "id": "5", "name": "Launch" }, "campaignBudget": budget })
+}
+
+/// Asks for a change from 50 to 80 kronor a day while Google says the ad
+/// campaign has `budget`, answering the change itself with `mutation`.
+async fn change(
+    budget: &Value,
+    mutation: Option<Answer>,
+) -> (Shared, Result<(), BudgetChangeError>) {
+    let (google, platform) = start(direct()).await;
+    let grant = direct_grant(&platform).await;
+    {
+        let mut google = google.lock().unwrap();
+        google.answers.insert(
+            "11",
+            vec![page(json!({ "results": [campaign_row(budget)] }))],
+        );
+        google.mutation = mutation;
+    }
+    let changed = platform
+        .change_daily_budget(
+            "11",
+            &grant,
+            BudgetChange {
+                campaign_id: "5",
+                currency: &Currency::parse("SEK").unwrap(),
+                from_minor: 5_000,
+                to_minor: 8_000,
+            },
+        )
+        .await;
+    (google, changed)
+}
+
+#[tokio::test]
+async fn a_daily_budget_is_changed_to_the_new_amount() {
+    let (google, changed) = change(&daily("50000000"), None).await;
+
+    changed.unwrap();
+    let query = google.lock().unwrap().searches.last().unwrap().body["query"].clone();
+    assert!(
+        query
+            .as_str()
+            .unwrap()
+            .ends_with("campaign.id = 5 AND campaign.status != 'REMOVED'"),
+        "{query}"
+    );
+    assert_eq!(
+        google.lock().unwrap().mutations,
+        [json!({ "operations": [{
+            "updateMask": "amount_micros",
+            "update": {
+                "resourceName": "customers/11/campaignBudgets/7", "amountMicros": "80000000"
+            }
+        }]})]
+    );
+}
+
+#[tokio::test]
+async fn a_budget_that_is_the_new_one_already_is_left_alone() {
+    let (google, changed) = change(&daily("80000000"), None).await;
+
+    changed.unwrap();
+    assert_eq!(google.lock().unwrap().mutations, [] as [Value; 0]);
+}
+
+#[tokio::test]
+async fn a_budget_that_moved_or_is_not_the_campaigns_own_is_not_changed() {
+    let mut shared = daily("50000000");
+    shared["explicitlyShared"] = json!(true);
+    let mut total = daily("50000000");
+    total["period"] = json!("CUSTOM_PERIOD");
+
+    let (moved_google, moved) = change(&daily("60000000"), None).await;
+    let (shared_google, shared) = change(&shared, None).await;
+    let (total_google, total) = change(&total, None).await;
+
+    assert!(
+        matches!(moved, Err(BudgetChangeError::Outdated)),
+        "{moved:?}"
+    );
+    assert!(
+        matches!(shared, Err(BudgetChangeError::Refused(_))),
+        "{shared:?}"
+    );
+    assert!(
+        matches!(total, Err(BudgetChangeError::Refused(_))),
+        "{total:?}"
+    );
+    for google in [moved_google, shared_google, total_google] {
+        assert_eq!(google.lock().unwrap().mutations, [] as [Value; 0]);
+    }
+}
+
+#[tokio::test]
+async fn a_change_google_refuses_is_told_apart_from_one_it_did_not_confirm() {
+    let refused = refusal(
+        StatusCode::BAD_REQUEST,
+        "campaignBudgetError",
+        "BUDGET_BELOW_PER_DAY_MINIMUM",
+    );
+    let lost = refusal(
+        StatusCode::FORBIDDEN,
+        "authorizationError",
+        "USER_PERMISSION_DENIED",
+    );
+    let broken = (StatusCode::INTERNAL_SERVER_ERROR, json!({}));
+
+    let (_, refused) = change(&daily("50000000"), Some(refused)).await;
+    let (_, lost) = change(&daily("50000000"), Some(lost)).await;
+    let (_, broken) = change(&daily("50000000"), Some(broken)).await;
+
+    assert!(
+        matches!(&refused, Err(BudgetChangeError::Refused(why)) if why.contains("BELOW_PER_DAY")),
+        "{refused:?}"
+    );
+    assert!(matches!(lost, Err(BudgetChangeError::Revoked)), "{lost:?}");
+    assert!(
+        matches!(broken, Err(BudgetChangeError::Unconfirmed(_))),
+        "{broken:?}"
     );
 }

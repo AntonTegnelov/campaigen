@@ -1,0 +1,160 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select b.id, b.ad_campaign_id, c.name as ad_campaign, a.name as account, a.currency,\n                b.from_minor, b.to_minor, b.reason, b.status, b.failure, u.email, b.created_at\n         from ad_budget_changes b\n         join ad_campaigns c on c.id = b.ad_campaign_id\n         join ad_accounts a on a.id = c.ad_account_id\n         join users u on u.id = b.created_by\n         where b.organisation_id = $1 and b.status <> 'applied'\n         order by b.created_at, b.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_budget_changes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ad_campaign_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_budget_changes",
+            "name": "ad_campaign_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ad_campaign",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "account",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_accounts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "currency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_accounts",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "from_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ad_budget_changes",
+            "name": "from_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "to_minor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ad_budget_changes",
+            "name": "to_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_budget_changes",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_budget_changes",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "failure",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_budget_changes",
+            "name": "failure"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ad_budget_changes",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "bf2af254f6f2f65b0b36717441c0215911ba4a1e46b24868f1359a674fda9f18"
+}
