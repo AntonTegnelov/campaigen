@@ -5,10 +5,12 @@
 		createBudgetLine,
 		deleteBudgetLine,
 		getBudget,
+		listAdAccounts,
 		listParties,
 		recordLedgerEntry,
 		updateBudgetLine
 	} from '#lib/api/client.ts';
+	import ConnectedAccounts from '#lib/ConnectedAccounts.svelte';
 	import type { BudgetLine } from '#lib/api/generated/BudgetLine.ts';
 	import type { BudgetLineInput } from '#lib/api/generated/BudgetLineInput.ts';
 	import type { BudgetOverview } from '#lib/api/generated/BudgetOverview.ts';
@@ -149,6 +151,20 @@
 	<p class="muted">This organisation does not exist, or you are not a member of it.</p>
 {:else}
 	<h1>Budget</h1>
+
+	<ConnectedAccounts
+		organisationId={organisation.id}
+		service="Google Ads"
+		connectPath="/ads/connect"
+		outcomeParameter="ads"
+		grantHint="Grant managing Google Ads campaigns, with a Google account that has access to an active Google Ads account"
+		load={async (organisationId: string) =>
+			(await listAdAccounts(organisationId)).map((account) => ({
+				id: account.id,
+				name: `${account.name} (${account.external_id}, ${account.currency})`,
+				needs_reconnect: account.needs_reconnect
+			}))}
+	/>
 
 	{#if error}
 		<p class="error" role="alert">{error}</p>

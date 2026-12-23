@@ -1,3 +1,4 @@
+import type { AdAccountSummary } from './generated/AdAccountSummary';
 import type { Brand } from './generated/Brand';
 import type { BrandTimeline } from './generated/BrandTimeline';
 import type { BudgetLineInput } from './generated/BudgetLineInput';
@@ -652,4 +653,9 @@ export function getContractClips(
 /** Where a kept clip's video is served. */
 export function clipVideoUrl(organisationId: string, clipId: string): string {
 	return organisationPath(organisationId, `/clips/${clipId}`);
+}
+
+/** The organisation's connected ad accounts, by name. */
+export function listAdAccounts(organisationId: string): Promise<AdAccountSummary[]> {
+	return sendJson('GET', organisationPath(organisationId, '/ad-accounts'));
 }

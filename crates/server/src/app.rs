@@ -6,6 +6,7 @@ use sqlx::PgPool;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
+use crate::ads::AdPlatform;
 use crate::auth::IdentityProvider;
 use crate::channels::mail::MailProvider;
 use crate::channels::twitch::TwitchProvider;
@@ -20,6 +21,7 @@ pub struct AppState {
     pub mail: Arc<dyn MailProvider>,
     pub twitch: Arc<dyn TwitchProvider>,
     pub directory: Arc<dyn StreamDirectory>,
+    pub ads: Arc<dyn AdPlatform>,
     /// Where kept files, such as evidence clips, are read from.
     pub store: Arc<dyn ObjectStore>,
     /// Whether cookies carry the `Secure` flag; true whenever the server is

@@ -1,0 +1,396 @@
+//! The Google Ads adapter against a fake Google on localhost: its OAuth
+//! token endpoint and the Google Ads API's REST interface, answering in the
+//! documented shapes. Nothing was captured from the live API.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use axum::extract::{Form, Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use campaigen_server::ads::google_ads::{GoogleAds, GoogleAdsEndpoints};
+use campaigen_server::ads::{AdPlatform, AdPlatformError, ConnectedAdAccount, DailyCost};
+use campaigen_server::channels::connections::ConnectionError;
+use campaigen_server::channels::google_consent::ConsentEndpoints;
+use campaigen_server::channels::grant::{GrantKey, OAuthClient};
+use serde_json::{Value, json};
+use time::macros::date;
+use url::Url;
+
+const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+const REFRESH_TOKEN: &str = "1//refresh-token-from-consent";
+
+/// One request to a customer's search, as the fake saw it.
+#[derive(Debug, Clone, PartialEq)]
+struct Search {
+    customer: String,
+    manager: Option<String>,
+    body: Value,
+}
+
+/// How the fake answers a search.
+type Answer = (StatusCode, Value);
+
+#[derive(Default)]
+struct Google {
+    /// The accounts the member opens directly.
+    accessible: Vec<&'static str>,
+    /// The answers to each customer's searches, in order.
+    answers: HashMap<&'static str, Vec<Answer>>,
+    grant_revoked: bool,
+    searches: Vec<Search>,
+}
+
+type Shared = Arc<Mutex<Google>>;
+
+async fn token(
+    State(google): State<Shared>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    if form["grant_type"] == "refresh_token" {
+        assert_eq!(form["refresh_token"], REFRESH_TOKEN);
+        if google.lock().unwrap().grant_revoked {
+            let refusal = json!({ "error": "invalid_grant" });
+            return (StatusCode::BAD_REQUEST, Json(refusal)).into_response();
+        }
+    }
+    Json(json!({
+        "access_token": "access", "expires_in": 3599, "refresh_token": REFRESH_TOKEN,
+        "scope": "https://www.googleapis.com/auth/adwords", "token_type": "Bearer"
+    }))
+    .into_response()
+}
+
+async fn accessible(State(google): State<Shared>, headers: HeaderMap) -> Json<Value> {
+    assert_eq!(headers["authorization"], "Bearer access");
+    let names: Vec<String> = google
+        .lock()
+        .unwrap()
+        .accessible
+        .iter()
+        .map(|id| format!("customers/{id}"))
+        .collect();
+    Json(json!({ "resourceNames": names }))
+}
+
+async fn search(
+    State(google): State<Shared>,
+    Path((customer, method)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    assert_eq!(method, "googleAds:search");
+    assert_eq!(headers["authorization"], "Bearer access");
+    let mut google = google.lock().unwrap();
+    let answer = google
+        .answers
+        .get_mut(customer.as_str())
+        .filter(|answers| !answers.is_empty())
+        .unwrap_or_else(|| panic!("no answer left for {customer}: {body}"))
+        .remove(0);
+    google.searches.push(Search {
+        customer,
+        manager: headers
+            .get("login-customer-id")
+            .map(|value| value.to_str().unwrap().to_owned()),
+        body,
+    });
+    (answer.0, Json(answer.1)).into_response()
+}
+
+async fn start(google: Google) -> (Shared, GoogleAds) {
+    let shared = Arc::new(Mutex::new(google));
+    let router = Router::new()
+        .route("/token", post(token))
+        .route("/v26/customers:listAccessibleCustomers", get(accessible))
+        .route("/v26/customers/{customer}/{method}", post(search))
+        .with_state(Arc::clone(&shared));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let platform = GoogleAds::new(
+        reqwest::Client::new(),
+        GoogleAdsEndpoints {
+            consent: ConsentEndpoints {
+                authorization: Url::parse("https://accounts.test/auth").unwrap(),
+                token: base.join("token").unwrap(),
+            },
+            api: base.join("v26/").unwrap(),
+        },
+        OAuthClient {
+            id: "client-id".to_owned(),
+            secret: "client-secret".to_owned(),
+            redirect_url: Url::parse("https://campaigen.test/ads/callback").unwrap(),
+        },
+        GrantKey::from_base64(KEY).unwrap(),
+    );
+    (shared, platform)
+}
+
+/// What Google says about account `id`, leaving out false as it does.
+fn account(id: &str, name: &str, manager: bool) -> Value {
+    let mut account =
+        json!({ "id": id, "descriptiveName": name, "currencyCode": "SEK", "timeZone": "UTC" });
+    if manager {
+        account["manager"] = json!(true);
+    }
+    account
+}
+
+fn page(page: Value) -> Answer {
+    (StatusCode::OK, page)
+}
+
+fn customer(id: &str, name: &str, manager: bool) -> Answer {
+    page(json!({ "results": [{ "customer": account(id, name, manager) }] }))
+}
+
+fn refusal(status: StatusCode, kind: &str, code: &str) -> Answer {
+    (
+        status,
+        json!({
+            "code": 7,
+            "message": "The caller does not have permission",
+            "details": [{
+                "@type": "type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+                "errors": [{ "errorCode": { kind: code }, "message": "No." }],
+                "requestId": "r"
+            }]
+        }),
+    )
+}
+
+async fn connect(platform: &GoogleAds) -> Result<Vec<ConnectedAdAccount>, ConnectionError> {
+    let consent = platform.start_connection().unwrap();
+    platform
+        .finish_connection("the-code".to_owned(), consent.secret)
+        .await
+}
+
+fn ids(accounts: &[ConnectedAdAccount]) -> Vec<&str> {
+    accounts
+        .iter()
+        .map(|account| account.external_id.as_str())
+        .collect()
+}
+
+/// The grant of account 11, which the member opens directly.
+async fn direct_grant(platform: &GoogleAds) -> String {
+    connect(platform).await.unwrap().remove(0).grant
+}
+
+fn direct() -> Google {
+    Google {
+        accessible: vec!["11"],
+        answers: HashMap::from([("11", vec![customer("11", "Aeriasong", false)])]),
+        ..Google::default()
+    }
+}
+
+#[tokio::test]
+async fn the_consent_asks_for_google_ads() {
+    let (_, platform) = start(Google::default()).await;
+
+    let consent = platform.start_connection().unwrap();
+
+    let query: HashMap<String, String> = consent.redirect_url.query_pairs().into_owned().collect();
+    assert_eq!(query["scope"], "https://www.googleapis.com/auth/adwords");
+    assert_eq!(query["redirect_uri"], "https://campaigen.test/ads/callback");
+}
+
+#[tokio::test]
+async fn a_consent_reaches_direct_accounts_and_the_clients_of_managers_once_each() {
+    let clients = json!({ "results": [
+        { "customerClient": account("90", "Agency", true) },
+        { "customerClient": account("11", "Aeriasong", false) },
+        { "customerClient": account("12", "", false) }
+    ]});
+    let (google, platform) = start(Google {
+        accessible: vec!["90", "11"],
+        answers: HashMap::from([
+            ("90", vec![customer("90", "Agency", true), page(clients)]),
+            ("11", vec![customer("11", "Aeriasong", false)]),
+        ]),
+        ..Google::default()
+    })
+    .await;
+
+    let accounts = connect(&platform).await.unwrap();
+
+    assert_eq!(ids(&accounts), ["11", "12"]);
+    assert_eq!(accounts[0].name, "Aeriasong");
+    assert_eq!(accounts[0].currency.as_str(), "SEK");
+    assert_eq!(accounts[1].name, "Account 12");
+    assert!(!accounts[0].grant.contains(REFRESH_TOKEN));
+    let through: Vec<Option<String>> = google
+        .lock()
+        .unwrap()
+        .searches
+        .iter()
+        .map(|search| search.manager.clone())
+        .collect();
+    assert_eq!(through, [None, None, Some("90".to_owned())]);
+}
+
+#[tokio::test]
+async fn an_account_that_is_not_enabled_is_left_out() {
+    let mut google = direct();
+    google.accessible.insert(0, "10");
+    google.answers.insert(
+        "10",
+        vec![refusal(
+            StatusCode::FORBIDDEN,
+            "authorizationError",
+            "CUSTOMER_NOT_ENABLED",
+        )],
+    );
+    let (_, platform) = start(google).await;
+
+    let accounts = connect(&platform).await.unwrap();
+
+    assert_eq!(ids(&accounts), ["11"]);
+}
+
+#[tokio::test]
+async fn a_consent_that_reaches_no_account_connects_nothing() {
+    let (_, platform) = start(Google::default()).await;
+
+    assert!(connect(&platform).await.is_err());
+}
+
+#[tokio::test]
+async fn a_project_without_production_access_connects_nothing_and_says_why() {
+    let mut google = direct();
+    google.answers.insert(
+        "11",
+        vec![refusal(
+            StatusCode::FORBIDDEN,
+            "authorizationError",
+            "CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION",
+        )],
+    );
+    let (_, platform) = start(google).await;
+
+    let refused = connect(&platform).await.unwrap_err();
+
+    assert!(
+        refused
+            .to_string()
+            .contains("CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION"),
+        "{refused}"
+    );
+}
+
+#[tokio::test]
+async fn costs_are_read_per_campaign_and_day_across_pages() {
+    let (google, platform) = start(direct()).await;
+    let grant = direct_grant(&platform).await;
+    let row = |day: &str, micros: &str| {
+        json!({
+            "campaign": { "resourceName": "customers/11/campaigns/5", "id": "5", "name": "Launch" },
+            "segments": { "date": day },
+            "metrics": { "costMicros": micros }
+        })
+    };
+    google.lock().unwrap().answers.insert(
+        "11",
+        vec![
+            page(json!({ "results": [row("2026-12-01", "12340000")], "nextPageToken": "p2" })),
+            page(json!({ "results": [row("2026-12-02", "5000")] })),
+        ],
+    );
+
+    let costs = platform
+        .daily_costs("11", &grant, date!(2026 - 12 - 01), date!(2026 - 12 - 07))
+        .await
+        .unwrap();
+
+    let cost = |day, cost_micros| DailyCost {
+        campaign_id: "5".to_owned(),
+        campaign_name: "Launch".to_owned(),
+        day,
+        cost_micros,
+    };
+    assert_eq!(
+        costs,
+        [
+            cost(date!(2026 - 12 - 01), 12_340_000),
+            cost(date!(2026 - 12 - 02), 5_000)
+        ]
+    );
+    let google = google.lock().unwrap();
+    let [.., first, second] = google.searches.as_slice() else {
+        panic!("two pages are read")
+    };
+    let query = first.body["query"].as_str().unwrap();
+    assert!(
+        query.ends_with("segments.date BETWEEN '2026-12-01' AND '2026-12-07'"),
+        "{query}"
+    );
+    assert_eq!(first.body.get("pageToken"), None);
+    assert_eq!(second.body, json!({ "query": query, "pageToken": "p2" }));
+}
+
+#[tokio::test]
+async fn a_managers_client_is_read_through_the_manager() {
+    let clients = json!({ "results": [{ "customerClient": account("12", "Client", false) }] });
+    let (google, platform) = start(Google {
+        accessible: vec!["90"],
+        answers: HashMap::from([
+            ("90", vec![customer("90", "Agency", true), page(clients)]),
+            ("12", vec![page(json!({}))]),
+        ]),
+        ..Google::default()
+    })
+    .await;
+    let client = connect(&platform).await.unwrap().remove(0);
+
+    let costs = platform
+        .daily_costs(
+            &client.external_id,
+            &client.grant,
+            date!(2026 - 12 - 01),
+            date!(2026 - 12 - 01),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(costs, []);
+    let google = google.lock().unwrap();
+    let last = google.searches.last().unwrap();
+    assert_eq!(last.customer, "12");
+    assert_eq!(last.manager.as_deref(), Some("90"));
+}
+
+#[tokio::test]
+async fn a_grant_google_no_longer_accepts_is_reported_as_revoked() {
+    let (google, platform) = start(direct()).await;
+    let grant = direct_grant(&platform).await;
+    let read = || platform.daily_costs("11", &grant, date!(2026 - 12 - 01), date!(2026 - 12 - 01));
+    // Google's other APIs put the refusal in an `error` envelope.
+    let (status, body) = refusal(
+        StatusCode::UNAUTHORIZED,
+        "authenticationError",
+        "OAUTH_TOKEN_REVOKED",
+    );
+    google
+        .lock()
+        .unwrap()
+        .answers
+        .insert("11", vec![(status, json!({ "error": body }))]);
+
+    let refused = read().await;
+    google.lock().unwrap().grant_revoked = true;
+    let not_refreshed = read().await;
+
+    assert!(
+        matches!(refused, Err(AdPlatformError::Revoked)),
+        "{refused:?}"
+    );
+    assert!(
+        matches!(not_refreshed, Err(AdPlatformError::Revoked)),
+        "{not_refreshed:?}"
+    );
+}

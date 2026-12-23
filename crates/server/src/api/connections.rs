@@ -12,12 +12,12 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::MemberOf;
-use crate::accounts;
 use crate::app::AppState;
 use crate::auth::CurrentSession;
 use crate::channels::connections::{self, ConnectionError, ConnectionStart, Service};
 use crate::channels::{mail, twitch};
 use crate::error::AppError;
+use crate::{accounts, ads};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -39,6 +39,18 @@ pub fn router() -> Router<AppState> {
             callback_path(Service::Twitch),
             get(|state, jar, current, query| callback(state, jar, current, query, Service::Twitch)),
         )
+        .route(
+            "/ads/connect/{organisation_id}",
+            get(|state, jar, current, member| {
+                connect(state, jar, current, member, Service::GoogleAds)
+            }),
+        )
+        .route(
+            callback_path(Service::GoogleAds),
+            get(|state, jar, current, query| {
+                callback(state, jar, current, query, Service::GoogleAds)
+            }),
+        )
 }
 
 /// Where the service sends the browser back; registered with the service.
@@ -46,6 +58,7 @@ fn callback_path(service: Service) -> &'static str {
     match service {
         Service::Gmail => "/mail/callback",
         Service::Twitch => "/twitch/callback",
+        Service::GoogleAds => "/ads/callback",
     }
 }
 
@@ -55,18 +68,20 @@ fn cookie_name(service: Service) -> &'static str {
     match service {
         Service::Gmail => "campaigen_mail_connection",
         Service::Twitch => "campaigen_twitch_connection",
+        Service::GoogleAds => "campaigen_ads_connection",
     }
 }
 
 /// The web app's page that lists the connected accounts, saying how the
 /// connection went.
 fn outcome(service: Service, organisation_id: Uuid, outcome: &str) -> Redirect {
-    let parameter = match service {
-        Service::Gmail => "mailbox",
-        Service::Twitch => "twitch",
+    let (page, parameter) = match service {
+        Service::Gmail => ("contacts", "mailbox"),
+        Service::Twitch => ("contacts", "twitch"),
+        Service::GoogleAds => ("budget", "ads"),
     };
     Redirect::to(&format!(
-        "/o/{organisation_id}/contacts?{parameter}={outcome}"
+        "/o/{organisation_id}/{page}?{parameter}={outcome}"
     ))
 }
 
@@ -75,6 +90,7 @@ fn unknown_connection(service: Service) -> Redirect {
     match service {
         Service::Gmail => Redirect::to("/?mailbox=failed"),
         Service::Twitch => Redirect::to("/?twitch=failed"),
+        Service::GoogleAds => Redirect::to("/?ads=failed"),
     }
 }
 
@@ -82,6 +98,7 @@ fn start_at(state: &AppState, service: Service) -> Result<ConnectionStart, Conne
     match service {
         Service::Gmail => state.mail.start_connection(),
         Service::Twitch => state.twitch.start_connection(),
+        Service::GoogleAds => state.ads.start_connection(),
     }
 }
 
@@ -117,7 +134,7 @@ struct CallbackParams {
     code: Option<String>,
 }
 
-/// Finishes the connection at the service and connects the account to the
+/// Finishes the connection at the service and connects its accounts to the
 /// organisation; the outer error is ours, the inner one the service's.
 async fn finish(
     state: &AppState,
@@ -125,17 +142,26 @@ async fn finish(
     organisation_id: Uuid,
     code: String,
     secret: String,
-) -> Result<Result<Uuid, ConnectionError>, AppError> {
+) -> Result<Result<(), ConnectionError>, AppError> {
     Ok(match service {
         Service::Gmail => match state.mail.finish_connection(code, secret).await {
             Ok(connected) => {
-                Ok(mail::connect_mailbox(&state.db, organisation_id, &connected).await?)
+                mail::connect_mailbox(&state.db, organisation_id, &connected).await?;
+                Ok(())
             }
             Err(error) => Err(error),
         },
         Service::Twitch => match state.twitch.finish_connection(code, secret).await {
             Ok(connected) => {
-                Ok(twitch::connect_account(&state.db, organisation_id, &connected).await?)
+                twitch::connect_account(&state.db, organisation_id, &connected).await?;
+                Ok(())
+            }
+            Err(error) => Err(error),
+        },
+        Service::GoogleAds => match state.ads.finish_connection(code, secret).await {
+            Ok(connected) => {
+                ads::connect_accounts(&state.db, organisation_id, &connected).await?;
+                Ok(())
             }
             Err(error) => Err(error),
         },
@@ -169,8 +195,8 @@ async fn callback(
         return Ok((jar, unknown_connection(service)).into_response());
     }
     match finish(&state, service, organisation_id, code, pending.secret).await? {
-        Ok(id) => {
-            tracing::info!(%organisation_id, %id, ?service, "account connected");
+        Ok(()) => {
+            tracing::info!(%organisation_id, ?service, "account connected");
             Ok((jar, outcome(service, organisation_id, "connected")).into_response())
         }
         Err(error) => {

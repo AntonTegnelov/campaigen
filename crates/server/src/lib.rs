@@ -3,6 +3,7 @@
 //! modules to real external systems.
 
 pub mod accounts;
+pub mod ads;
 pub mod agents;
 pub mod api;
 pub mod app;

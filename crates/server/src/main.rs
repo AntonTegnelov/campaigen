@@ -7,6 +7,8 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use campaigen_server::accounts::{self, Email};
+use campaigen_server::ads::google_ads::{GoogleAds, GoogleAdsEndpoints};
+use campaigen_server::ads::{AdPlatform, NoAdPlatform};
 use campaigen_server::agents::PlanningAgent;
 use campaigen_server::agents::claude::ClaudeAgent;
 use campaigen_server::agents::run;
@@ -63,7 +65,7 @@ struct ServeArgs {
     #[arg(long, env = "GOOGLE_CLIENT_SECRET", hide_env_values = true)]
     google_client_secret: String,
     /// 32 random bytes in base64 that the tokens of connected accounts
-    /// (Gmail, Twitch) are sealed with. Without it, no account can be
+    /// (Gmail, Twitch, Google Ads) are sealed with. Without it, no account can be
     /// connected or reached.
     #[arg(long, env = "GRANT_KEY", hide_env_values = true)]
     grant_key: Option<String>,
@@ -177,6 +179,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
     start_youtube_scanning(&db, &http, args.youtube_api_key.clone());
     let store: Arc<dyn ObjectStore> = Arc::new(LocalDirectory::new(args.object_dir.clone()));
     start_clipping(&db, &store, args.yt_dlp.clone());
+    let ads = ad_platform(&http, &args)?;
     let twitch: Arc<dyn TwitchProvider> = if let (Some(key), Some(id), Some(secret)) = (
         &args.grant_key,
         args.twitch_client_id,
@@ -238,6 +241,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         mail,
         twitch,
         directory: directory.unwrap_or_else(|| Arc::new(NoStreamDirectory)),
+        ads,
         store,
         secure_cookies: args.public_url.scheme() == "https",
     };
@@ -269,6 +273,25 @@ fn stream_directory(http: &reqwest::Client, args: &ServeArgs) -> Option<Arc<dyn 
         );
         None
     }
+}
+
+/// Google Ads, through the OAuth client members sign in with, when the
+/// server has a grant key.
+fn ad_platform(http: &reqwest::Client, args: &ServeArgs) -> Result<Arc<dyn AdPlatform>, CliError> {
+    let Some(key) = &args.grant_key else {
+        tracing::warn!("GRANT_KEY is not set: no Google Ads account can be connected");
+        return Ok(Arc::new(NoAdPlatform));
+    };
+    Ok(Arc::new(GoogleAds::new(
+        http.clone(),
+        GoogleAdsEndpoints::google(),
+        OAuthClient {
+            id: args.google_client_id.clone(),
+            secret: args.google_client_secret.clone(),
+            redirect_url: args.public_url.join("/ads/callback")?,
+        },
+        GrantKey::from_base64(key)?,
+    )))
 }
 
 /// Scans YouTube once a day, when the server has a YouTube Data API key.

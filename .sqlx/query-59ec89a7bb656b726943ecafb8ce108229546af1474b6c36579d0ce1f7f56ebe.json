@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into ad_accounts (organisation_id, external_id, name, currency, access_grant)\n             values ($1, $2, $3, $4, $5)\n             on conflict (organisation_id, external_id)\n             do update set name = excluded.name, currency = excluded.currency,\n                           access_grant = excluded.access_grant, needs_reconnect = false",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "59ec89a7bb656b726943ecafb8ce108229546af1474b6c36579d0ce1f7f56ebe"
+}

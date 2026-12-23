@@ -12,7 +12,7 @@
 	import type { Party } from '#lib/api/generated/Party.ts';
 	import type { PartyInput } from '#lib/api/generated/PartyInput.ts';
 	import type { PipelineStage } from '#lib/api/generated/PipelineStage.ts';
-	import ConnectedAccounts from '#lib/contacts/ConnectedAccounts.svelte';
+	import ConnectedAccounts from '#lib/ConnectedAccounts.svelte';
 	import PartyForm from '#lib/contacts/PartyForm.svelte';
 	import type { SearchHit } from '#lib/api/generated/SearchHit.ts';
 	import {

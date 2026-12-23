@@ -12,6 +12,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use campaigen_server::accounts::{self, Email};
+use campaigen_server::ads::{AdPlatform, NoAdPlatform};
 use campaigen_server::app::{self, AppState};
 use campaigen_server::auth::session::random_token;
 use campaigen_server::auth::{
@@ -71,6 +72,7 @@ pub struct Providers {
     pub mail: Arc<dyn MailProvider>,
     pub twitch: Arc<dyn TwitchProvider>,
     pub directory: Arc<dyn StreamDirectory>,
+    pub ads: Arc<dyn AdPlatform>,
     pub store: Arc<dyn ObjectStore>,
 }
 
@@ -80,6 +82,7 @@ impl Default for Providers {
             mail: Arc::new(NoMailProvider),
             twitch: Arc::new(NoTwitchProvider),
             directory: Arc::new(NoStreamDirectory),
+            ads: Arc::new(NoAdPlatform),
             store: Arc::new(LocalDirectory::new(scratch_dir())),
         }
     }
@@ -102,6 +105,7 @@ impl TestApp {
             mail: providers.mail,
             twitch: providers.twitch,
             directory: providers.directory,
+            ads: providers.ads,
             store: providers.store,
             secure_cookies: true,
         };

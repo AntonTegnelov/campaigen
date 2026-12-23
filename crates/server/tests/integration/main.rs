@@ -5,6 +5,7 @@
 //! listed here; a file that is not listed does not run.
 
 mod accounts;
+mod ad_accounts;
 mod attention;
 mod channels;
 mod claude_agent;
@@ -15,6 +16,7 @@ mod discord;
 mod discovery;
 mod gmail;
 mod google;
+mod google_ads;
 mod helix;
 mod helix_directory;
 mod inbox;
