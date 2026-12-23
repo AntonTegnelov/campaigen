@@ -87,6 +87,23 @@ async fn a_worker_registers_a_video_about_a_brand(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_brand_typed_exactly_is_taken_before_one_that_differs_in_case(db: PgPool) {
+    let studio = Studio::new(&db).await;
+    let shouted = json!({ "name": "AERIASONG" });
+    let path = format!("{}/brands", studio.parabel);
+    studio.member.call("POST", &path, Some(shouted)).await;
+
+    for brand in ["Aeriasong", "AERIASONG"] {
+        studio
+            .member
+            .call_with_token(&studio.token, SOURCES_PATH, Some(history(brand)))
+            .await;
+
+        assert_eq!(studio.videos().await[0]["brand"], brand);
+    }
+}
+
+#[sqlx::test]
 async fn a_video_about_no_known_brand_is_refused_with_the_brands_there_are(db: PgPool) {
     let studio = Studio::new(&db).await;
 

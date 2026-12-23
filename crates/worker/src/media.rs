@@ -52,6 +52,9 @@ struct Stream {
     codec_type: Option<String>,
     width: Option<u32>,
     height: Option<u32>,
+    /// How wide a pixel is for its height, such as `4:3`; `0:1` or missing
+    /// when the file does not say.
+    sample_aspect_ratio: Option<String>,
     /// Such as `30000/1001`.
     avg_frame_rate: Option<String>,
     #[serde(default)]
@@ -105,9 +108,11 @@ fn described(probe: &[u8]) -> Result<Media, MediaError> {
         .iter()
         .find(|stream| is(stream, "video") && stream.disposition.attached_pic == 0)
         .ok_or_else(|| not_a_video("it has no picture"))?;
-    let (Some(width), Some(height)) = (picture.width, picture.height) else {
+    let (Some(stored_width), Some(height)) = (picture.width, picture.height) else {
         return Err(not_a_video("its picture has no size"));
     };
+    let width = shown_width(stored_width, picture.sample_aspect_ratio.as_deref())
+        .ok_or_else(|| not_a_video("its picture has no size"))?;
     let seconds: f64 = probe
         .format
         .duration
@@ -145,6 +150,18 @@ fn described(probe: &[u8]) -> Result<Media, MediaError> {
         frame_rate,
         has_sound: probe.streams.iter().any(|stream| is(stream, "audio")),
     })
+}
+
+/// How wide `width` pixels are shown when each is `ratio` as wide as high,
+/// and square unless the file says otherwise.
+fn shown_width(width: u32, ratio: Option<&str>) -> Option<u32> {
+    let ratio = ratio
+        .and_then(|ratio| ratio.split_once(':'))
+        .and_then(|(wide, high)| Some((wide.parse::<u64>().ok()?, high.parse::<u64>().ok()?)))
+        .filter(|(wide, high)| *wide > 0 && *high > 0);
+    let (wide, high) = ratio.unwrap_or((1, 1));
+    let shown = (u64::from(width).checked_mul(wide)? + high / 2) / high;
+    u32::try_from(shown).ok()
 }
 
 /// How much of a file each sample of its hash reads.
@@ -233,6 +250,14 @@ mod tests {
                 has_sound: true,
             }
         );
+    }
+
+    #[test]
+    fn a_picture_is_as_wide_as_its_pixels_are_shown() {
+        assert_eq!(shown_width(1440, Some("4:3")), Some(1920));
+        assert_eq!(shown_width(1440, Some("1:1")), Some(1440));
+        assert_eq!(shown_width(1440, Some("0:1")), Some(1440));
+        assert_eq!(shown_width(1440, None), Some(1440));
     }
 
     #[test]

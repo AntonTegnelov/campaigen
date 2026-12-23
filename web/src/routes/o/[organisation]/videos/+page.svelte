@@ -90,7 +90,16 @@
 
 	function remove(worker: WorkerSummary) {
 		if (confirm(`Remove "${worker.name}"? Its token stops working at once.`)) {
-			void change((organisationId) => removeWorker(organisationId, worker.id), showWorkers);
+			void change(
+				async (organisationId) => {
+					const left = await removeWorker(organisationId, worker.id);
+					return { workers: left, videos: await listVideoSources(organisationId) };
+				},
+				(changed) => {
+					workers = changed.workers;
+					videos = changed.videos;
+				}
+			);
 		}
 	}
 

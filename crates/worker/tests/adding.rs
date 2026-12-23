@@ -195,5 +195,40 @@ async fn a_video_the_server_refuses_says_why_and_is_not_remembered() {
         matches!(&refused, AddError::Server(ServerError::Rejected(why)) if why == "no brand is named that"),
         "{refused:?}"
     );
-    assert!(!computer.folder.join("own").exists());
+    assert!(!computer.folder.join("own").join("videos.json").exists());
+}
+
+#[tokio::test]
+async fn a_video_whose_place_cannot_be_kept_is_not_registered() {
+    let computer = Computer::new().await;
+    let file = computer.video("video.mp4", 440);
+    let own = computer.folder.join("own");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("videos.json"), "damaged").unwrap();
+
+    let refused = computer.add(&file, "Aeriasong").await;
+
+    assert!(matches!(refused, Err(AddError::Library(_))), "{refused:?}");
+    assert_eq!(computer.registered.lock().unwrap().len(), 0);
+}
+
+#[test]
+fn videos_added_at_the_same_time_are_all_remembered() {
+    let folder = std::env::temp_dir().join(format!("campaigen-worker-{}", Uuid::new_v4()));
+    let ids: Vec<Uuid> = (0..20).map(|_| Uuid::new_v4()).collect();
+
+    std::thread::scope(|scope| {
+        for id in &ids {
+            scope.spawn(|| {
+                let library = Library::new(&folder);
+                library.open().unwrap().remember(*id, "video.mp4").unwrap();
+            });
+        }
+    });
+
+    let library = Library::new(&folder);
+    for id in ids {
+        assert!(library.find(id).unwrap().is_some());
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
 }

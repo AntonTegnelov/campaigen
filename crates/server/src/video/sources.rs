@@ -89,10 +89,17 @@ pub async fn register(
     )
     .fetch_all(db)
     .await?;
-    let wanted = source.brand.trim().to_lowercase();
+    // Brands may differ only in case, so a name typed exactly comes first.
+    let wanted = source.brand.trim();
     let Some(brand_id) = brands
         .iter()
-        .find(|brand| brand.name.to_lowercase() == wanted)
+        .find(|brand| brand.name == wanted)
+        .or_else(|| {
+            let wanted = wanted.to_lowercase();
+            brands
+                .iter()
+                .find(|brand| brand.name.to_lowercase() == wanted)
+        })
         .map(|brand| brand.id)
     else {
         return Err(SourcesError::UnknownBrand {

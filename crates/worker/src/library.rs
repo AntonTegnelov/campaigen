@@ -2,6 +2,7 @@
 //! learns this.
 
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -22,7 +23,14 @@ pub struct Library {
 
 #[derive(Default, Serialize, Deserialize)]
 struct Listed {
-    videos: BTreeMap<Uuid, PathBuf>,
+    videos: BTreeMap<Uuid, String>,
+}
+
+/// The list while one process changes it; others wait until it is dropped.
+pub struct OpenLibrary<'a> {
+    library: &'a Library,
+    listed: Listed,
+    _lock: File,
 }
 
 impl Library {
@@ -34,21 +42,21 @@ impl Library {
         }
     }
 
-    /// Remembers where a video is, in place of where it was.
+    /// Opens the list to change it, once no other process does.
     ///
     /// # Errors
     ///
-    /// When the list cannot be read or written.
-    pub fn remember(&self, source_id: Uuid, path: PathBuf) -> Result<(), LibraryError> {
-        let mut listed = self.read()?;
-        listed.videos.insert(source_id, path);
-        let text = serde_json::to_vec_pretty(&listed).map_err(|error| self.failed(&error))?;
+    /// When the list cannot be read, or its folder not written to.
+    pub fn open(&self) -> Result<OpenLibrary<'_>, LibraryError> {
         std::fs::create_dir_all(&self.folder).map_err(|error| self.failed(&error))?;
-        // Written beside its place and renamed into it, so a list cut short
-        // never replaces a whole one.
-        let partial = self.file.with_extension("partial");
-        std::fs::write(&partial, text).map_err(|error| self.failed(&error))?;
-        std::fs::rename(&partial, &self.file).map_err(|error| self.failed(&error))
+        let lock = File::create(self.folder.join("videos.lock"))
+            .and_then(|lock| lock.lock().map(|()| lock))
+            .map_err(|error| self.failed(&error))?;
+        Ok(OpenLibrary {
+            library: self,
+            listed: self.read()?,
+            _lock: lock,
+        })
     }
 
     /// Where a video is, if this computer has registered it.
@@ -57,7 +65,7 @@ impl Library {
     ///
     /// When the list cannot be read.
     pub fn find(&self, source_id: Uuid) -> Result<Option<PathBuf>, LibraryError> {
-        Ok(self.read()?.videos.remove(&source_id))
+        Ok(self.read()?.videos.remove(&source_id).map(PathBuf::from))
     }
 
     fn read(&self) -> Result<Listed, LibraryError> {
@@ -73,5 +81,25 @@ impl Library {
             path: self.file.clone(),
             reason: error.to_string(),
         }
+    }
+}
+
+impl OpenLibrary<'_> {
+    /// Remembers where a video is, in place of where it was.
+    ///
+    /// # Errors
+    ///
+    /// When the list cannot be written.
+    pub fn remember(mut self, source_id: Uuid, path: &str) -> Result<(), LibraryError> {
+        let library = self.library;
+        self.listed.videos.insert(source_id, path.to_owned());
+        let text =
+            serde_json::to_vec_pretty(&self.listed).map_err(|error| library.failed(&error))?;
+        // Written beside its place and renamed into it, so a list cut short
+        // never replaces a whole one.
+        let partial = library.file.with_extension("partial");
+        std::fs::write(&partial, text)
+            .and_then(|()| std::fs::rename(&partial, &library.file))
+            .map_err(|error| library.failed(&error))
     }
 }

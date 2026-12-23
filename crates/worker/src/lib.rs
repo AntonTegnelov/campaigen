@@ -6,7 +6,7 @@ pub mod media;
 pub mod server;
 pub mod tools;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use campaigen_worker_api::{ClaimedJob, NewSource, Outcome, REPORT_PERIOD, Report, Work};
@@ -29,6 +29,8 @@ const END_REPORT_ATTEMPTS: u32 = 5;
 pub enum AddError {
     #[error(transparent)]
     Media(#[from] MediaError),
+    #[error("{0:?} is not a name this can remember; rename the file or its folder")]
+    UnreadableName(PathBuf),
     #[error(transparent)]
     Server(#[from] ServerError),
     #[error(transparent)]
@@ -50,6 +52,10 @@ pub async fn add(
     brand: &str,
 ) -> Result<Uuid, AddError> {
     let file = std::path::absolute(file).map_err(|error| MediaError::File(file.into(), error))?;
+    let path = file
+        .to_str()
+        .ok_or_else(|| AddError::UnreadableName(file.clone()))?
+        .to_owned();
     let media = media::probe(ffprobe, &file).await?;
     let name = file.file_stem().unwrap_or(file.as_os_str());
     let name = name.to_string_lossy().into_owned();
@@ -63,8 +69,11 @@ pub async fn add(
         frame_rate: media.frame_rate,
         has_sound: media.has_sound,
     };
+    // Opened first, so a list that cannot be kept stops the video from being
+    // registered as on this computer.
+    let list = library.open()?;
     let id = server.register(&source).await?;
-    library.remember(id, file)?;
+    list.remember(id, &path)?;
     Ok(id)
 }
 
