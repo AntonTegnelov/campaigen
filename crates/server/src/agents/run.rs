@@ -1,5 +1,6 @@
 //! The daily planning run: once a day per organisation, it turns what needs
-//! attention into drafts for approval and tasks. Nothing it makes is sent.
+//! attention into drafts and ad budgets for approval, and tasks. Nothing it
+//! makes is sent or changes a budget.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,6 +10,7 @@ use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::{AgentDraft, DraftKind, DraftRequest, PlanningAgent};
+use crate::ads::pacing;
 use crate::attention;
 use crate::channels::drafts::{self, DraftsError, MailDraftInput};
 use crate::channels::whispers::{self, WhisperDraftInput, WhispersError};
@@ -27,6 +29,8 @@ pub struct RunSummary {
     pub failed: usize,
     /// Tasks made for overdue deliverables.
     pub tasks: usize,
+    /// Lower budgets proposed for ads that would exceed their plan.
+    pub ad_budgets: usize,
 }
 
 /// What the run did for one contact.
@@ -55,7 +59,7 @@ enum Route {
 
 /// Runs the organisation's planning for `today`, unless it already ran
 /// that day; then it returns `None`. A run that stopped partway is
-/// finished. Without an agent it makes the tasks and drafts nothing.
+/// finished. Without an agent it drafts nothing, and does the rest.
 ///
 /// # Errors
 ///
@@ -84,6 +88,7 @@ pub async fn plan_organisation(
     for due in attention.deliverables_due.iter().filter(|due| due.overdue) {
         summary.tasks += task_for_overdue(db, due).await?;
     }
+    summary.ad_budgets = pacing::propose_lower_budgets(db, organisation_id, today).await?;
     if let Some(agent) = agent {
         let studio = sqlx::query_scalar!(
             "select name from organisations where id = $1",
@@ -373,6 +378,7 @@ pub async fn keep_planning_daily(
                             without_channel = summary.without_channel,
                             failed = summary.failed,
                             tasks = summary.tasks,
+                            ad_budgets = summary.ad_budgets,
                             "planning run done"
                         ),
                         Ok(None) => {}

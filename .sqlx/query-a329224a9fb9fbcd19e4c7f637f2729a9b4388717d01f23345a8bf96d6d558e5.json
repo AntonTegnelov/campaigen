@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select b.id, b.ad_campaign_id, c.name as ad_campaign, a.name as account, a.currency,\n                b.from_minor, b.to_minor, b.reason, b.status, b.failure, u.email, b.created_at\n         from ad_budget_changes b\n         join ad_campaigns c on c.id = b.ad_campaign_id\n         join ad_accounts a on a.id = c.ad_account_id\n         join users u on u.id = b.created_by\n         where b.organisation_id = $1 and b.status <> 'applied'\n         order by b.created_at, b.id",
+  "query": "select b.id, b.ad_campaign_id, c.name as ad_campaign, a.name as account, a.currency,\n                b.from_minor, b.to_minor, b.reason, b.status, b.failure, u.email as \"email?\",\n                b.created_at\n         from ad_budget_changes b\n         join ad_campaigns c on c.id = b.ad_campaign_id\n         join ad_accounts a on a.id = c.ad_account_id\n         left join users u on u.id = b.created_by\n         where b.organisation_id = $1 and b.status <> 'applied'\n         order by b.created_at, b.id",
   "describe": {
     "columns": [
       {
@@ -115,7 +115,7 @@
       },
       {
         "ordinal": 10,
-        "name": "email",
+        "name": "email?",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -156,5 +156,5 @@
       false
     ]
   },
-  "hash": "bf2af254f6f2f65b0b36717441c0215911ba4a1e46b24868f1359a674fda9f18"
+  "hash": "a329224a9fb9fbcd19e4c7f637f2729a9b4388717d01f23345a8bf96d6d558e5"
 }

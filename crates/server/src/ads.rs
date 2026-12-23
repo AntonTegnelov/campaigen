@@ -4,6 +4,7 @@
 
 pub mod budgets;
 pub mod google_ads;
+pub mod pacing;
 pub mod spend;
 
 use std::future::Future;
@@ -40,6 +41,8 @@ pub struct AdCampaign {
     /// The platform's stable id for the ad campaign.
     pub campaign_id: String,
     pub name: String,
+    /// Whether the platform runs it, rather than having it paused.
+    pub running: bool,
     pub budget: PlatformBudget,
 }
 

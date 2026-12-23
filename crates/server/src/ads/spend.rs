@@ -313,17 +313,19 @@ async fn read_account(
         sqlx::query!(
             "insert into ad_campaigns
                  (organisation_id, ad_account_id, external_id, name, budget_kind,
-                  daily_budget_minor)
-             values ($1, $2, $3, $4, $5, $6)
+                  daily_budget_minor, running)
+             values ($1, $2, $3, $4, $5, $6, $7)
              on conflict (ad_account_id, external_id)
              do update set name = excluded.name, budget_kind = excluded.budget_kind,
-                           daily_budget_minor = excluded.daily_budget_minor",
+                           daily_budget_minor = excluded.daily_budget_minor,
+                           running = excluded.running",
             account.organisation_id,
             account.id,
             campaign.campaign_id,
             campaign.name,
             budget_kind,
-            daily_budget_minor
+            daily_budget_minor,
+            campaign.running
         )
         .execute(db)
         .await?;

@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into ad_campaigns\n                 (organisation_id, ad_account_id, external_id, name, budget_kind,\n                  daily_budget_minor, running)\n             values ($1, $2, $3, $4, $5, $6, $7)\n             on conflict (ad_account_id, external_id)\n             do update set name = excluded.name, budget_kind = excluded.budget_kind,\n                           daily_budget_minor = excluded.daily_budget_minor,\n                           running = excluded.running",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "15955864bf62bd29bc2614a24de186ba2e489e2bde5f3297b97b532c0da1873c"
+}

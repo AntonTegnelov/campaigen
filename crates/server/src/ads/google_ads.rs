@@ -206,6 +206,7 @@ fn zero() -> String {
 struct NamedCampaign {
     id: String,
     name: String,
+    status: String,
 }
 
 #[derive(Deserialize)]
@@ -400,8 +401,8 @@ impl GoogleAds {
             AdPlatformError::Failed(reason) => BudgetChangeError::Refused(reason),
         };
         let query = format!(
-            "SELECT campaign.id, campaign.name, {BUDGET_FIELDS} FROM campaign \
-             WHERE campaign.id = {} AND campaign.status != 'REMOVED'",
+            "SELECT campaign.id, campaign.name, campaign.status, {BUDGET_FIELDS} \
+             FROM campaign WHERE campaign.id = {} AND campaign.status != 'REMOVED'",
             change.campaign_id
         );
         let rows: Vec<CampaignRow> = self
@@ -615,8 +616,8 @@ impl AdPlatform for GoogleAds {
                     external_id,
                     grant,
                     &format!(
-                        "SELECT campaign.id, campaign.name, {BUDGET_FIELDS} FROM campaign \
-                         WHERE campaign.status != 'REMOVED'"
+                        "SELECT campaign.id, campaign.name, campaign.status, {BUDGET_FIELDS} \
+                         FROM campaign WHERE campaign.status != 'REMOVED'"
                     ),
                 )
                 .await?;
@@ -625,6 +626,7 @@ impl AdPlatform for GoogleAds {
                     Ok(AdCampaign {
                         campaign_id: row.campaign.id,
                         name: row.campaign.name,
+                        running: row.campaign.status == "ENABLED",
                         budget: platform_budget(&row.campaign_budget)?,
                     })
                 })

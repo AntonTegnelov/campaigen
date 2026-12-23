@@ -376,6 +376,7 @@ async fn an_accounts_campaigns_are_listed_with_their_budgets_without_deleted_one
     let launch = |budget| AdCampaign {
         campaign_id: "5".to_owned(),
         name: "Launch".to_owned(),
+        running: true,
         budget,
     };
     assert_eq!(
@@ -515,7 +516,9 @@ fn daily(micros: &str) -> Value {
 }
 
 fn campaign_row(budget: &Value) -> Value {
-    json!({ "campaign": { "id": "5", "name": "Launch" }, "campaignBudget": budget })
+    json!({
+        "campaign": { "id": "5", "name": "Launch", "status": "ENABLED" }, "campaignBudget": budget
+    })
 }
 
 /// Asks for a change from 50 to 80 kronor a day while Google says the ad

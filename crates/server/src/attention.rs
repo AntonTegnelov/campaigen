@@ -8,6 +8,7 @@ use time::{Date, Duration, OffsetDateTime};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::ads::pacing::{self, AdsOverPlan};
 use crate::contacts::Channel;
 use crate::contracts::{self, ContractStatus, DeliverableStatus};
 use crate::verification::{self, DeliverableProposal};
@@ -62,6 +63,8 @@ pub struct Attention {
     /// Deliverables the streams since signing decide, for a member to
     /// confirm. By contract, then by due date.
     pub proposals: Vec<DeliverableProposal>,
+    /// Ads that still run although nothing is left of their plan.
+    pub ads_over_plan: Vec<AdsOverPlan>,
     /// By name.
     pub not_contacted: Vec<NotContacted>,
 }
@@ -137,6 +140,7 @@ pub async fn of_organisation(
         unanswered,
         deliverables_due,
         proposals,
+        ads_over_plan: pacing::ads_over_plan(db, organisation_id, today).await?,
         not_contacted,
     })
 }

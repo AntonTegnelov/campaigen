@@ -205,6 +205,7 @@
 			attention.unanswered.length === 0 &&
 			attention.deliverables_due.length === 0 &&
 			attention.proposals.length === 0 &&
+			attention.ads_over_plan.length === 0 &&
 			attention.not_contacted.length === 0}
 		<section class="attention" aria-label="Needs attention">
 			<h2>Needs attention</h2>
@@ -238,6 +239,22 @@
 							onclick={() => {
 								confirmProposal(proposal);
 							}}>Mark {proposal.proposed === 'verified' ? 'delivered' : 'missed'}</button
+						>
+					</li>
+				{/each}
+				{#each attention.ads_over_plan as over (over.planned_for + over.planned.currency)}
+					<li>
+						<a href={resolve('/o/[organisation]/budget', { organisation: params.organisation })}
+							>{over.planned_for}</a
+						>
+						<span class="error">
+							has nothing left for ads: {formatMoney(over.used)} of {formatMoney(over.planned)} planned
+							is spent or owed
+						</span>
+						<span class="muted"
+							>while {over.ad_campaigns.join(', ')} still
+							{over.ad_campaigns.length === 1 ? 'runs' : 'run'}; pause
+							{over.ad_campaigns.length === 1 ? 'it' : 'them'} in Google Ads</span
 						>
 					</li>
 				{/each}

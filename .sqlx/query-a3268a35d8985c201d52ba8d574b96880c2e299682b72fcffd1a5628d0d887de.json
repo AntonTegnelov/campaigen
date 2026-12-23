@@ -1,0 +1,108 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select c.id, c.name, c.brand_id, c.campaign_id, c.group_id,\n                      c.daily_budget_minor as \"daily_budget_minor!\", a.currency,\n                      (c.run_proposed_on is null or c.run_proposed_on <= $2)\n                      and not exists (select 1 from ad_budget_changes b\n                                      where b.ad_campaign_id = c.id and b.status <> 'applied')\n                          as \"proposable!\"\n               from ad_campaigns c join ad_accounts a on a.id = c.ad_account_id\n               where c.organisation_id = $1 and c.running and c.budget_kind = 'daily'\n                 and num_nonnulls(c.brand_id, c.campaign_id, c.group_id) = 1\n               order by c.name, c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "brand_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "brand_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "campaign_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "campaign_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "group_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "daily_budget_minor!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "daily_budget_minor"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "currency",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_accounts",
+            "name": "currency"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "proposable!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "a3268a35d8985c201d52ba8d574b96880c2e299682b72fcffd1a5628d0d887de"
+}

@@ -30,6 +30,8 @@ pub struct FakePlatform {
     pub asks: Mutex<Vec<(Date, Date)>>,
     /// What the ad campaign may spend; 50 a day when none is set.
     pub budget: Mutex<Option<PlatformBudget>>,
+    /// Whether the ad campaign is paused.
+    pub paused: Mutex<bool>,
     /// Answered instead of changing the budget, once.
     pub refusal: Mutex<Option<BudgetChangeError>>,
     /// The budgets it was asked to change to, in minor units.
@@ -57,6 +59,7 @@ impl AdPlatform for FakePlatform {
             None => Ok(vec![AdCampaign {
                 campaign_id: "5".to_owned(),
                 name: "Launch ads".to_owned(),
+                running: !*self.paused.lock().unwrap(),
                 budget,
             }]),
         };
