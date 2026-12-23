@@ -15,6 +15,7 @@ mod claude_agent;
 mod clips;
 mod contacts;
 mod contracts;
+mod corrections;
 mod cuts;
 mod discord;
 mod discovery;

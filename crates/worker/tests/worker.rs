@@ -154,6 +154,7 @@ impl Transcriber for Counting {
         _file: &'a FilePath,
         stretch: Stretch,
         language: &'a str,
+        _brand: &'a str,
     ) -> HeardFuture<'a> {
         Box::pin(async move {
             let language = match language {
@@ -191,6 +192,7 @@ fn registered(worker: &Worker, language: &str, from_ms: u64) -> (PathBuf, Work) 
         content_hash: content_hash(&file).unwrap(),
         duration_ms: 25 * 60_000,
         language: language.to_owned(),
+        brand: "Aeriasong".to_owned(),
         from_ms,
     };
     (file, work)
@@ -491,7 +493,7 @@ async fn a_failing_program_does_not_tell_the_server_where_the_video_is() {
 
     for transcriber in [missing("ffmpeg"), missing("no-such-program-anywhere")] {
         let reason = transcriber
-            .transcribe(&secret, stretch, "en")
+            .transcribe(&secret, stretch, "en", "Aeriasong")
             .await
             .unwrap_err();
 

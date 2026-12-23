@@ -111,11 +111,13 @@ pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJ
             source_id,
             from_ms,
             language,
+            brand,
             ..
         } => {
             let standing = transcripts::standing(&mut tx, *source_id).await?;
             *from_ms = standing.done_ms;
             *language = standing.language;
+            *brand = standing.brand;
         }
         Work::Stills {
             source_id, stills, ..

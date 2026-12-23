@@ -255,8 +255,8 @@ pub async fn board(
                                  jsonb_array_elements(l.words) with ordinality as said (w, i)
                             where l.source_id = c.source_id
                               and l.from_ms < c.to_ms and l.to_ms > c.from_ms
-                              and (w->>'from_ms')::bigint >= c.from_ms
-                              and (w->>'to_ms')::bigint <= c.to_ms), '') as "text!"
+                              and ((w->>'from_ms')::bigint + (w->>'to_ms')::bigint) / 2
+                                  between c.from_ms and c.to_ms), '') as "text!"
            from video_cuts c
            left join cut_stills s
              on s.cut_id = c.id and s.at_ms = (c.from_ms + c.to_ms) / 2

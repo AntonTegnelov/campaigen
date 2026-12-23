@@ -1,3 +1,5 @@
+import type { LineCorrection } from './generated/LineCorrection.ts';
+import type { TranscriptLine } from './generated/TranscriptLine.ts';
 import type { ShortAcceptance } from './generated/ShortAcceptance.ts';
 import type { ShortInput } from './generated/ShortInput.ts';
 import type { AddedWorker } from './generated/AddedWorker';
@@ -787,6 +789,24 @@ export function readTranscript(
 	return sendJson(
 		'GET',
 		organisationPath(organisationId, `/video-sources/${videoId}/transcript?${query}`)
+	);
+}
+
+/** The lines of the transcript that are said in a cut. */
+export function getCutLines(organisationId: string, cutId: string): Promise<TranscriptLine[]> {
+	return sendJson('GET', organisationPath(organisationId, `/video-cuts/${cutId}/lines`));
+}
+
+/** Corrects a line of a video's transcript; returns it, or null when it was left empty. */
+export function correctLine(
+	organisationId: string,
+	videoId: string,
+	correction: LineCorrection
+): Promise<TranscriptLine | null> {
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/video-sources/${videoId}/transcript/line`),
+		correction
 	);
 }
 

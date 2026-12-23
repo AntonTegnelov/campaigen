@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select done_ms, language from transcripts where source_id = $1",
+  "query": "select t.done_ms, t.language, b.name as brand\n         from transcripts t\n         join video_sources s on s.id = t.source_id\n         join brands b on b.id = s.brand_id\n         where t.source_id = $1",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "language"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "brand",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "brands",
+            "name": "name"
+          }
+        }
       }
     ],
     "parameters": {
@@ -33,8 +44,9 @@
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "a50e127fc98178ef904fc5258063b16b04c7395c3ac840d6bf1140810de6be5b"
+  "hash": "04905dd41c9a1c0da63746e3971fff4bad8f257dca5136fc8e0af6824a7922aa"
 }

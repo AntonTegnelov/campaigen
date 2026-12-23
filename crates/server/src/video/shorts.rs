@@ -190,7 +190,8 @@ fn moment(ms: i64) -> u64 {
     u64::try_from(ms).expect("a check keeps moments from being negative")
 }
 
-/// The words said whole between two moments of a video, in order.
+/// The words said between two moments of a video, in order. A word belongs
+/// where its middle is, since a corrected one may reach over a cut's end.
 async fn said_in(
     db: &mut PgConnection,
     source_id: Uuid,
@@ -201,7 +202,7 @@ async fn said_in(
         r#"select w as "word!: Json<Word>"
            from transcript_lines l, jsonb_array_elements(l.words) with ordinality as said (w, i)
            where l.source_id = $1 and l.from_ms < $3 and l.to_ms > $2
-             and (w->>'from_ms')::bigint >= $2 and (w->>'to_ms')::bigint <= $3
+             and ((w->>'from_ms')::bigint + (w->>'to_ms')::bigint) / 2 between $2 and $3
            order by (w->>'from_ms')::bigint, i"#,
         source_id,
         from_ms,

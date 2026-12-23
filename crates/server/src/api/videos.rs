@@ -14,12 +14,13 @@ use super::{ItemPath, JsonBody, MemberOf, mp4};
 use crate::app::AppState;
 use crate::auth::CurrentSession;
 use crate::error::AppError;
+use crate::video::corrections::{self, LineCorrection};
 use crate::video::cuts::{self, CutBoard, CutDecision, CutInput, CutsError};
 use crate::video::jobs;
 use crate::video::shorts::{self, ShortAcceptance, ShortInput};
 use crate::video::sources::{self, VideoSource};
 use crate::video::stills;
-use crate::video::transcripts::{self, TranscriptInput, TranscriptPage};
+use crate::video::transcripts::{self, TranscriptInput, TranscriptLine, TranscriptPage};
 use crate::video::workers::{self, AddedWorker, CurrentWorker, WorkerInput, WorkerSummary};
 
 /// Routes relative to `/api/v1/organisations/{organisation_id}`. Every
@@ -36,7 +37,9 @@ pub fn router() -> Router<AppState> {
             get(read_transcript).post(start_transcript),
         )
         .route("/video-sources/{id}/cuts", get(cut_board).post(search_cuts))
+        .route("/video-sources/{id}/transcript/line", put(correct_line))
         .route("/video-cuts/{id}", put(update_cut))
+        .route("/video-cuts/{id}/lines", get(lines_of_cut))
         .route("/video-cuts/{id}/decision", put(decide_cut))
         .route("/video-cuts/{id}/still", get(cut_still))
         .route("/video-sources/{id}/stills", post(ask_for_stills))
@@ -301,4 +304,26 @@ async fn short_video(
 ) -> Result<Response, AppError> {
     let video = shorts::open(&state.db, state.store.as_ref(), organisation_id, id).await?;
     Ok(mp4(video))
+}
+
+async fn lines_of_cut(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Vec<TranscriptLine>>, AppError> {
+    Ok(Json(
+        corrections::lines_of_cut(&state.db, organisation_id, id).await?,
+    ))
+}
+
+/// Answers with the line as it is now; null when it was left without words.
+async fn correct_line(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(correction): JsonBody<LineCorrection>,
+) -> Result<Json<Option<TranscriptLine>>, AppError> {
+    Ok(Json(
+        corrections::correct(&state.db, organisation_id, id, &correction).await?,
+    ))
 }

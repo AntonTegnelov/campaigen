@@ -41,13 +41,15 @@ pub struct Stretch {
 
 pub trait Transcriber: Send + Sync {
     /// What is said in a stretch of the video `file`, in the language with
-    /// the code `language`, or whichever it is for `auto`. The reason for a
-    /// failure goes to the server, so it names no place on this computer.
+    /// the code `language`, or whichever it is for `auto`. The name `brand`
+    /// is likely said in it. The reason for a failure goes to the server, so
+    /// it names no place on this computer.
     fn transcribe<'a>(
         &'a self,
         file: &'a Path,
         stretch: Stretch,
         language: &'a str,
+        brand: &'a str,
     ) -> HeardFuture<'a>;
 }
 
@@ -75,12 +77,15 @@ pub(crate) async fn hear_stretch(
     stretch: Stretch,
     duration_ms: u64,
     language: &str,
+    brand: &str,
 ) -> Result<Heard, String> {
     let around = Stretch {
         from_ms: stretch.from_ms.saturating_sub(OVERLAP_MS),
         to_ms: (stretch.to_ms + OVERLAP_MS).min(duration_ms),
     };
-    let heard = transcriber.transcribe(file, around, language).await?;
+    let heard = transcriber
+        .transcribe(file, around, language, brand)
+        .await?;
     let mut words: Vec<Word> = heard
         .words
         .into_iter()
@@ -146,6 +151,7 @@ impl Transcriber for WhisperCli {
         file: &'a Path,
         stretch: Stretch,
         language: &'a str,
+        brand: &'a str,
     ) -> HeardFuture<'a> {
         Box::pin(async move {
             let models = Models {
@@ -160,7 +166,7 @@ impl Transcriber for WhisperCli {
             };
             let name = format!("{}-{}", std::process::id(), stretch.from_ms);
             let folder = ScratchFolder::make(&self.scratch, &name)?;
-            self.hear(file, stretch, language, &models, folder.path())
+            self.hear(file, stretch, (language, brand), &models, folder.path())
                 .await
         })
     }
@@ -176,7 +182,7 @@ impl WhisperCli {
         &self,
         file: &Path,
         stretch: Stretch,
-        language: &str,
+        (language, brand): (&str, &str),
         models: &Models<'_>,
         folder: &Path,
     ) -> Result<Heard, String> {
@@ -206,6 +212,8 @@ impl WhisperCli {
                 .args(["--vad", "-vm"])
                 .arg(models.voice)
                 .args(["-l", language, "-ml", "1", "-sow", "-sns", "-np", "-oj"])
+                // The name as something said before, all the way through.
+                .args(["--carry-initial-prompt", "--prompt", &format!("{brand}.")])
                 .arg("-of")
                 .arg(&output)
                 .arg("-f")
@@ -293,6 +301,7 @@ mod tests {
             _file: &'a Path,
             stretch: Stretch,
             _language: &'a str,
+            _brand: &'a str,
         ) -> HeardFuture<'a> {
             Box::pin(async move {
                 let words = (stretch.from_ms / 1000..stretch.to_ms / 1000)
@@ -324,11 +333,11 @@ mod tests {
         };
         let file = Path::new("video.mp4");
 
-        let before = hear_stretch(&Ticking, file, first, 700_000, "en")
+        let before = hear_stretch(&Ticking, file, first, 700_000, "en", "Aeriasong")
             .await
             .unwrap()
             .words;
-        let after = hear_stretch(&Ticking, file, second, 700_000, "en")
+        let after = hear_stretch(&Ticking, file, second, 700_000, "en", "Aeriasong")
             .await
             .unwrap()
             .words;

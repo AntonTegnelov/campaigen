@@ -80,6 +80,8 @@ pub enum TranscriptState {
 pub struct TranscriptLine {
     #[ts(type = "number")]
     pub from_ms: i64,
+    /// Tells it from others that start at the same moment.
+    pub position: i32,
     #[ts(type = "number")]
     pub to_ms: i64,
     pub text: String,
@@ -174,7 +176,9 @@ pub async fn start(
         content_hash: source.content_hash,
         duration_ms: u64::try_from(source.duration_ms).expect("a check keeps lengths positive"),
         language: language.0.clone(),
-        // Both are set to how the transcript stands when the job is claimed.
+        // These and the language are set to how things stand when the job is
+        // claimed.
+        brand: String::new(),
         from_ms: 0,
     };
     jobs::ask_worker(&mut tx, organisation_id, worker_id, Some(source_id), &work).await?;
@@ -182,11 +186,12 @@ pub async fn start(
     Ok(())
 }
 
-/// How a transcript stands: how much of the video is done, and in which
-/// language.
+/// How a transcript stands: how much of the video is done, in which
+/// language, and the brand the video is about.
 pub(super) struct Standing {
     pub done_ms: u64,
     pub language: String,
+    pub brand: String,
 }
 
 pub(super) async fn standing(
@@ -194,7 +199,11 @@ pub(super) async fn standing(
     source_id: Uuid,
 ) -> Result<Standing, sqlx::Error> {
     let transcript = sqlx::query!(
-        "select done_ms, language from transcripts where source_id = $1",
+        "select t.done_ms, t.language, b.name as brand
+         from transcripts t
+         join video_sources s on s.id = t.source_id
+         join brands b on b.id = s.brand_id
+         where t.source_id = $1",
         source_id
     )
     .fetch_one(db)
@@ -202,6 +211,7 @@ pub(super) async fn standing(
     Ok(Standing {
         done_ms: u64::try_from(transcript.done_ms).expect("a check keeps it from being negative"),
         language: transcript.language,
+        brand: transcript.brand,
     })
 }
 
@@ -327,7 +337,7 @@ pub async fn read(
     }
     let mut lines = sqlx::query_as!(
         TranscriptLine,
-        "select from_ms, to_ms, text from transcript_lines
+        "select from_ms, position, to_ms, text from transcript_lines
          where source_id = $1 and from_ms >= $2 and position(lower($3) in lower(text)) > 0
          order by from_ms, position
          limit $4",
