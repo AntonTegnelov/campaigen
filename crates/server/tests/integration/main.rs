@@ -40,6 +40,7 @@ mod tasks;
 mod timeline;
 mod twitch;
 mod verification;
+mod video_sources;
 mod whispers;
 mod workers;
 mod youtube_deliverables;

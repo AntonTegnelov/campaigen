@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select s.id, s.name, b.name as brand, s.duration_ms, s.width, s.height, s.has_sound,\n                  w.name as \"worker?\"\n           from video_sources s\n           join brands b on b.id = s.brand_id\n           left join workers w on w.id = s.worker_id\n           where s.organisation_id = $1\n           order by s.created_at desc, s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "brand",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "brands",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "duration_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "duration_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "width",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "width"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "height",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "height"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "has_sound",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "has_sound"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "worker?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workers",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "99e1c2de5b7f11df8c3e49465ededdcbea9fb1115ff36af4b48aceaf0d9972f1"
+}

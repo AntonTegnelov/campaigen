@@ -1,0 +1,234 @@
+//! Registering videos, with real files that ffmpeg makes.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use axum::{Json, Router};
+use campaigen_worker::library::Library;
+use campaigen_worker::media::MediaError;
+use campaigen_worker::server::{Server, ServerError};
+use campaigen_worker::{AddError, add};
+use campaigen_worker_api::{FrameRate, NewSource, RegisteredSource, Rejection, SOURCES_PATH};
+use uuid::Uuid;
+
+/// The videos registered, by content; one about "Unknown" is refused.
+type Registered = Arc<Mutex<Vec<(Uuid, NewSource)>>>;
+
+async fn register(State(registered): State<Registered>, Json(source): Json<NewSource>) -> Response {
+    if source.brand == "Unknown" {
+        let error = "no brand is named that".to_owned();
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(Rejection { error })).into_response();
+    }
+    let mut registered = registered.lock().unwrap();
+    let known = registered
+        .iter()
+        .find(|(_, other)| other.content_hash == source.content_hash)
+        .map(|(id, _)| *id);
+    let id = known.unwrap_or_else(Uuid::new_v4);
+    registered.push((id, source));
+    Json(RegisteredSource { id }).into_response()
+}
+
+struct Computer {
+    folder: PathBuf,
+    library: Library,
+    server: Server,
+    registered: Registered,
+}
+
+impl Computer {
+    async fn new() -> Self {
+        let registered = Registered::default();
+        let router = Router::new()
+            .route(SOURCES_PATH, post(register))
+            .with_state(Arc::clone(&registered));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let folder = std::env::temp_dir().join(format!("campaigen-worker-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        Self {
+            library: Library::new(&folder.join("own")),
+            folder,
+            server: Server::new(
+                reqwest::Client::new(),
+                base.parse().unwrap(),
+                "token".to_owned(),
+            )
+            .unwrap(),
+            registered,
+        }
+    }
+
+    async fn add(&self, file: &Path, brand: &str) -> Result<Uuid, AddError> {
+        add(
+            &self.server,
+            &self.library,
+            Path::new("ffprobe"),
+            file,
+            brand,
+        )
+        .await
+    }
+
+    /// Two seconds of moving picture with a tone, in a file named `name`.
+    fn video(&self, name: &str, pitch: u32) -> PathBuf {
+        let file = self.folder.join(name);
+        ffmpeg(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=2:size=320x180:rate=25",
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("sine=frequency={pitch}:duration=2"),
+            "-shortest",
+            file.to_str().unwrap(),
+        ]);
+        file
+    }
+}
+
+impl Drop for Computer {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.folder).unwrap();
+    }
+}
+
+fn ffmpeg(arguments: &[&str]) {
+    let made = Command::new("ffmpeg")
+        .args(["-v", "error", "-y"])
+        .args(arguments)
+        .status()
+        .expect("the tests need ffmpeg on the path");
+    assert!(made.success());
+}
+
+#[tokio::test]
+async fn a_video_is_registered_by_what_it_is_and_its_place_stays_here() {
+    let computer = Computer::new().await;
+    let file = computer.video("The whole development.mp4", 440);
+
+    let id = computer.add(&file, "Aeriasong").await.unwrap();
+
+    let (_, source) = computer.registered.lock().unwrap()[0].clone();
+    assert_eq!(source.name, "The whole development");
+    assert_eq!(source.brand, "Aeriasong");
+    assert_eq!((source.width, source.height), (320, 180));
+    assert_eq!(
+        source.frame_rate,
+        FrameRate {
+            numerator: 25,
+            denominator: 1
+        }
+    );
+    assert!((1_950..=2_100).contains(&source.duration_ms), "{source:?}");
+    assert!(source.has_sound);
+    let folder = computer.folder.to_str().unwrap();
+    assert!(!format!("{source:?}").contains(folder));
+    assert_eq!(computer.library.find(id).unwrap(), Some(file));
+}
+
+#[tokio::test]
+async fn a_moved_video_is_found_again_and_another_one_is_told_apart() {
+    let computer = Computer::new().await;
+    let file = computer.video("before.mp4", 440);
+    let first = computer.add(&file, "Aeriasong").await.unwrap();
+    let moved = computer.folder.join("after.mp4");
+    std::fs::rename(&file, &moved).unwrap();
+    let other = computer.video("before.mp4", 880);
+
+    let again = computer.add(&moved, "Aeriasong").await.unwrap();
+    let another = computer.add(&other, "Aeriasong").await.unwrap();
+
+    assert_eq!(again, first);
+    assert_ne!(another, first);
+    assert_eq!(computer.library.find(first).unwrap(), Some(moved));
+    assert_eq!(computer.library.find(another).unwrap(), Some(other));
+}
+
+#[tokio::test]
+async fn what_is_no_video_or_not_there_is_not_registered() {
+    let computer = Computer::new().await;
+    let text = computer.folder.join("notes.mp4");
+    std::fs::write(&text, "not a video").unwrap();
+    let sound = computer.folder.join("song.wav");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=duration=1",
+        sound.to_str().unwrap(),
+    ]);
+
+    let missing = computer.add(&computer.folder.join("gone.mp4"), "A").await;
+    let text = computer.add(&text, "A").await;
+    let sound = computer.add(&sound, "A").await;
+
+    for refused in [missing, text] {
+        assert!(
+            matches!(refused, Err(AddError::Media(MediaError::NotRead(_)))),
+            "{refused:?}"
+        );
+    }
+    assert!(
+        matches!(sound, Err(AddError::Media(MediaError::NotAVideo(_)))),
+        "{sound:?}"
+    );
+    assert_eq!(computer.registered.lock().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn a_video_the_server_refuses_says_why_and_is_not_remembered() {
+    let computer = Computer::new().await;
+    let file = computer.video("video.mp4", 440);
+
+    let refused = computer.add(&file, "Unknown").await.unwrap_err();
+
+    assert!(
+        matches!(&refused, AddError::Server(ServerError::Rejected(why)) if why == "no brand is named that"),
+        "{refused:?}"
+    );
+    assert!(!computer.folder.join("own").join("videos.json").exists());
+}
+
+#[tokio::test]
+async fn a_video_whose_place_cannot_be_kept_is_not_registered() {
+    let computer = Computer::new().await;
+    let file = computer.video("video.mp4", 440);
+    let own = computer.folder.join("own");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("videos.json"), "damaged").unwrap();
+
+    let refused = computer.add(&file, "Aeriasong").await;
+
+    assert!(matches!(refused, Err(AddError::Library(_))), "{refused:?}");
+    assert_eq!(computer.registered.lock().unwrap().len(), 0);
+}
+
+#[test]
+fn videos_added_at_the_same_time_are_all_remembered() {
+    let folder = std::env::temp_dir().join(format!("campaigen-worker-{}", Uuid::new_v4()));
+    let ids: Vec<Uuid> = (0..20).map(|_| Uuid::new_v4()).collect();
+
+    std::thread::scope(|scope| {
+        for id in &ids {
+            scope.spawn(|| {
+                let library = Library::new(&folder);
+                library.open().unwrap().remember(*id, "video.mp4").unwrap();
+            });
+        }
+    });
+
+    let library = Library::new(&folder);
+    for id in ids {
+        assert!(library.find(id).unwrap().is_some());
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}

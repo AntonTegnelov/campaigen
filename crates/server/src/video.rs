@@ -2,4 +2,5 @@
 //! they do.
 
 pub mod jobs;
+pub mod sources;
 pub mod workers;
