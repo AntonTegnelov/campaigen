@@ -268,6 +268,16 @@ impl Member {
         answer(self.app.router.clone().oneshot(request).await.unwrap()).await
     }
 
+    /// Uploads a file with a worker's token.
+    pub async fn upload_with_token(&self, token: &str, uri: &str, file: Vec<u8>) -> Response {
+        let request = Request::put(uri)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "video/mp4")
+            .body(Body::from(file))
+            .unwrap();
+        answer(self.app.router.clone().oneshot(request).await.unwrap()).await
+    }
+
     /// Serves the app on localhost, and returns its address.
     pub async fn serve(&self) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

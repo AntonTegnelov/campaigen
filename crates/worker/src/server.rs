@@ -1,12 +1,19 @@
 //! The Campaigen server, as the worker talks to it.
 
+use std::time::Duration;
+
 use campaigen_worker_api::{
     CLAIM_PATH, ClaimedJob, NewSource, RegisteredSource, Rejection, Report, SOURCES_PATH,
-    report_path,
+    report_path, short_path,
 };
+use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use reqwest::{RequestBuilder, Response, StatusCode};
+use tokio::fs::File;
 use url::{Host, Url};
 use uuid::Uuid;
+
+/// How long uploading a short may take.
+const UPLOAD_TIMEOUT: Duration = Duration::from_hours(1);
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServerError {
@@ -70,6 +77,24 @@ impl Server {
             .http
             .post(self.url(&report_path(claim_id)))
             .json(report);
+        self.send(request).await?;
+        Ok(())
+    }
+
+    /// Uploads the short a claimed job rendered, of `size` bytes.
+    pub(crate) async fn upload(
+        &self,
+        claim_id: Uuid,
+        short: File,
+        size: u64,
+    ) -> Result<(), ServerError> {
+        let request = self
+            .http
+            .put(self.url(&short_path(claim_id)))
+            .timeout(UPLOAD_TIMEOUT)
+            .header(CONTENT_TYPE, "video/mp4")
+            .header(CONTENT_LENGTH, size)
+            .body(short);
         self.send(request).await?;
         Ok(())
     }

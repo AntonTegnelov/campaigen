@@ -3,6 +3,7 @@
 
 pub mod cuts;
 pub mod jobs;
+pub mod shorts;
 pub mod sources;
 pub mod stills;
 pub mod transcripts;

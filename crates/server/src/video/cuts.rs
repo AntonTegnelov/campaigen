@@ -14,6 +14,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::shorts::{self, VideoShort};
 use super::stills;
 use crate::agents::AgentError;
 use crate::text::{Name, Note};
@@ -116,6 +117,8 @@ pub struct VideoCut {
     /// the cut as it is now.
     #[ts(type = "number | null")]
     pub still_at_ms: Option<i64>,
+    /// The short it was rendered as, or is being rendered as.
+    pub short: Option<VideoShort>,
 }
 
 /// How far the search for a video's cuts has come.
@@ -185,6 +188,9 @@ pub enum CutsError {
     /// Only a cut nobody has decided on can be changed.
     #[error("the cut was approved or declined")]
     Decided,
+    /// The short of an approved cut goes with the approval.
+    #[error("the cut's short was accepted")]
+    ShortAccepted,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -267,6 +273,7 @@ pub async fn board(
     .fetch_optional(db)
     .await?
     .flatten();
+    let mut shorts = shorts::of_source(db, source_id).await?;
     let lacks_stills = cuts
         .iter()
         .any(|cut| cut.still_at_ms.is_none() && cut.status != "declined");
@@ -288,6 +295,7 @@ pub async fn board(
         cuts: cuts
             .into_iter()
             .map(|row| VideoCut {
+                short: shorts.remove(&row.id),
                 id: row.id,
                 from_ms: row.from_ms,
                 to_ms: row.to_ms,
@@ -393,6 +401,9 @@ pub async fn decide(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(CutsError::NotFound)?;
+    if status != CutStatus::Approved && !shorts::drop_for_cut(&mut tx, id).await? {
+        return Err(CutsError::ShortAccepted);
+    }
     // One that was declined when stills were taken has none.
     stills::ask(&mut tx, organisation_id, source_id).await?;
     tx.commit().await?;

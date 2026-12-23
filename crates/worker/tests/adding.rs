@@ -10,11 +10,14 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use campaigen_worker::library::Library;
-use campaigen_worker::media::MediaError;
+use campaigen_worker::media::{self, MediaError};
 use campaigen_worker::server::{Server, ServerError};
+use campaigen_worker::shorts::{FfmpegRenderer, Renderer};
 use campaigen_worker::stills::{FfmpegStills, StillTaker};
 use campaigen_worker::{AddError, add};
-use campaigen_worker_api::{FrameRate, NewSource, RegisteredSource, Rejection, SOURCES_PATH};
+use campaigen_worker_api::{
+    FrameRate, NewSource, RegisteredSource, Rejection, SOURCES_PATH, Short, Word,
+};
 use uuid::Uuid;
 
 /// The videos registered, by content; one about "Unknown" is refused.
@@ -291,4 +294,79 @@ fn a_video_is_looked_up_once_the_process_that_adds_it_is_done() {
     adding.remember(id, "video.mp4").unwrap();
 
     assert_eq!(looking.join().unwrap().unwrap(), Path::new("video.mp4"));
+}
+
+/// What a frame of `video` shows in a box of it, as shades of grey.
+fn shades(video: &Path, at: &str, area: &str) -> Vec<u8> {
+    let read = Command::new("ffmpeg")
+        .args(["-v", "error", "-ss", at, "-i"])
+        .arg(video)
+        .args(["-frames:v", "1", "-vf", &format!("crop={area}")])
+        .args(["-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"])
+        .output()
+        .unwrap();
+    assert!(read.status.success() && !read.stdout.is_empty());
+    read.stdout
+}
+
+#[tokio::test]
+async fn a_short_is_upright_framed_as_asked_and_subtitled_while_words_are_said() {
+    let computer = Computer::new().await;
+    let video = computer.folder.join("halves.mp4");
+    // Dark on the left and light, but not white, on the right.
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "color=0x202020:size=640x360:rate=10:duration=8,drawbox=x=320:w=320:color=0xa0a0a0:t=fill",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=duration=8",
+        video.to_str().unwrap(),
+    ]);
+    let renderer = FfmpegRenderer {
+        ffmpeg: "ffmpeg".into(),
+    };
+    let mut short = Short {
+        from_ms: 2_000,
+        to_ms: 6_000,
+        crop_at: Some(0),
+        words: vec![Word {
+            text: "Hello".to_owned(),
+            from_ms: 2_500,
+            to_ms: 3_500,
+        }],
+    };
+    let lightest =
+        |video: &Path, at: &str, area: &str| *shades(video, at, area).iter().max().unwrap();
+    // Where the subtitles are, and a strip at the top.
+    let (said, top) = ("1080:200:0:1300", "1080:20:0:100");
+
+    let left = renderer
+        .render(&video, &short, &computer.folder)
+        .await
+        .unwrap();
+    let probed = media::probe(Path::new("ffprobe"), &left).await.unwrap();
+    assert_eq!((probed.width, probed.height), (1080, 1920));
+    assert!(probed.duration_ms.abs_diff(4_000) < 150, "{probed:?}");
+    assert!(probed.has_sound);
+    assert!(lightest(&left, "1", said) > 230);
+    assert!(lightest(&left, "3", said) < 60);
+    assert!(lightest(&left, "1", top) < 60);
+
+    short.crop_at = Some(1_000);
+    let right = renderer
+        .render(&video, &short, &computer.folder)
+        .await
+        .unwrap();
+    assert!(shades(&right, "1", top).iter().all(|shade| *shade > 130));
+
+    short.crop_at = None;
+    let whole = renderer
+        .render(&video, &short, &computer.folder)
+        .await
+        .unwrap();
+    let across = shades(&whole, "3", "1080:20:0:950");
+    assert!(across[10] < 60 && across[1070] > 130);
 }

@@ -130,6 +130,7 @@
 				organisationId={organisation.id}
 				videoId={video.id}
 				durationMs={video.duration_ms}
+				wide={video.width * 16 > video.height * 9}
 			/>
 		{/if}
 		<section>

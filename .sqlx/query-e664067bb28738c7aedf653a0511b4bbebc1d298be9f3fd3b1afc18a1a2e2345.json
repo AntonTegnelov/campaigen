@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update short_renders set object_key = $2, size_bytes = $3 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e664067bb28738c7aedf653a0511b4bbebc1d298be9f3fd3b1afc18a1a2e2345"
+}

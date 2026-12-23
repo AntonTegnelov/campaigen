@@ -56,7 +56,38 @@ pub enum Work {
         content_hash: String,
         stills: Vec<StillAt>,
     },
+    /// Render a cut as a short and upload it to [`short_path`].
+    Render {
+        source_id: Uuid,
+        content_hash: String,
+        render_id: Uuid,
+        short: Short,
+    },
 }
+
+/// A part of a video as an upright video with subtitles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Short {
+    pub from_ms: u64,
+    pub to_ms: u64,
+    /// Where the part of the picture that is kept lies, in thousandths of
+    /// the way from the left or the top; none to show the whole picture over
+    /// a blurred copy of itself.
+    pub crop_at: Option<u16>,
+    /// What is said in it, with times from the video's start.
+    pub words: Vec<Word>,
+}
+
+/// Where a rendered short is uploaded with `PUT`, as an MP4 file of at most
+/// [`MAX_SHORT_BYTES`]. Answers as [`report_path`] does.
+#[must_use]
+pub fn short_path(claim_id: Uuid) -> String {
+    format!("/api/worker/v1/claims/{claim_id}/short")
+}
+
+/// How large a rendered short is at most: three minutes at the highest bit
+/// rate they are rendered with, and some room.
+pub const MAX_SHORT_BYTES: u64 = 400_000_000;
 
 /// A still frame of a cut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +128,8 @@ pub enum Outcome {
     Transcribed,
     /// Every still was sent.
     StillsTaken,
+    /// The short was uploaded.
+    Rendered,
 }
 
 /// A part of a job that takes long.

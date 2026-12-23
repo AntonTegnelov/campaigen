@@ -13,8 +13,11 @@ mod tasks;
 mod timeline;
 mod videos;
 
+use axum::body::Body;
 use axum::extract::{FromRequest, FromRequestParts, RawPathParams, Request, State};
+use axum::http::header;
 use axum::http::request::Parts;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde::de::DeserializeOwned;
@@ -27,6 +30,7 @@ use crate::app::AppState;
 use crate::auth::CurrentSession;
 use crate::auth::session;
 use crate::error::AppError;
+use crate::storage::Object;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -50,6 +54,19 @@ pub fn router() -> Router<AppState> {
                 .merge(timeline::router())
                 .merge(videos::router()),
         )
+}
+
+/// An MP4 file of the object store as a response.
+fn mp4(video: Object) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "video/mp4".to_owned()),
+            (header::CONTENT_LENGTH, video.size_bytes.to_string()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+        ],
+        Body::from_stream(tokio_util::io::ReaderStream::new(video.body)),
+    )
+        .into_response()
 }
 
 /// The organisation named in the request path, after checking that the

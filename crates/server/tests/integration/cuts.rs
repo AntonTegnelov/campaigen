@@ -1,11 +1,13 @@
 //! Cuts for shorts: found in a video's transcript by a language model, and
 //! adjusted, approved or declined by a member.
 
-use std::sync::Mutex;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
-use crate::support::{Member, Providers, Response};
+use crate::support::{Member, Providers, Response, scratch_dir};
 use axum::http::StatusCode;
 use campaigen_server::agents::AgentError;
+use campaigen_server::storage::local::LocalDirectory;
 use campaigen_server::video::cuts::{
     CutFinder, CutRequest, CutsFuture, FoundCut, work_on_searches,
 };
@@ -68,12 +70,16 @@ pub struct Studio {
     pub parabel: String,
     pub video: Uuid,
     pub finder: FakeFinder,
+    /// Where the files are kept.
+    pub store_dir: PathBuf,
 }
 
 impl Studio {
     pub async fn new(db: &PgPool) -> Self {
+        let store_dir = scratch_dir();
         let providers = Providers {
             finds_cuts: true,
+            store: Arc::new(LocalDirectory::new(store_dir.clone())),
             ..Providers::default()
         };
         let member = Member::with_providers(db, &[PARABEL], providers).await;
@@ -120,6 +126,7 @@ impl Studio {
             parabel,
             video,
             finder: FakeFinder::default(),
+            store_dir,
         }
     }
 

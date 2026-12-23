@@ -6,10 +6,11 @@ use std::path::{Path as FilePath, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use axum::routing::{post, put};
 use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -17,11 +18,12 @@ use campaigen_worker::Worker;
 use campaigen_worker::library::Library;
 use campaigen_worker::media::content_hash;
 use campaigen_worker::server::{Server, ServerError};
+use campaigen_worker::shorts::{RenderFuture, Renderer};
 use campaigen_worker::stills::{StillFuture, StillTaker};
 use campaigen_worker::tools::{InstalledTools, Tools};
 use campaigen_worker::transcribe::{Heard, HeardFuture, Stretch, Transcriber, WhisperCli};
 use campaigen_worker_api::{
-    CLAIM_PATH, ClaimedJob, Outcome, Part, Report, StillAt, Tool, Word, Work,
+    CLAIM_PATH, ClaimedJob, Outcome, Part, Report, Short, StillAt, Tool, Word, Work,
 };
 use uuid::Uuid;
 
@@ -33,6 +35,8 @@ struct Fake {
     /// The answers to reports, in order; accepted once they run out.
     answers: VecDeque<StatusCode>,
     reports: Vec<Report>,
+    /// The shorts uploaded.
+    shorts: Vec<Vec<u8>>,
     refuses: bool,
 }
 
@@ -61,11 +65,25 @@ async fn report(
     fake.answers.pop_front().unwrap_or(StatusCode::NO_CONTENT)
 }
 
+async fn upload(
+    State(fake): State<Shared>,
+    Path(_claim): Path<Uuid>,
+    headers: HeaderMap,
+    short: Bytes,
+) -> StatusCode {
+    assert_eq!(headers["authorization"], "Bearer the-token");
+    assert_eq!(headers["content-length"], short.len().to_string().as_str());
+    let mut fake = fake.lock().unwrap();
+    fake.shorts.push(short.to_vec());
+    fake.answers.pop_front().unwrap_or(StatusCode::NO_CONTENT)
+}
+
 async fn start(fake: Fake, tools: FakeTools) -> (Shared, Worker) {
     let shared = Arc::new(Mutex::new(fake));
     let router = Router::new()
         .route(CLAIM_PATH, post(claim))
         .route("/api/worker/v1/claims/{claim_id}", post(report))
+        .route("/api/worker/v1/claims/{claim_id}/short", put(upload))
         .with_state(Arc::clone(&shared));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -82,6 +100,8 @@ async fn start(fake: Fake, tools: FakeTools) -> (Shared, Worker) {
         tools: Box::new(tools),
         transcriber: Box::new(Counting),
         stills: Box::new(Timestamps),
+        renderer: Box::new(Naming),
+        scratch: folder(),
     };
     (shared, worker)
 }
@@ -89,6 +109,24 @@ async fn start(fake: Fake, tools: FakeTools) -> (Shared, Worker) {
 /// A folder of its own under the system's temporary one, not made yet.
 fn folder() -> PathBuf {
     std::env::temp_dir().join(format!("campaigen-worker-{}", Uuid::new_v4()))
+}
+
+/// Renders shorts that hold only when they are from.
+struct Naming;
+
+impl Renderer for Naming {
+    fn render<'a>(
+        &'a self,
+        _file: &'a FilePath,
+        short: &'a Short,
+        folder: &'a FilePath,
+    ) -> RenderFuture<'a> {
+        Box::pin(async move {
+            let rendered = folder.join("rendered.mp4");
+            std::fs::write(&rendered, format!("{} to {}", short.from_ms, short.to_ms)).unwrap();
+            Ok(rendered)
+        })
+    }
 }
 
 /// Takes stills that hold only when they are from, and none after an hour.
@@ -519,4 +557,58 @@ async fn a_still_that_fails_keeps_no_other_from_being_sent() {
         let last = format!("{:?}", reports.last().unwrap());
         assert!(last.contains(ended), "{last}");
     }
+}
+
+/// The work to render a short of a video that is registered.
+fn render(worker: &Worker) -> Work {
+    let (_, work) = registered(worker, "en", 0);
+    let Work::Transcribe {
+        source_id,
+        content_hash,
+        ..
+    } = work
+    else {
+        unreachable!("the work is to transcribe")
+    };
+    Work::Render {
+        source_id,
+        content_hash,
+        render_id: Uuid::new_v4(),
+        short: Short {
+            from_ms: 1_000,
+            to_ms: 9_000,
+            crop_at: None,
+            words: Vec::new(),
+        },
+    }
+}
+
+#[tokio::test]
+async fn a_short_is_uploaded_before_the_job_is_done_and_leaves_no_file() {
+    let (fake, worker) = start(Fake::default(), READY).await;
+    let work = render(&worker);
+    fake.lock().unwrap().work = Some(work);
+
+    worker.work_once().await.unwrap();
+
+    let fake = fake.lock().unwrap();
+    assert_eq!(fake.shorts, [b"1000 to 9000"]);
+    let done = Report::Done {
+        outcome: Outcome::Rendered,
+    };
+    assert_eq!(fake.reports, [done]);
+    assert_eq!(std::fs::read_dir(&worker.scratch).unwrap().count(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_upload_that_fails_is_tried_again() {
+    let (fake, worker) = start(Fake::default(), READY).await;
+    let work = render(&worker);
+    fake.lock().unwrap().work = Some(work);
+    fake.lock().unwrap().answers = VecDeque::from([StatusCode::INTERNAL_SERVER_ERROR]);
+
+    worker.work_once().await.unwrap();
+
+    let fake = fake.lock().unwrap();
+    assert_eq!(fake.shorts, [b"1000 to 9000", b"1000 to 9000"]);
 }

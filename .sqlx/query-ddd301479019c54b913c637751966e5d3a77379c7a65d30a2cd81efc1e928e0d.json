@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from worker_jobs\n         where work->>'kind' = 'render'\n           and work->>'render_id' = (select id::text from short_renders where cut_id = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ddd301479019c54b913c637751966e5d3a77379c7a65d30a2cd81efc1e928e0d"
+}

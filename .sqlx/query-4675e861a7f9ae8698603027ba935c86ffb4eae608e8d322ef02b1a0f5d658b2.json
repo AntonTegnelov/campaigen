@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update short_renders r\n         set accepted_by = $3, accepted_at = case when $3::uuid is null then null else now() end\n         from video_cuts c\n         where r.organisation_id = $1 and r.id = $2 and r.object_key is not null\n           and c.id = r.cut_id\n         returning c.source_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_cuts",
+            "name": "source_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4675e861a7f9ae8698603027ba935c86ffb4eae608e8d322ef02b1a0f5d658b2"
+}

@@ -35,6 +35,7 @@ mod received_whispers;
 mod sampling;
 mod scanning;
 mod search;
+mod shorts;
 mod stills;
 mod suggestions;
 mod support;

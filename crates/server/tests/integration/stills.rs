@@ -84,7 +84,7 @@ impl Pictured {
 
 /// Adds a worker with nothing to check that has the video; returns its
 /// token.
-async fn worker(db: &PgPool, studio: &Studio, name: &str) -> String {
+pub async fn worker(db: &PgPool, studio: &Studio, name: &str) -> String {
     let added = studio
         .call("POST", "/workers", Some(json!({ "name": name })))
         .await;

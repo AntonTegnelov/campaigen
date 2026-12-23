@@ -9,7 +9,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::workers::CurrentWorker;
-use super::{stills, transcripts};
+use super::{shorts, stills, transcripts};
 
 /// How many claims in a row may come to nothing before the job fails.
 pub const MAX_FRUITLESS_CLAIMS: i32 = 3;
@@ -106,7 +106,7 @@ pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJ
     let mut work = job.work.0;
     // Some of what there is to do is settled only now.
     match &mut work {
-        Work::CheckTools => {}
+        Work::CheckTools | Work::Render { .. } => {}
         Work::Transcribe {
             source_id,
             from_ms,
@@ -137,16 +137,7 @@ pub async fn report(
     report: Report,
 ) -> Result<(), ReportError> {
     let mut tx = db.begin().await?;
-    let work = sqlx::query_scalar!(
-        r#"select work as "work: Json<Work>" from worker_jobs
-           where claim_id = $1 and claimed_by = $2 for update"#,
-        claim_id,
-        worker.id
-    )
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(ReportError::ClaimLost)?
-    .0;
+    let work = held(&mut tx, worker, claim_id).await?;
     match report {
         Report::Working => heard(&mut tx, claim_id, false).await?,
         Report::Part {
@@ -183,6 +174,11 @@ pub async fn report(
             match (&work, &outcome) {
                 (Work::CheckTools, Outcome::Tools { .. })
                 | (Work::Stills { .. }, Outcome::StillsTaken) => {}
+                (Work::Render { render_id, .. }, Outcome::Rendered) => {
+                    if !shorts::is_kept(&mut tx, *render_id).await? {
+                        return Err(ReportError::InvalidPart);
+                    }
+                }
                 (Work::Transcribe { source_id, .. }, Outcome::Transcribed) => {
                     transcripts::finish(&mut tx, *source_id).await?;
                 }
@@ -200,6 +196,37 @@ pub async fn report(
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// The render the claimed job is about. The job stays locked as long as the
+/// transaction `db` is in lasts.
+pub(super) async fn rendering(
+    db: &mut PgConnection,
+    worker: CurrentWorker,
+    claim_id: Uuid,
+) -> Result<Uuid, ReportError> {
+    match held(db, worker, claim_id).await? {
+        Work::Render { render_id, .. } => Ok(render_id),
+        _ => Err(ReportError::NotThisJob),
+    }
+}
+
+/// The work of the job the worker holds, which stays locked.
+async fn held(
+    db: &mut PgConnection,
+    worker: CurrentWorker,
+    claim_id: Uuid,
+) -> Result<Work, ReportError> {
+    let work = sqlx::query_scalar!(
+        r#"select work as "work: Json<Work>" from worker_jobs
+           where claim_id = $1 and claimed_by = $2 for update"#,
+        claim_id,
+        worker.id
+    )
+    .fetch_optional(db)
+    .await?
+    .ok_or(ReportError::ClaimLost)?;
+    Ok(work.0)
 }
 
 async fn heard(

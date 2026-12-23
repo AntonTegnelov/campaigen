@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from short_renders where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "090da361ce7fc9103deadbd0ad773a7ce3b011e895a2f1c7b938b6ebdc4f5d1a"
+}
