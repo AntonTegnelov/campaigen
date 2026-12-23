@@ -211,6 +211,8 @@ pub struct ContractBoard {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Commitment {
     pub group_id: Uuid,
+    /// Who is paid the fee.
+    pub party_id: Uuid,
     pub fee: Money,
 }
 
@@ -410,7 +412,7 @@ pub async fn commitments(
     organisation_id: Uuid,
 ) -> Result<Vec<Commitment>, sqlx::Error> {
     let rows = sqlx::query!(
-        "select group_id, fee_minor, currency from contracts
+        "select group_id, party_id, fee_minor, currency from contracts
          where organisation_id = $1 and status = 'signed'",
         organisation_id
     )
@@ -420,6 +422,7 @@ pub async fn commitments(
         .into_iter()
         .map(|row| Commitment {
             group_id: row.group_id,
+            party_id: row.party_id,
             fee: Money {
                 amount_minor: row.fee_minor,
                 currency: Currency::stored(&row.currency),

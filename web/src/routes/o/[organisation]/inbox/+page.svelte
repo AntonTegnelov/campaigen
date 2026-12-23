@@ -28,7 +28,7 @@
 	import MailDraftForm from '#lib/contacts/MailDraftForm.svelte';
 	import WhisperDraftForm from '#lib/contacts/WhisperDraftForm.svelte';
 	import { channelLabel, describeAuthor, formatDateTime } from '#lib/contacts.ts';
-	import { formatMoney } from '#lib/money.ts';
+	import { formatMoney, targetKey } from '#lib/money.ts';
 	import AdBudgetCard from '#lib/money/AdBudgetCard.svelte';
 	import { formatDate } from '#lib/planning/timing.ts';
 	import { session } from '#lib/session.svelte.ts';
@@ -242,10 +242,10 @@
 						>
 					</li>
 				{/each}
-				{#each attention.ads_over_plan as over (over.planned_for + over.planned.currency)}
+				{#each attention.ads_over_plan as over (targetKey(over.target) + over.planned.currency)}
 					<li>
 						<a href={resolve('/o/[organisation]/budget', { organisation: params.organisation })}
-							>{over.planned_for}</a
+							>{over.name}</a
 						>
 						<span class="error">
 							has nothing left for ads: {formatMoney(over.used)} of {formatMoney(over.planned)} planned

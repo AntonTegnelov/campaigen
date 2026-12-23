@@ -30,6 +30,8 @@ pub struct FakePlatform {
     pub asks: Mutex<Vec<(Date, Date)>>,
     /// What the ad campaign may spend; 50 a day when none is set.
     pub budget: Mutex<Option<PlatformBudget>>,
+    /// Whether the ad campaign was deleted, so it is not listed.
+    pub deleted: Mutex<bool>,
     /// Whether the ad campaign is paused.
     pub paused: Mutex<bool>,
     /// Answered instead of changing the budget, once.
@@ -56,6 +58,7 @@ impl AdPlatform for FakePlatform {
             .unwrap_or(PlatformBudget::Daily { micros: 50_000_000 });
         let answer = match self.failure.lock().unwrap().take() {
             Some(error) => Err(error),
+            None if *self.deleted.lock().unwrap() => Ok(Vec::new()),
             None => Ok(vec![AdCampaign {
                 campaign_id: "5".to_owned(),
                 name: "Launch ads".to_owned(),

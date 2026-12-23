@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select c.id, c.name, c.brand_id, c.campaign_id, c.group_id,\n                      c.daily_budget_minor as \"daily_budget_minor!\", a.currency,\n                      (c.run_proposed_on is null or c.run_proposed_on <= $2)\n                      and not exists (select 1 from ad_budget_changes b\n                                      where b.ad_campaign_id = c.id and b.status <> 'applied')\n                          as \"proposable!\"\n               from ad_campaigns c join ad_accounts a on a.id = c.ad_account_id\n               where c.organisation_id = $1 and c.running and c.budget_kind = 'daily'\n                 and num_nonnulls(c.brand_id, c.campaign_id, c.group_id) = 1\n               order by c.name, c.id",
+  "query": "select c.id, c.name, c.brand_id, c.campaign_id, c.group_id, c.daily_budget_minor,\n                      c.charged_from as \"charged_from!\", c.read_through, a.currency,\n                      (c.run_proposed_on is null or c.run_proposed_on <= $2)\n                      and not exists (select 1 from ad_budget_changes b\n                                      where b.ad_campaign_id = c.id and b.status <> 'applied')\n                          as \"proposable!\"\n               from ad_campaigns c join ad_accounts a on a.id = c.ad_account_id\n               where c.organisation_id = $1 and c.running and not a.needs_reconnect\n                 and num_nonnulls(c.brand_id, c.campaign_id, c.group_id) = 1\n               order by c.name, c.id",
   "describe": {
     "columns": [
       {
@@ -60,7 +60,7 @@
       },
       {
         "ordinal": 5,
-        "name": "daily_budget_minor!",
+        "name": "daily_budget_minor",
         "type_info": "Int8",
         "origin": {
           "Table": {
@@ -71,6 +71,28 @@
       },
       {
         "ordinal": 6,
+        "name": "charged_from!",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "charged_from"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "read_through",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "read_through"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
         "name": "currency",
         "type_info": "Text",
         "origin": {
@@ -81,7 +103,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 9,
         "name": "proposable!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -100,9 +122,11 @@
       true,
       true,
       true,
+      true,
+      true,
       false,
       null
     ]
   },
-  "hash": "a3268a35d8985c201d52ba8d574b96880c2e299682b72fcffd1a5628d0d887de"
+  "hash": "499ec870ec29b5706034ad217faf495e04f14ef8e0e6144670e1deea1128d33a"
 }

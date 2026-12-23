@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update ad_campaigns set running = false\n         where ad_account_id = $1 and external_id <> all($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "31bfe4ad1a2d50805795f9a1f0b8814f278984bb00e6d97a05562f1c4b657d3a"
+}
