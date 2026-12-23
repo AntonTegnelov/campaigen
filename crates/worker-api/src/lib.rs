@@ -48,6 +48,9 @@ pub enum Work {
         duration_ms: u64,
         /// A code such as `en`, or `auto` until some of it was heard.
         language: String,
+        /// The name of the brand it is about, which is said in it and
+        /// otherwise misheard.
+        brand: String,
         from_ms: u64,
     },
     /// Take still frames of a video, each a [`Part::Still`].

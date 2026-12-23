@@ -106,6 +106,14 @@
 			};
 		});
 	}
+
+	/** Shows a line that was corrected in a cut as it is now, or not at all. */
+	function showCorrected(line: TranscriptLine, corrected: TranscriptLine | null) {
+		lines = lines.flatMap((shown) => {
+			const same = shown.from_ms === line.from_ms && shown.position === line.position;
+			return same ? (corrected ?? []) : shown;
+		});
+	}
 </script>
 
 {#if !organisation}
@@ -131,6 +139,7 @@
 				videoId={video.id}
 				durationMs={video.duration_ms}
 				wide={video.width * 16 > video.height * 9}
+				oncorrected={showCorrected}
 			/>
 		{/if}
 		<section>
@@ -162,6 +171,9 @@
 						{video.transcript?.state.kind === 'finished' ? 'Transcribe again' : 'Transcribe'}
 					</button>
 				</form>
+				{#if video.transcript?.state.kind === 'finished'}
+					<p class="muted">Transcribing again starts over, and corrected words are lost.</p>
+				{/if}
 			{/if}
 			{#if video.transcript && video.transcript.done_ms > 0}
 				<form onsubmit={find} role="search">

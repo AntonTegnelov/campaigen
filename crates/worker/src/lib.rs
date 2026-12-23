@@ -187,6 +187,7 @@ impl Worker {
                 content_hash,
                 duration_ms,
                 language,
+                brand,
                 from_ms,
             } => {
                 let file = self.video(*source_id, content_hash).await?;
@@ -199,6 +200,7 @@ impl Worker {
                         stretch,
                         *duration_ms,
                         &language,
+                        brand,
                     )
                     .await?;
                     // Settled by the first words, so music or a quote later on

@@ -75,8 +75,7 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 Phase 8 of [plan.md](plan.md), video cut-downs, split into pull-request-sized tasks. Take them from the top.
 
-1. **Corrected words.** Speech recognition mishears names, such as a game's, and the subtitles show what it heard. On a cut, a member corrects the words before it is rendered; the times stay, and the transcript and its search show the correction. Transcribing with the brand's names as a hint to `whisper.cpp` comes with it, if a test shows that it helps.
-2. **Videos in ranges.** Shorts and evidence clips are served whole, and Safari plays only what a server gives in byte ranges. The object store reads a range, and both routes answer `Range` requests.
+1. **Videos in ranges.** Shorts and evidence clips are served whole, and Safari plays only what a server gives in byte ranges. The object store reads a range, and both routes answer `Range` requests.
 
 After them comes the task of phase 6 that waited for transcription:
 

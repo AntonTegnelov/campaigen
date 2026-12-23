@@ -3,4 +3,8 @@
 /**
  * Something said, in one breath.
  */
-export type TranscriptLine = { from_ms: number, to_ms: number, text: string, };
+export type TranscriptLine = { from_ms: number, 
+/**
+ * Tells it from others that start at the same moment.
+ */
+position: number, to_ms: number, text: string, };

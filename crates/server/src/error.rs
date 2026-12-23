@@ -19,6 +19,7 @@ use crate::money::MoneyError;
 use crate::planning::PlanningError;
 use crate::storage::StoreError;
 use crate::verification::ConfirmError;
+use crate::video::corrections::CorrectionsError;
 use crate::video::cuts::CutsError;
 use crate::video::jobs::ReportError;
 use crate::video::shorts::{ReceiveError, ShortsError};
@@ -352,6 +353,16 @@ impl From<ReceiveError> for AppError {
             ReceiveError::Store(error) => Self::Store(error),
             ReceiveError::File(error) => Self::Store(StoreError(error)),
             ReceiveError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<CorrectionsError> for AppError {
+    fn from(error: CorrectionsError) -> Self {
+        match error {
+            CorrectionsError::NotFound => Self::NotFound,
+            CorrectionsError::TooLong => Self::Invalid(error.to_string()),
+            CorrectionsError::Database(error) => Self::Database(error),
         }
     }
 }

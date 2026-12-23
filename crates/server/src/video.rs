@@ -1,6 +1,7 @@
 //! Video: the workers that edit it on the team's own machines, and the jobs
 //! they do.
 
+pub mod corrections;
 pub mod cuts;
 pub mod jobs;
 pub mod shorts;

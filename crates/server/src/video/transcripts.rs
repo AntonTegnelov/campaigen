@@ -80,6 +80,8 @@ pub enum TranscriptState {
 pub struct TranscriptLine {
     #[ts(type = "number")]
     pub from_ms: i64,
+    /// Tells it from others that start at the same moment.
+    pub position: i32,
     #[ts(type = "number")]
     pub to_ms: i64,
     pub text: String,
@@ -123,8 +125,9 @@ pub async fn start(
 ) -> Result<(), TranscriptsError> {
     let mut tx = db.begin().await?;
     let source = sqlx::query!(
-        "select worker_id, content_hash, duration_ms, has_sound from video_sources
-         where organisation_id = $1 and id = $2 for update",
+        "select s.worker_id, s.content_hash, s.duration_ms, s.has_sound, b.name as brand
+         from video_sources s join brands b on b.id = s.brand_id
+         where s.organisation_id = $1 and s.id = $2 for update of s",
         organisation_id,
         source_id
     )
@@ -174,7 +177,9 @@ pub async fn start(
         content_hash: source.content_hash,
         duration_ms: u64::try_from(source.duration_ms).expect("a check keeps lengths positive"),
         language: language.0.clone(),
-        // Both are set to how the transcript stands when the job is claimed.
+        brand: source.brand,
+        // This and the language are set to how the transcript stands when the
+        // job is claimed.
         from_ms: 0,
     };
     jobs::ask_worker(&mut tx, organisation_id, worker_id, Some(source_id), &work).await?;
@@ -327,7 +332,7 @@ pub async fn read(
     }
     let mut lines = sqlx::query_as!(
         TranscriptLine,
-        "select from_ms, to_ms, text from transcript_lines
+        "select from_ms, position, to_ms, text from transcript_lines
          where source_id = $1 and from_ms >= $2 and position(lower($3) in lower(text)) > 0
          order by from_ms, position
          limit $4",

@@ -13,9 +13,11 @@
 	import type { CutInput } from '#lib/api/generated/CutInput.ts';
 	import type { CutStatus } from '#lib/api/generated/CutStatus.ts';
 	import type { ShortInput } from '#lib/api/generated/ShortInput.ts';
+	import type { TranscriptLine } from '#lib/api/generated/TranscriptLine.ts';
 	import type { VideoCut } from '#lib/api/generated/VideoCut.ts';
 	import CutForm from './CutForm.svelte';
 	import CutShort from './CutShort.svelte';
+	import CutWords from './CutWords.svelte';
 	import { clock } from './format.ts';
 
 	interface Props {
@@ -24,12 +26,15 @@
 		durationMs: number;
 		/** Whether the picture is wider than an upright one. */
 		wide: boolean;
+		/** Told of each line of the transcript that was corrected; null when it was deleted. */
+		oncorrected: (line: TranscriptLine, corrected: TranscriptLine | null) => void;
 	}
 
-	let { organisationId, videoId, durationMs, wide }: Props = $props();
+	let { organisationId, videoId, durationMs, wide, oncorrected }: Props = $props();
 
 	let board = $state<CutBoard | null>(null);
 	let editing: string | null = $state(null);
+	let correcting: string | null = $state(null);
 	let busy = $state(false);
 	let error: string | null = $state(null);
 
@@ -68,6 +73,7 @@
 		if (organisationId && videoId) {
 			board = null;
 			editing = null;
+			correcting = null;
 			load();
 		}
 	});
@@ -158,7 +164,29 @@
 						/>
 					{/if}
 					<div class="muted">{cut.why}</div>
-					<blockquote>{cut.text}</blockquote>
+					{#if correcting === cut.id}
+						<CutWords
+							{organisationId}
+							{videoId}
+							cutId={cut.id}
+							{oncorrected}
+							onclose={() => {
+								correcting = null;
+								load();
+							}}
+						/>
+					{:else}
+						<blockquote>
+							{cut.text}
+							<button
+								type="button"
+								class="link"
+								onclick={() => {
+									correcting = cut.id;
+								}}>Correct words</button
+							>
+						</blockquote>
+					{/if}
 					{#if editing === cut.id}
 						<CutForm
 							{cut}

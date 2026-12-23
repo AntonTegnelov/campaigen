@@ -153,6 +153,7 @@ async fn a_transcript_is_made_in_stretches_and_can_be_read_and_searched(db: PgPo
 
     assert_eq!(asked.status, StatusCode::OK, "{}", asked.body);
     assert_eq!(claim["work"]["kind"], "transcribe");
+    assert_eq!(claim["work"]["brand"], "Aeriasong");
     assert_eq!(claim["work"]["source_id"], studio.video.as_str());
     assert_eq!(claim["work"]["from_ms"], 0);
     assert_eq!(

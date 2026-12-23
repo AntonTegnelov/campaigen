@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select worker_id, content_hash, duration_ms, has_sound from video_sources\n         where organisation_id = $1 and id = $2 for update",
+  "query": "select s.worker_id, s.content_hash, s.duration_ms, s.has_sound, b.name as brand\n         from video_sources s join brands b on b.id = s.brand_id\n         where s.organisation_id = $1 and s.id = $2 for update of s",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,17 @@
             "name": "has_sound"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "brand",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "brands",
+            "name": "name"
+          }
+        }
       }
     ],
     "parameters": {
@@ -58,8 +69,9 @@
       true,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "cfe97176f7234cc6104819739e00231a82f3c6c62658bd080a01d4c8d547ad70"
+  "hash": "5fd65e85dd7276b3e3fb3081d5bdc7ca1f27536c94df43cd06c44b7121dbd0b0"
 }
