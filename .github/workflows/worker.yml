@@ -28,9 +28,12 @@ jobs:
       RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
-        with:
-          install_args: rust
+      # mise's action does not run on this image; its rustup installs the
+      # version mise.toml pins.
+      - run: |
+          $version = (Select-String -Path mise.toml -Pattern 'rust = \{ version = "([^"]+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $version --profile minimal --component clippy
+          rustup default $version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo clippy --locked --all-targets -p campaigen-worker -p campaigen-worker-api
       - run: cargo test --locked -p campaigen-worker -p campaigen-worker-api

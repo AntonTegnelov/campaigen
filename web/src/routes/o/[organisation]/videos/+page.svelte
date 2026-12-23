@@ -63,10 +63,13 @@
 
 	function add(event: SubmitEvent) {
 		event.preventDefault();
+		const adding = name;
 		void change(async (organisationId) => {
-			const answer = await addWorker(organisationId, { name });
-			added = { name, token: answer.token };
-			name = '';
+			const answer = await addWorker(organisationId, { name: adding });
+			if (organisationId === params.organisation) {
+				added = { name: adding, token: answer.token };
+				name = '';
+			}
 			return answer.workers;
 		});
 	}

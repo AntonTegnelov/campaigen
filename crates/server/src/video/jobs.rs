@@ -53,9 +53,10 @@ pub(super) async fn release(db: &mut PgConnection, worker_id: Uuid) -> Result<()
     Ok(())
 }
 
-/// Gives the worker the oldest job it can do: one that waits, one whose
-/// worker has been silent for [`SILENCE_LIMIT`], or one this worker held
-/// itself, since a worker that asks has stopped working on it.
+/// Gives the worker the oldest job it can do: one that waits, or one whose
+/// worker has been silent for [`SILENCE_LIMIT`]. A worker that starts again
+/// waits that long for its own job too, since another copy of it may still
+/// be working on it.
 pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJob>, sqlx::Error> {
     let silent_since = OffsetDateTime::now_utc() - SILENCE_LIMIT;
     let mut tx = db.begin().await?;
@@ -63,10 +64,9 @@ pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJ
         "update worker_jobs
          set status = 'failed', ended_at = now(), claim_id = null, claimed_by = null,
              heard_at = null, failure = 'The worker stopped before it was done, several times.'
-         where organisation_id = $1 and status = 'claimed' and fruitless_claims >= $4
-           and (heard_at < $3 or claimed_by = $2)",
+         where organisation_id = $1 and status = 'claimed' and heard_at < $2
+           and fruitless_claims >= $3",
         worker.organisation_id,
-        worker.id,
         silent_since,
         MAX_FRUITLESS_CLAIMS
     )
@@ -80,7 +80,7 @@ pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJ
                        where organisation_id = $1
                          and (for_worker_id is null or for_worker_id = $2)
                          and (status = 'waiting'
-                              or status = 'claimed' and (heard_at < $3 or claimed_by = $2))
+                              or status = 'claimed' and heard_at < $3)
                        order by created_at, id
                        limit 1
                        for update skip locked)

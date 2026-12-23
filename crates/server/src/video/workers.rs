@@ -5,8 +5,8 @@ use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
 use campaigen_worker_api::{Outcome, Work};
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
 use sqlx::types::Json;
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -183,6 +183,24 @@ pub async fn add(
     Ok(token)
 }
 
+/// Keeps the worker from claiming a job or being removed until the
+/// transaction ends.
+async fn lock(
+    db: &mut PgConnection,
+    organisation_id: Uuid,
+    worker_id: Uuid,
+) -> Result<(), WorkersError> {
+    sqlx::query!(
+        "select id from workers where organisation_id = $1 and id = $2 for update",
+        organisation_id,
+        worker_id
+    )
+    .fetch_optional(db)
+    .await?
+    .ok_or(WorkersError::NotFound)?;
+    Ok(())
+}
+
 /// Asks the worker to check its machine again, unless it is asked already.
 pub async fn check(
     db: &PgPool,
@@ -190,14 +208,7 @@ pub async fn check(
     worker_id: Uuid,
 ) -> Result<(), WorkersError> {
     let mut tx = db.begin().await?;
-    sqlx::query!(
-        "select id from workers where organisation_id = $1 and id = $2 for update",
-        organisation_id,
-        worker_id
-    )
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(WorkersError::NotFound)?;
+    lock(&mut tx, organisation_id, worker_id).await?;
     let asked = sqlx::query_scalar!(
         r#"select exists (select 1 from worker_jobs
                           where for_worker_id = $1 and work->>'kind' = 'check_tools'
@@ -221,17 +232,11 @@ pub async fn remove(
     worker_id: Uuid,
 ) -> Result<(), WorkersError> {
     let mut tx = db.begin().await?;
+    lock(&mut tx, organisation_id, worker_id).await?;
     jobs::release(&mut tx, worker_id).await?;
-    let removed = sqlx::query!(
-        "delete from workers where organisation_id = $1 and id = $2",
-        organisation_id,
-        worker_id
-    )
-    .execute(&mut *tx)
-    .await?;
-    if removed.rows_affected() == 0 {
-        return Err(WorkersError::NotFound);
-    }
+    sqlx::query!("delete from workers where id = $1", worker_id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(())
 }

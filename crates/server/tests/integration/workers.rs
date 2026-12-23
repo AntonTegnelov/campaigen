@@ -216,13 +216,14 @@ async fn a_job_of_a_silent_worker_goes_to_another_whose_claim_alone_counts(db: P
 }
 
 #[sqlx::test]
-async fn a_worker_that_starts_again_gets_its_job_back_until_it_came_to_nothing_too_often(
-    db: PgPool,
-) {
+async fn a_job_whose_workers_keep_falling_silent_fails_after_three_claims(db: PgPool) {
     let studio = Studio::new(&db).await;
 
     for _ in 0..3 {
         studio.claimed(&studio.token).await;
+        let by_another_copy = studio.claim(&studio.token).await;
+        assert_eq!(by_another_copy.status, StatusCode::NO_CONTENT);
+        fall_silent(&db).await;
     }
     let fourth = studio.claim(&studio.token).await;
 
