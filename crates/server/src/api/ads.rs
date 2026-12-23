@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
@@ -111,14 +113,15 @@ async fn approve_budget_change(
     session: CurrentSession,
     Path(ItemPath { id }): Path<ItemPath>,
 ) -> Result<Json<Vec<AdBudgetChange>>, AppError> {
-    budgets::approve(
-        &state.db,
-        state.ads.as_ref(),
-        organisation_id,
-        id,
-        session.user_id,
-    )
-    .await?;
+    // Its own task, so a client that disconnects cannot cut the change short
+    // between asking the platform for it and recording the outcome.
+    let db = state.db.clone();
+    let platform = Arc::clone(&state.ads);
+    tokio::spawn(async move {
+        budgets::approve(&db, platform.as_ref(), organisation_id, id, session.user_id).await
+    })
+    .await
+    .expect("changing a budget does not panic")?;
     open_changes(&state, organisation_id).await
 }
 

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update ad_budget_changes set status = 'applied', applied_at = now() where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4a651acab987354fa87a11788101e7fa1d11830985aa7302db2ba891e1263fb6"
+}

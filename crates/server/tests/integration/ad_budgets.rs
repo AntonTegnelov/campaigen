@@ -229,6 +229,64 @@ async fn a_change_that_was_not_made_says_why_and_can_be_approved_again(db: PgPoo
 }
 
 #[sqlx::test]
+async fn a_failed_retry_does_not_hide_that_an_earlier_try_may_have_worked(db: PgPool) {
+    let budgets = Budgets::new(&db, None).await;
+    let id = budgets.proposed().await;
+    let refuse = |refusal| *budgets.platform.refusal.lock().unwrap() = Some(refusal);
+
+    refuse(BudgetChangeError::Unconfirmed("no answer".to_owned()));
+    budgets.approve(&id).await;
+    refuse(BudgetChangeError::Refused("not reached".to_owned()));
+    budgets.approve(&id).await;
+
+    let change = budgets.open().await[0].clone();
+    assert_eq!(change["status"], "unconfirmed");
+    let failure = change["failure"].as_str().unwrap();
+    assert!(
+        failure.contains("earlier try") && failure.contains("not reached"),
+        "{failure}"
+    );
+}
+
+#[sqlx::test]
+async fn a_change_is_not_made_once_its_ad_campaign_is_charged_to_nothing(db: PgPool) {
+    let budgets = Budgets::new(&db, None).await;
+    let id = budgets.proposed().await;
+    let link = format!("/ad-campaigns/{}/link", budgets.ad_campaign);
+    budgets.call("DELETE", &link, None).await;
+
+    let refused = budgets.approve(&id).await;
+
+    assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(budgets.asked(), [] as [i64; 0]);
+    assert_eq!(budgets.open().await[0]["status"], "awaiting_approval");
+}
+
+#[sqlx::test]
+async fn the_account_is_read_again_after_a_change_however_it_ended(db: PgPool) {
+    let budgets = Budgets::new(&db, None).await;
+    let id = budgets.proposed().await;
+    let read = async || {
+        let today = OffsetDateTime::now_utc().date();
+        read_due_accounts(&db, budgets.platform.as_ref(), today)
+            .await
+            .unwrap()
+            .accounts_read
+    };
+    read().await;
+    let not_due = read().await;
+
+    *budgets.platform.refusal.lock().unwrap() =
+        Some(BudgetChangeError::Unconfirmed("no answer".to_owned()));
+    budgets.approve(&id).await;
+    let after_silence = read().await;
+    budgets.approve(&id).await;
+    let after_success = read().await;
+
+    assert_eq!((not_due, after_silence, after_success), (0, 1, 1));
+}
+
+#[sqlx::test]
 async fn an_account_refused_for_lost_access_needs_connecting_again(db: PgPool) {
     let budgets = Budgets::new(&db, None).await;
     let id = budgets.proposed().await;

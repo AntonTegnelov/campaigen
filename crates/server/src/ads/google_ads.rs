@@ -401,7 +401,7 @@ impl GoogleAds {
         };
         let query = format!(
             "SELECT campaign.id, campaign.name, {BUDGET_FIELDS} FROM campaign \
-             WHERE campaign.id = {}",
+             WHERE campaign.id = {} AND campaign.status != 'REMOVED'",
             change.campaign_id
         );
         let rows: Vec<CampaignRow> = self

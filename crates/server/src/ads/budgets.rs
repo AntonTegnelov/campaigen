@@ -235,13 +235,81 @@ async fn untouched(
     })
 }
 
-/// Makes a change, approved by `user_id`. It moves to "applying" before the
-/// platform is called, so of two approvals at once only one makes it. The
-/// platform makes it only while the ad campaign still has the budget it was
-/// proposed from. When that fails, the change is left "failed", or
-/// "unconfirmed" when it may have been made, with the reason, and the error
-/// is returned. An account whose access was revoked is marked as needing to
-/// be connected again.
+/// A change claimed to be made, with what making it needs.
+struct ClaimedChange {
+    /// Whether an earlier try was not confirmed, so it may have been made.
+    unconfirmed: bool,
+    from_minor: i64,
+    to_minor: i64,
+    ad_campaign_id: Uuid,
+    /// The platform's ids of the ad campaign and its account.
+    campaign: String,
+    account: String,
+    account_id: Uuid,
+    currency: Currency,
+    access_grant: String,
+}
+
+/// Moves a change that waits for approval, or was not made or confirmed, to
+/// "applying", so of two approvals at once only one makes it.
+async fn claim(
+    db: &PgPool,
+    organisation_id: Uuid,
+    id: Uuid,
+    user_id: Uuid,
+) -> Result<ClaimedChange, AdBudgetError> {
+    let mut tx = db.begin().await?;
+    let change = sqlx::query!(
+        r#"select b.status, b.from_minor, b.to_minor, c.id as ad_campaign_id,
+                  c.external_id as campaign, a.external_id as account, a.id as account_id,
+                  a.currency, a.access_grant,
+                  num_nonnulls(c.brand_id, c.campaign_id, c.group_id) = 1 as "charged!"
+           from ad_budget_changes b
+           join ad_campaigns c on c.id = b.ad_campaign_id
+           join ad_accounts a on a.id = c.ad_account_id
+           where b.organisation_id = $1 and b.id = $2
+           for update of b"#,
+        organisation_id,
+        id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AdBudgetError::NotFound)?;
+    if matches!(change.status.as_str(), "applying" | "applied") {
+        return Err(AdBudgetError::AlreadyApplied);
+    }
+    if !change.charged {
+        return Err(AdBudgetError::NotCharged);
+    }
+    sqlx::query!(
+        "update ad_budget_changes set status = 'applying', approved_by = $2, failure = null
+         where id = $1",
+        id,
+        user_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(ClaimedChange {
+        unconfirmed: change.status == "unconfirmed",
+        from_minor: change.from_minor,
+        to_minor: change.to_minor,
+        ad_campaign_id: change.ad_campaign_id,
+        campaign: change.campaign,
+        account: change.account,
+        account_id: change.account_id,
+        currency: Currency::stored(&change.currency),
+        access_grant: change.access_grant,
+    })
+}
+
+/// Makes a change, approved by `user_id`, of an ad campaign still charged
+/// to the plan. The platform makes it only while the ad campaign still has
+/// the budget it was proposed from. When that fails, the change is left
+/// "failed", or "unconfirmed" when this or an earlier try may have made it,
+/// with the reason, and the error is returned. An account whose access was
+/// revoked is marked as needing to be connected again. Whatever came of it,
+/// the account is read again soon, so the budgets shown are the platform's.
 pub async fn approve(
     db: &PgPool,
     platform: &dyn AdPlatform,
@@ -249,79 +317,60 @@ pub async fn approve(
     id: Uuid,
     user_id: Uuid,
 ) -> Result<(), AdBudgetError> {
-    let claimed = sqlx::query!(
-        "update ad_budget_changes b
-         set status = 'applying', approved_by = $3, failure = null
-         from ad_campaigns c join ad_accounts a on a.id = c.ad_account_id
-         where b.organisation_id = $1 and b.id = $2 and c.id = b.ad_campaign_id
-           and b.status in ('awaiting_approval', 'failed', 'unconfirmed')
-         returning b.from_minor, b.to_minor, c.id as ad_campaign_id,
-                   c.external_id as campaign, a.external_id as account, a.id as account_id,
-                   a.currency, a.access_grant",
-        organisation_id,
-        id,
-        user_id
-    )
-    .fetch_optional(db)
-    .await?;
-    let Some(change) = claimed else {
-        return Err(untouched(db, organisation_id, id).await?);
-    };
+    let change = claim(db, organisation_id, id, user_id).await?;
     let made = platform
         .change_daily_budget(
             &change.account,
             &change.access_grant,
             BudgetChange {
                 campaign_id: &change.campaign,
-                currency: &Currency::stored(&change.currency),
+                currency: &change.currency,
                 from_minor: change.from_minor,
                 to_minor: change.to_minor,
             },
         )
         .await;
-    match made {
-        Ok(()) => {
-            let mut tx = db.begin().await?;
-            sqlx::query!(
-                "update ad_budget_changes set status = 'applied', applied_at = now()
-                 where id = $1",
-                id
-            )
-            .execute(&mut *tx)
-            .await?;
-            sqlx::query!(
-                "update ad_campaigns set budget_kind = 'daily', daily_budget_minor = $2
-                 where id = $1",
-                change.ad_campaign_id,
-                change.to_minor
-            )
-            .execute(&mut *tx)
-            .await?;
-            tx.commit().await?;
-            Ok(())
-        }
-        Err(error) => {
-            let status = match error {
-                BudgetChangeError::Unconfirmed(_) => "unconfirmed",
-                BudgetChangeError::Revoked
-                | BudgetChangeError::Outdated
-                | BudgetChangeError::Refused(_) => "failed",
-            };
-            sqlx::query!(
-                "update ad_budget_changes set status = $2, failure = $3 where id = $1",
-                id,
-                status,
-                error.to_string()
-            )
-            .execute(db)
-            .await?;
-            if matches!(error, BudgetChangeError::Revoked) {
-                super::mark_needs_reconnect(db, change.account_id, &change.access_grant).await?;
-            }
-            if matches!(error, BudgetChangeError::Outdated) {
-                super::read_soon(db, change.account_id).await?;
-            }
-            Err(error.into())
-        }
+    let mut tx = db.begin().await?;
+    super::read_soon(&mut *tx, change.account_id).await?;
+    let Err(error) = made else {
+        sqlx::query!(
+            "update ad_budget_changes set status = 'applied', applied_at = now() where id = $1",
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!(
+            "update ad_campaigns set budget_kind = 'daily', daily_budget_minor = $2 where id = $1",
+            change.ad_campaign_id,
+            change.to_minor
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        return Ok(());
+    };
+    let (status, failure) = match &error {
+        BudgetChangeError::Unconfirmed(_) => ("unconfirmed", error.to_string()),
+        // These say nothing about what became of the earlier try.
+        BudgetChangeError::Revoked | BudgetChangeError::Refused(_) if change.unconfirmed => (
+            "unconfirmed",
+            format!("An earlier try may have changed the budget. This one failed: {error}"),
+        ),
+        BudgetChangeError::Revoked
+        | BudgetChangeError::Outdated
+        | BudgetChangeError::Refused(_) => ("failed", error.to_string()),
+    };
+    sqlx::query!(
+        "update ad_budget_changes set status = $2, failure = $3 where id = $1",
+        id,
+        status,
+        failure
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    if matches!(error, BudgetChangeError::Revoked) {
+        super::mark_needs_reconnect(db, change.account_id, &change.access_grant).await?;
     }
+    Err(error.into())
 }

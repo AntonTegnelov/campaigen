@@ -554,6 +554,14 @@ async fn a_daily_budget_is_changed_to_the_new_amount() {
     let (google, changed) = change(&daily("50000000"), None).await;
 
     changed.unwrap();
+    let query = google.lock().unwrap().searches.last().unwrap().body["query"].clone();
+    assert!(
+        query
+            .as_str()
+            .unwrap()
+            .ends_with("campaign.id = 5 AND campaign.status != 'REMOVED'"),
+        "{query}"
+    );
     assert_eq!(
         google.lock().unwrap().mutations,
         [json!({ "operations": [{

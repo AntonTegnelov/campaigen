@@ -1,10 +1,21 @@
 {
   "db_name": "PostgreSQL",
-  "query": "update ad_budget_changes b\n         set status = 'applying', approved_by = $3, failure = null\n         from ad_campaigns c join ad_accounts a on a.id = c.ad_account_id\n         where b.organisation_id = $1 and b.id = $2 and c.id = b.ad_campaign_id\n           and b.status in ('awaiting_approval', 'failed', 'unconfirmed')\n         returning b.from_minor, b.to_minor, c.id as ad_campaign_id,\n                   c.external_id as campaign, a.external_id as account, a.id as account_id,\n                   a.currency, a.access_grant",
+  "query": "select b.status, b.from_minor, b.to_minor, c.id as ad_campaign_id,\n                  c.external_id as campaign, a.external_id as account, a.id as account_id,\n                  a.currency, a.access_grant,\n                  num_nonnulls(c.brand_id, c.campaign_id, c.group_id) = 1 as \"charged!\"\n           from ad_budget_changes b\n           join ad_campaigns c on c.id = b.ad_campaign_id\n           join ad_accounts a on a.id = c.ad_account_id\n           where b.organisation_id = $1 and b.id = $2\n           for update of b",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_budget_changes",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
         "name": "from_minor",
         "type_info": "Int8",
         "origin": {
@@ -15,7 +26,7 @@
         }
       },
       {
-        "ordinal": 1,
+        "ordinal": 2,
         "name": "to_minor",
         "type_info": "Int8",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "ad_campaign_id",
         "type_info": "Uuid",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "campaign",
         "type_info": "Text",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "account",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "account_id",
         "type_info": "Uuid",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "currency",
         "type_info": "Text",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "access_grant",
         "type_info": "Text",
         "origin": {
@@ -90,11 +101,16 @@
             "name": "access_grant"
           }
         }
+      },
+      {
+        "ordinal": 9,
+        "name": "charged!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
         "Uuid",
         "Uuid"
       ]
@@ -107,8 +123,10 @@
       false,
       false,
       false,
-      false
+      false,
+      false,
+      null
     ]
   },
-  "hash": "4e3efdffbc67d5ddd430f42bd50d3589ab286cb10a8d96ea63418f4ae2571ce3"
+  "hash": "67b1e82ff6537ca802364d2a075696b212994f6abbafb0fc38d57e044599b436"
 }
