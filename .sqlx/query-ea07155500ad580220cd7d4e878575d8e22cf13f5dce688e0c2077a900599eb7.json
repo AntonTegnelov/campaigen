@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update worker_jobs\n         set heard_at = now(), fruitless_claims = case when $2 then 0 else fruitless_claims end\n         where claim_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ea07155500ad580220cd7d4e878575d8e22cf13f5dce688e0c2077a900599eb7"
+}

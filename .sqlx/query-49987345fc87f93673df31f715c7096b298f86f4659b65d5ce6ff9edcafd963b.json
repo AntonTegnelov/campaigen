@@ -1,0 +1,172 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select s.id, s.name, b.name as brand, s.duration_ms, s.width, s.height, s.has_sound,\n                  w.name as \"worker?\", t.language as \"language?\", t.done_ms as \"done_ms?\",\n                  t.finished_at as \"finished_at?\", j.status as \"status?\",\n                  j.failure as \"failure?\"\n           from video_sources s\n           join brands b on b.id = s.brand_id\n           left join workers w on w.id = s.worker_id\n           left join transcripts t on t.source_id = s.id\n           left join lateral (select status, failure from worker_jobs\n                              where source_id = s.id and work->>'kind' = 'transcribe'\n                              order by created_at desc limit 1) j on true\n           where s.organisation_id = $1\n           order by s.created_at desc, s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "brand",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "brands",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "duration_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "duration_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "width",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "width"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "height",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "height"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "has_sound",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "has_sound"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "worker?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "language?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transcripts",
+            "name": "language"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "done_ms?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "transcripts",
+            "name": "done_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "finished_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "transcripts",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "status?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worker_jobs",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "failure?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worker_jobs",
+            "name": "failure"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "49987345fc87f93673df31f715c7096b298f86f4659b65d5ce6ff9edcafd963b"
+}

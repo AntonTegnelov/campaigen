@@ -4,10 +4,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use campaigen_worker::AddError;
 use campaigen_worker::library::Library;
 use campaigen_worker::server::{InsecureServer, Server, ServerError};
 use campaigen_worker::tools::InstalledTools;
+use campaigen_worker::transcribe::WhisperCli;
+use campaigen_worker::{AddError, Worker};
 use clap::{Parser, Subcommand};
 use url::Url;
 
@@ -27,6 +28,13 @@ struct Cli {
     /// The command line program of whisper.cpp.
     #[arg(long, env = "WHISPER_CLI", default_value = "whisper-cli")]
     whisper: PathBuf,
+    /// The speech model whisper.cpp hears with, a file named ggml-*.bin.
+    #[arg(long, env = "WHISPER_MODEL")]
+    whisper_model: Option<PathBuf>,
+    /// The model whisper.cpp tells speech from silence with, a file named
+    /// ggml-silero-*.bin.
+    #[arg(long, env = "WHISPER_VOICE_MODEL")]
+    whisper_voice_model: Option<PathBuf>,
     /// The folder the worker remembers in where the videos are; its own
     /// folder among the user's application data unless given.
     #[arg(long, env = "CAMPAIGEN_WORKER_DIR")]
@@ -93,24 +101,36 @@ async fn run(cli: Cli) -> Result<(), CliError> {
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
     let server = Server::new(http, cli.server, cli.token)?;
-    let tools = InstalledTools {
-        ffmpeg: cli.ffmpeg,
-        ffprobe: cli.ffprobe,
-        whisper: cli.whisper,
-    };
+    let folder = cli.dir.or_else(own_folder).ok_or(CliError::NoFolder)?;
+    let library = Library::new(&folder);
     match cli.command {
         Command::Add { file, brand } => {
-            let folder = cli.dir.or_else(own_folder).ok_or(CliError::NoFolder)?;
-            let library = Library::new(&folder);
-            let id =
-                campaigen_worker::add(&server, &library, &tools.ffprobe, &file, &brand).await?;
+            let id = campaigen_worker::add(&server, &library, &cli.ffprobe, &file, &brand).await?;
             tracing::info!(%id, file = %file.display(), "the video is registered");
             Ok(())
         }
         Command::Run => {
+            let worker = Worker {
+                server,
+                library,
+                transcriber: Box::new(WhisperCli {
+                    ffmpeg: cli.ffmpeg.clone(),
+                    whisper: cli.whisper.clone(),
+                    model: cli.whisper_model.clone(),
+                    voice_model: cli.whisper_voice_model.clone(),
+                    scratch: folder.join("scratch"),
+                }),
+                tools: Box::new(InstalledTools {
+                    ffmpeg: cli.ffmpeg,
+                    ffprobe: cli.ffprobe,
+                    whisper: cli.whisper,
+                    model: cli.whisper_model,
+                    voice_model: cli.whisper_voice_model,
+                }),
+            };
             tracing::info!("waiting for jobs");
             tokio::select! {
-                refused = campaigen_worker::work(&server, &tools) => Err(refused.into()),
+                refused = worker.work() => Err(refused.into()),
                 stopped = tokio::signal::ctrl_c() => {
                     stopped.expect("installing the Ctrl+C handler succeeds");
                     Ok(())

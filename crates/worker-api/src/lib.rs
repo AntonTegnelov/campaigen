@@ -39,6 +39,17 @@ pub struct ClaimedJob {
 pub enum Work {
     /// Find the programs that work on videos on the worker's machine.
     CheckTools,
+    /// Tell what is said in a video, in [`Part::Said`] parts that follow on
+    /// each other from `from_ms` to the video's end.
+    Transcribe {
+        source_id: Uuid,
+        /// What the video's content has to hash to.
+        content_hash: String,
+        duration_ms: u64,
+        /// A code such as `en`, or `auto` until some of it was heard.
+        language: String,
+        from_ms: u64,
+    },
 }
 
 /// What a worker says about a job it holds.
@@ -47,6 +58,10 @@ pub enum Work {
 pub enum Report {
     /// It still works on the job.
     Working,
+    /// A part of the job is done, and need not be done again.
+    Part {
+        part: Part,
+    },
     Done {
         outcome: Outcome,
     },
@@ -59,7 +74,36 @@ pub enum Report {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Outcome {
-    Tools { tools: Vec<Tool> },
+    Tools {
+        tools: Vec<Tool>,
+    },
+    /// Every part of a transcript was sent.
+    Transcribed,
+}
+
+/// A part of a job that takes long.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Part {
+    /// All that is said between two moments of a video.
+    Said {
+        from_ms: u64,
+        to_ms: u64,
+        /// The language they are said in, once some are.
+        language: Option<String>,
+        words: Vec<Word>,
+    },
+}
+
+/// How many characters a [`Word`] has at most.
+pub const MAX_WORD_CHARS: usize = 100;
+
+/// A word somebody says, in milliseconds from the video's start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Word {
+    pub text: String,
+    pub from_ms: u64,
+    pub to_ms: u64,
 }
 
 /// A program that works on videos.

@@ -4,11 +4,13 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use crate::support::{Member, Response};
+use crate::support::{Member, Response, scratch_dir};
 use axum::http::StatusCode;
+use campaigen_worker::Worker;
+use campaigen_worker::library::Library;
 use campaigen_worker::server::Server;
 use campaigen_worker::tools::Tools;
-use campaigen_worker::work_once;
+use campaigen_worker::transcribe::WhisperCli;
 use campaigen_worker_api::{CLAIM_PATH, Tool, report_path};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -297,17 +299,29 @@ impl Tools for OneTool {
 async fn the_worker_program_does_the_servers_job(db: PgPool) {
     let studio = Studio::new(&db).await;
     let address = studio.member.serve().await;
-    let server = Server::new(
-        reqwest::Client::new(),
-        address.parse().unwrap(),
-        studio.token.clone(),
-    )
-    .unwrap();
+    let folder = scratch_dir();
+    let worker = Worker {
+        server: Server::new(
+            reqwest::Client::new(),
+            address.parse().unwrap(),
+            studio.token.clone(),
+        )
+        .unwrap(),
+        library: Library::new(&folder),
+        tools: Box::new(OneTool),
+        transcriber: Box::new(WhisperCli {
+            ffmpeg: "ffmpeg".into(),
+            whisper: "whisper-cli".into(),
+            model: None,
+            voice_model: None,
+            scratch: folder,
+        }),
+    };
 
-    let worked = work_once(&server, &OneTool).await.unwrap();
-    let nothing_left = work_once(&server, &OneTool).await.unwrap();
+    let had_job = worker.work_once().await.unwrap();
+    let nothing_left = worker.work_once().await.unwrap();
 
-    assert!(worked);
+    assert!(had_job);
     assert!(!nothing_left);
     assert_eq!(
         studio.workers().await[0]["check"]["tools"][0]["version"],

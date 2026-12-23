@@ -3,4 +3,5 @@
 
 pub mod jobs;
 pub mod sources;
+pub mod transcripts;
 pub mod workers;

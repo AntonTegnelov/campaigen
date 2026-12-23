@@ -1,9 +1,10 @@
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use campaigen_worker_api::{CLAIM_PATH, NewSource, RegisteredSource, Report, SOURCES_PATH};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use super::{ItemPath, JsonBody, MemberOf};
@@ -12,6 +13,7 @@ use crate::auth::CurrentSession;
 use crate::error::AppError;
 use crate::video::jobs;
 use crate::video::sources::{self, VideoSource};
+use crate::video::transcripts::{self, TranscriptInput, TranscriptPage};
 use crate::video::workers::{self, AddedWorker, CurrentWorker, WorkerInput, WorkerSummary};
 
 /// Routes relative to `/api/v1/organisations/{organisation_id}`. Every
@@ -23,6 +25,10 @@ pub fn router() -> Router<AppState> {
         .route("/workers/{id}/check", post(check_worker))
         .route("/video-sources", get(list_sources))
         .route("/video-sources/{id}", delete(delete_source))
+        .route(
+            "/video-sources/{id}/transcript",
+            get(read_transcript).post(start_transcript),
+        )
 }
 
 /// The routes of the workers themselves, which sign in with their token.
@@ -109,4 +115,40 @@ async fn register_source(
 ) -> Result<Json<RegisteredSource>, AppError> {
     let id = sources::register(&state.db, worker, &source).await?;
     Ok(Json(RegisteredSource { id }))
+}
+
+async fn start_transcript(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<TranscriptInput>,
+) -> Result<Json<Vec<VideoSource>>, AppError> {
+    transcripts::start(&state.db, organisation_id, id, &input.language).await?;
+    Ok(Json(sources::list(&state.db, organisation_id).await?))
+}
+
+#[derive(Deserialize)]
+struct TranscriptQuery {
+    #[serde(default)]
+    from_ms: i64,
+    #[serde(default)]
+    search: String,
+}
+
+async fn read_transcript(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    Query(query): Query<TranscriptQuery>,
+) -> Result<Json<TranscriptPage>, AppError> {
+    Ok(Json(
+        transcripts::read(
+            &state.db,
+            organisation_id,
+            id,
+            query.from_ms,
+            query.search.trim(),
+        )
+        .await?,
+    ))
 }

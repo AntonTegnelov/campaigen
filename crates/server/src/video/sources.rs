@@ -7,6 +7,7 @@ use sqlx::PgPool;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::transcripts::{TranscriptState, TranscriptSummary};
 use super::workers::CurrentWorker;
 use crate::text::Name;
 
@@ -24,6 +25,8 @@ pub struct VideoSource {
     /// The name of the worker whose computer has the file; null when that
     /// worker was removed, until a worker adds the file again.
     pub worker: Option<String>,
+    /// Null when nobody asked for one.
+    pub transcript: Option<TranscriptSummary>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -40,24 +43,60 @@ pub enum SourcesError {
 
 /// The organisation's videos, latest first.
 pub async fn list(db: &PgPool, organisation_id: Uuid) -> Result<Vec<VideoSource>, sqlx::Error> {
-    sqlx::query_as!(
-        VideoSource,
+    let rows = sqlx::query!(
         r#"select s.id, s.name, b.name as brand, s.duration_ms, s.width, s.height, s.has_sound,
-                  w.name as "worker?"
+                  w.name as "worker?", t.language as "language?", t.done_ms as "done_ms?",
+                  t.finished_at as "finished_at?", j.status as "status?",
+                  j.failure as "failure?"
            from video_sources s
            join brands b on b.id = s.brand_id
            left join workers w on w.id = s.worker_id
+           left join transcripts t on t.source_id = s.id
+           left join lateral (select status, failure from worker_jobs
+                              where source_id = s.id and work->>'kind' = 'transcribe'
+                              order by created_at desc limit 1) j on true
            where s.organisation_id = $1
            order by s.created_at desc, s.id"#,
         organisation_id
     )
     .fetch_all(db)
-    .await
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| VideoSource {
+            transcript: row.language.zip(row.done_ms).map(|(language, done_ms)| {
+                let state = match (row.finished_at, row.status.as_deref()) {
+                    (Some(_), _) => TranscriptState::Finished,
+                    (None, Some("waiting" | "claimed")) => TranscriptState::Working,
+                    (None, _) => TranscriptState::Stopped {
+                        reason: row
+                            .failure
+                            .unwrap_or_else(|| "The worker that was on it was removed.".to_owned()),
+                    },
+                };
+                TranscriptSummary {
+                    language,
+                    done_ms,
+                    state,
+                }
+            }),
+            id: row.id,
+            name: row.name,
+            brand: row.brand,
+            duration_ms: row.duration_ms,
+            width: row.width,
+            height: row.height,
+            has_sound: row.has_sound,
+            worker: row.worker,
+        })
+        .collect())
 }
 
 /// Registers a video the worker has, and returns its id. The same content
 /// registered before is the same video: it takes the new name and brand,
-/// and is the worker's that registered it last.
+/// and is the worker's that registered it last, as are the jobs about it:
+/// a worker that is on one ends it, and this one takes it over if that one
+/// is silent.
 pub async fn register(
     db: &PgPool,
     worker: CurrentWorker,
@@ -107,7 +146,8 @@ pub async fn register(
             known: brands.into_iter().map(|brand| brand.name).collect(),
         });
     };
-    Ok(sqlx::query_scalar!(
+    let mut tx = db.begin().await?;
+    let id = sqlx::query_scalar!(
         "insert into video_sources
              (organisation_id, brand_id, worker_id, name, content_hash, duration_ms, width,
               height, frame_rate_numerator, frame_rate_denominator, has_sound)
@@ -128,8 +168,18 @@ pub async fn register(
         positive(source.frame_rate.denominator, "its frame rate")?,
         source.has_sound
     )
-    .fetch_one(db)
-    .await?)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "update worker_jobs set for_worker_id = $2
+         where source_id = $1 and status in ('waiting', 'claimed')",
+        id,
+        worker.id
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(id)
 }
 
 /// Forgets a video. The file on the worker's computer is not touched.

@@ -20,6 +20,7 @@ use crate::planning::PlanningError;
 use crate::verification::ConfirmError;
 use crate::video::jobs::ReportError;
 use crate::video::sources::SourcesError;
+use crate::video::transcripts::TranscriptsError;
 use crate::video::workers::WorkersError;
 
 /// Errors a request handler can end with. Internal details are logged here
@@ -284,10 +285,26 @@ impl From<SourcesError> for AppError {
     }
 }
 
+impl From<TranscriptsError> for AppError {
+    fn from(error: TranscriptsError) -> Self {
+        match error {
+            TranscriptsError::NotFound => Self::NotFound,
+            TranscriptsError::NoSound | TranscriptsError::NoWorker => {
+                Self::Invalid(error.to_string())
+            }
+            TranscriptsError::AlreadyWorking => {
+                Self::Conflict("This video is being transcribed already.")
+            }
+            TranscriptsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
 impl From<ReportError> for AppError {
     fn from(error: ReportError) -> Self {
         match error {
             ReportError::ClaimLost => Self::Conflict("The worker does not hold this claim."),
+            ReportError::NotThisJob | ReportError::InvalidPart => Self::Invalid(error.to_string()),
             ReportError::Database(error) => Self::Database(error),
         }
     }

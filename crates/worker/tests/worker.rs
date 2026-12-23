@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::future::Future;
+use std::path::{Path as FilePath, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
@@ -10,15 +11,20 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
+use campaigen_worker::Worker;
+use campaigen_worker::library::Library;
+use campaigen_worker::media::content_hash;
 use campaigen_worker::server::{Server, ServerError};
 use campaigen_worker::tools::{InstalledTools, Tools};
-use campaigen_worker::work_once;
-use campaigen_worker_api::{CLAIM_PATH, ClaimedJob, Outcome, Report, Tool, Work};
+use campaigen_worker::transcribe::{Heard, HeardFuture, Stretch, Transcriber, WhisperCli};
+use campaigen_worker_api::{CLAIM_PATH, ClaimedJob, Outcome, Part, Report, Tool, Word, Work};
 use uuid::Uuid;
 
 /// What the stand-in answers, and what it was told.
 #[derive(Default)]
 struct Fake {
+    /// The job it gives; to check the tools when none is set.
+    work: Option<Work>,
     /// The answers to reports, in order; accepted once they run out.
     answers: VecDeque<StatusCode>,
     reports: Vec<Report>,
@@ -29,12 +35,13 @@ type Shared = Arc<Mutex<Fake>>;
 
 async fn claim(State(fake): State<Shared>, headers: HeaderMap) -> Response {
     assert_eq!(headers["authorization"], "Bearer the-token");
-    if fake.lock().unwrap().refuses {
+    let fake = fake.lock().unwrap();
+    if fake.refuses {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     Json(ClaimedJob {
         claim_id: Uuid::new_v4(),
-        work: Work::CheckTools,
+        work: fake.work.clone().unwrap_or(Work::CheckTools),
     })
     .into_response()
 }
@@ -49,7 +56,7 @@ async fn report(
     fake.answers.pop_front().unwrap_or(StatusCode::NO_CONTENT)
 }
 
-async fn start(fake: Fake) -> (Shared, Server) {
+async fn start(fake: Fake, tools: FakeTools) -> (Shared, Worker) {
     let shared = Arc::new(Mutex::new(fake));
     let router = Router::new()
         .route(CLAIM_PATH, post(claim))
@@ -64,7 +71,102 @@ async fn start(fake: Fake) -> (Shared, Server) {
         "the-token".to_owned(),
     )
     .unwrap();
-    (shared, server)
+    let worker = Worker {
+        server,
+        library: Library::new(&folder()),
+        tools: Box::new(tools),
+        transcriber: Box::new(Counting),
+    };
+    (shared, worker)
+}
+
+/// A folder of its own under the system's temporary one, not made yet.
+fn folder() -> PathBuf {
+    std::env::temp_dir().join(format!("campaigen-worker-{}", Uuid::new_v4()))
+}
+
+/// Hears the number of each minute at its start, in English, and nothing in
+/// a language it does not know. Left to find out, it takes everything after
+/// the first ten minutes for Welsh.
+struct Counting;
+
+impl Transcriber for Counting {
+    fn transcribe<'a>(
+        &'a self,
+        _file: &'a FilePath,
+        stretch: Stretch,
+        language: &'a str,
+    ) -> HeardFuture<'a> {
+        Box::pin(async move {
+            let language = match language {
+                "auto" if stretch.from_ms > 0 => "cy",
+                "auto" | "en" => "en",
+                _ => return Err("it does not know that language".to_owned()),
+            };
+            let words = (stretch.from_ms.div_ceil(60_000)..stretch.to_ms.div_ceil(60_000))
+                .map(|minute| Word {
+                    text: minute.to_string(),
+                    from_ms: minute * 60_000,
+                    to_ms: minute * 60_000 + 500,
+                })
+                .collect();
+            Ok(Heard {
+                words,
+                language: language.to_owned(),
+            })
+        })
+    }
+}
+
+/// A file the worker has registered, and the work to transcribe it, 25
+/// minutes long.
+fn registered(worker: &Worker, language: &str, from_ms: u64) -> (PathBuf, Work) {
+    let folder = folder();
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("video.mp4");
+    std::fs::write(&file, "the content").unwrap();
+    let source_id = Uuid::new_v4();
+    let list = worker.library.open().unwrap();
+    list.remember(source_id, file.to_str().unwrap()).unwrap();
+    let work = Work::Transcribe {
+        source_id,
+        content_hash: content_hash(&file).unwrap(),
+        duration_ms: 25 * 60_000,
+        language: language.to_owned(),
+        from_ms,
+    };
+    (file, work)
+}
+
+/// The stretches reported, in minutes, with the words said in each.
+fn stretches(reports: &[Report]) -> Vec<(u64, u64, Vec<String>)> {
+    reports
+        .iter()
+        .filter_map(|report| match report {
+            Report::Part {
+                part:
+                    Part::Said {
+                        from_ms,
+                        to_ms,
+                        words,
+                        ..
+                    },
+            } => Some((
+                from_ms / 60_000,
+                to_ms / 60_000,
+                words.iter().map(|word| word.text.clone()).collect(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+fn minutes(from: u64, to: u64) -> (u64, u64, Vec<String>) {
+    (
+        from,
+        to,
+        (from..to).map(|minute| minute.to_string()).collect(),
+    )
 }
 
 /// Finds one program at once, or never finishes.
@@ -99,38 +201,40 @@ fn done() -> Report {
 
 #[tokio::test]
 async fn the_end_of_a_job_is_reported_again_when_the_server_fails() {
-    let (fake, server) = start(Fake {
-        answers: [StatusCode::BAD_GATEWAY].into(),
-        ..Fake::default()
-    })
+    let (fake, worker) = start(
+        Fake {
+            answers: [StatusCode::BAD_GATEWAY].into(),
+            ..Fake::default()
+        },
+        FakeTools { hangs: false },
+    )
     .await;
 
-    let worked = work_once(&server, &FakeTools { hangs: false })
-        .await
-        .unwrap();
+    let had_job = worker.work_once().await.unwrap();
 
-    assert!(worked);
+    assert!(had_job);
     assert_eq!(fake.lock().unwrap().reports, [done(), done()]);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_worker_says_it_still_works_until_the_job_is_not_its_own_any_more() {
-    let (fake, server) = start(Fake {
-        answers: [
-            StatusCode::NO_CONTENT,
-            StatusCode::BAD_GATEWAY,
-            StatusCode::CONFLICT,
-        ]
-        .into(),
-        ..Fake::default()
-    })
+    let (fake, worker) = start(
+        Fake {
+            answers: [
+                StatusCode::NO_CONTENT,
+                StatusCode::BAD_GATEWAY,
+                StatusCode::CONFLICT,
+            ]
+            .into(),
+            ..Fake::default()
+        },
+        FakeTools { hangs: true },
+    )
     .await;
 
-    let worked = work_once(&server, &FakeTools { hangs: true })
-        .await
-        .unwrap();
+    let had_job = worker.work_once().await.unwrap();
 
-    assert!(worked);
+    assert!(had_job);
     assert_eq!(
         fake.lock().unwrap().reports,
         [Report::Working, Report::Working, Report::Working]
@@ -139,13 +243,16 @@ async fn a_worker_says_it_still_works_until_the_job_is_not_its_own_any_more() {
 
 #[tokio::test]
 async fn a_worker_whose_token_is_not_accepted_stops() {
-    let (_, server) = start(Fake {
-        refuses: true,
-        ..Fake::default()
-    })
+    let (_, worker) = start(
+        Fake {
+            refuses: true,
+            ..Fake::default()
+        },
+        FakeTools { hangs: false },
+    )
     .await;
 
-    let refused = campaigen_worker::work(&server, &FakeTools { hangs: false }).await;
+    let refused = worker.work().await;
 
     assert!(matches!(refused, ServerError::Refused), "{refused}");
 }
@@ -169,13 +276,15 @@ fn a_token_is_never_sent_over_a_network_in_the_clear() {
 }
 
 #[tokio::test]
-async fn programs_are_found_by_what_they_say_and_missing_ones_are_named() {
-    // Cargo runs everywhere the tests do, and answers both options.
+async fn programs_are_found_and_missing_ones_are_named_without_saying_where() {
+    // Cargo runs everywhere the tests do, but is no whisper.cpp.
     let cargo = env!("CARGO");
     let tools = InstalledTools {
         ffmpeg: "no-such-program-anywhere".into(),
         ffprobe: "no-such-program-anywhere".into(),
         whisper: cargo.into(),
+        model: Some("no-such-model-anywhere.bin".into()),
+        voice_model: None,
     };
 
     let found = tools.check().await;
@@ -183,8 +292,153 @@ async fn programs_are_found_by_what_they_say_and_missing_ones_are_named() {
     assert_eq!(found[0].name, "ffmpeg");
     assert_eq!(found[0].version, None);
     assert_eq!(found[2].name, "whisper.cpp");
-    assert!(
-        found[2].version.as_ref().unwrap().contains("Rust"),
-        "{found:?}"
+    assert_eq!(
+        found[2].version.as_deref(),
+        Some("runs, but does not say which version it is")
     );
+    let models: Vec<_> = found[3..].iter().map(|tool| tool.name.as_str()).collect();
+    assert_eq!(models, ["speech model", "voice model"]);
+    assert!(found[3..].iter().all(|tool| tool.version.is_none()));
+}
+
+const READY: FakeTools = FakeTools { hangs: false };
+
+#[tokio::test]
+async fn a_video_is_transcribed_in_stretches_from_where_it_was_left() {
+    let (fake, worker) = start(Fake::default(), READY).await;
+    let (_, work) = registered(&worker, "en", 10 * 60_000);
+    fake.lock().unwrap().work = Some(work);
+
+    worker.work_once().await.unwrap();
+
+    let reports = fake.lock().unwrap().reports.clone();
+    assert_eq!(stretches(&reports), [minutes(10, 20), minutes(20, 25)]);
+    assert_eq!(
+        reports.last(),
+        Some(&Report::Done {
+            outcome: Outcome::Transcribed
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_stretch_is_sent_again_when_the_server_fails_and_none_after_the_job_is_lost() {
+    let answers = [
+        StatusCode::BAD_GATEWAY,
+        StatusCode::NO_CONTENT,
+        StatusCode::CONFLICT,
+    ];
+    let (fake, worker) = start(
+        Fake {
+            answers: answers.into(),
+            ..Fake::default()
+        },
+        READY,
+    )
+    .await;
+    let (_, work) = registered(&worker, "en", 0);
+    fake.lock().unwrap().work = Some(work);
+
+    worker.work_once().await.unwrap();
+
+    let reports = fake.lock().unwrap().reports.clone();
+    assert_eq!(
+        stretches(&reports),
+        [minutes(0, 10), minutes(0, 10), minutes(10, 20)]
+    );
+    assert_eq!(reports.len(), 3);
+}
+
+/// The reason the only report gives for the job's failure.
+fn failure(fake: &Shared) -> String {
+    match fake.lock().unwrap().reports.as_slice() {
+        [Report::Failed { reason }] => reason.clone(),
+        other => panic!("not one failure: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_job_about_a_video_that_changed_is_gone_or_is_unknown_says_what_to_do() {
+    for (change, expected) in [
+        ("changed", "has changed since it was added"),
+        ("gone", "is not where it was"),
+        ("unknown", "does not know where the video is"),
+    ] {
+        let (fake, mut worker) = start(Fake::default(), READY).await;
+        let (file, work) = registered(&worker, "en", 0);
+        fake.lock().unwrap().work = Some(work);
+        match change {
+            "changed" => std::fs::write(&file, "other content").unwrap(),
+            "gone" => std::fs::remove_file(&file).unwrap(),
+            _ => worker.library = Library::new(&folder()),
+        }
+
+        worker.work_once().await.unwrap();
+
+        let reason = failure(&fake);
+        assert!(
+            reason.contains(expected) && reason.contains("campaigen-worker add"),
+            "{reason}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_transcriber_that_fails_fails_the_job_with_its_reason() {
+    let (fake, worker) = start(Fake::default(), READY).await;
+    let (_, work) = registered(&worker, "xx", 0);
+    fake.lock().unwrap().work = Some(work);
+
+    worker.work_once().await.unwrap();
+
+    assert_eq!(failure(&fake), "it does not know that language");
+}
+
+#[tokio::test]
+async fn the_language_is_settled_by_the_first_words() {
+    let (fake, worker) = start(Fake::default(), READY).await;
+    let (_, work) = registered(&worker, "auto", 0);
+    fake.lock().unwrap().work = Some(work);
+
+    worker.work_once().await.unwrap();
+
+    let reports = fake.lock().unwrap().reports.clone();
+    let languages: Vec<&str> = reports
+        .iter()
+        .filter_map(|report| match report {
+            Report::Part {
+                part: Part::Said { language, .. },
+            } => language.as_deref(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(languages, ["en", "en", "en"]);
+}
+
+#[tokio::test]
+async fn a_failing_program_does_not_tell_the_server_where_the_video_is() {
+    let folder = folder();
+    let secret = folder.join("My secret folder").join("video.mp4");
+    let missing = |program: &str| WhisperCli {
+        ffmpeg: program.into(),
+        whisper: "no-such-program-anywhere".into(),
+        model: Some("model.bin".into()),
+        voice_model: Some("voice.bin".into()),
+        scratch: folder.clone(),
+    };
+    let stretch = Stretch {
+        from_ms: 0,
+        to_ms: 1_000,
+    };
+
+    for transcriber in [missing("ffmpeg"), missing("no-such-program-anywhere")] {
+        let reason = transcriber
+            .transcribe(&secret, stretch, "en")
+            .await
+            .unwrap_err();
+
+        assert!(reason.contains("ffmpeg"), "{reason}");
+        assert!(!reason.contains("secret"), "{reason}");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
 }

@@ -138,7 +138,10 @@ pub async fn list(db: &PgPool, organisation_id: Uuid) -> Result<Vec<WorkerSummar
             check: row.status.map(|status| match status.as_str() {
                 "done" => {
                     let Json(Outcome::Tools { tools }) =
-                        row.outcome.expect("a job that is done has an outcome");
+                        row.outcome.expect("a job that is done has an outcome")
+                    else {
+                        unreachable!("a check is done only with the tools it found")
+                    };
                     ToolCheck::Done {
                         tools: tools
                             .into_iter()
@@ -178,7 +181,7 @@ pub async fn add(
     )
     .fetch_one(&mut *tx)
     .await?;
-    jobs::ask_worker(&mut tx, organisation_id, worker_id, &Work::CheckTools).await?;
+    jobs::ask_worker(&mut tx, organisation_id, worker_id, None, &Work::CheckTools).await?;
     tx.commit().await?;
     Ok(token)
 }
@@ -218,7 +221,7 @@ pub async fn check(
     .fetch_one(&mut *tx)
     .await?;
     if !asked {
-        jobs::ask_worker(&mut tx, organisation_id, worker_id, &Work::CheckTools).await?;
+        jobs::ask_worker(&mut tx, organisation_id, worker_id, None, &Work::CheckTools).await?;
     }
     tx.commit().await?;
     Ok(())

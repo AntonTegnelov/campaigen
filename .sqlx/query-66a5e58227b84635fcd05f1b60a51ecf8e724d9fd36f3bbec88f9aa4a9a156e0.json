@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select work as \"work: Json<Work>\" from worker_jobs\n           where claim_id = $1 and claimed_by = $2 for update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "work: Json<Work>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "worker_jobs",
+            "name": "work"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "66a5e58227b84635fcd05f1b60a51ecf8e724d9fd36f3bbec88f9aa4a9a156e0"
+}

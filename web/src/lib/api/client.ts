@@ -54,6 +54,8 @@ import type { SwitchOrganisation } from './generated/SwitchOrganisation';
 import type { WorkerInput } from './generated/WorkerInput';
 import type { WorkerSummary } from './generated/WorkerSummary';
 import type { VideoSource } from './generated/VideoSource';
+import type { TranscriptInput } from './generated/TranscriptInput';
+import type { TranscriptPage } from './generated/TranscriptPage';
 
 export class ApiError extends Error {
 	constructor(
@@ -754,4 +756,31 @@ export function listVideoSources(organisationId: string): Promise<VideoSource[]>
 /** Forgets a video; the file on the worker's computer is not touched. */
 export function deleteVideoSource(organisationId: string, id: string): Promise<VideoSource[]> {
 	return sendJson('DELETE', organisationPath(organisationId, `/video-sources/${id}`));
+}
+
+/** Has the worker that has the video transcribe it; returns the videos. */
+export function startTranscript(
+	organisationId: string,
+	videoId: string,
+	input: TranscriptInput
+): Promise<VideoSource[]> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/video-sources/${videoId}/transcript`),
+		input
+	);
+}
+
+/** What is said from a moment on, or only the lines that contain `search`. */
+export function readTranscript(
+	organisationId: string,
+	videoId: string,
+	fromMs: number,
+	search: string
+): Promise<TranscriptPage> {
+	const query = new URLSearchParams({ from_ms: String(fromMs), search }).toString();
+	return sendJson(
+		'GET',
+		organisationPath(organisationId, `/video-sources/${videoId}/transcript?${query}`)
+	);
 }

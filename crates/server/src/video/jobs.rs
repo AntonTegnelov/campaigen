@@ -2,37 +2,45 @@
 //! it by its claim. A job whose worker has gone silent is claimed again,
 //! and fails after [`MAX_FRUITLESS_CLAIMS`] in a row that came to nothing.
 
-use campaigen_worker_api::{ClaimedJob, Report, SILENCE_LIMIT, Work};
+use campaigen_worker_api::{ClaimedJob, Outcome, Part, Report, SILENCE_LIMIT, Work};
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::transcripts;
 use super::workers::CurrentWorker;
 
 /// How many claims in a row may come to nothing before the job fails.
 pub const MAX_FRUITLESS_CLAIMS: i32 = 3;
 
-/// The worker does not hold the claim it reported on.
+/// Why a report was not taken in.
 #[derive(Debug, thiserror::Error)]
 pub enum ReportError {
     #[error("the worker does not hold this claim")]
     ClaimLost,
+    #[error("the report is about another kind of job")]
+    NotThisJob,
+    #[error("the part does not follow on what was sent before, or its words are not in order")]
+    InvalidPart,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
 
-/// Leaves a job for one worker.
+/// Leaves a job for one worker, about a video when it is about one.
 pub(super) async fn ask_worker(
     db: &mut PgConnection,
     organisation_id: Uuid,
     worker_id: Uuid,
+    source_id: Option<Uuid>,
     work: &Work,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "insert into worker_jobs (organisation_id, for_worker_id, work) values ($1, $2, $3)",
+        "insert into worker_jobs (organisation_id, for_worker_id, source_id, work)
+         values ($1, $2, $3, $4)",
         organisation_id,
         worker_id,
+        source_id,
         Json(work) as _
     )
     .execute(db)
@@ -91,54 +99,122 @@ pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJ
     )
     .fetch_optional(&mut *tx)
     .await?;
+    let Some(job) = claimed else {
+        tx.commit().await?;
+        return Ok(None);
+    };
+    let mut work = job.work.0;
+    if let Work::Transcribe {
+        source_id,
+        from_ms,
+        language,
+        ..
+    } = &mut work
+    {
+        let standing = transcripts::standing(&mut tx, *source_id).await?;
+        *from_ms = standing.done_ms;
+        *language = standing.language;
+    }
     tx.commit().await?;
-    Ok(claimed.map(|job| ClaimedJob {
+    Ok(Some(ClaimedJob {
         claim_id: job.claim_id,
-        work: job.work.0,
+        work,
     }))
 }
 
-/// Takes in what the worker says about the job it holds.
+/// Takes in what the worker says about the job it holds. A part of it that
+/// is done starts the count of fruitless claims over.
 pub async fn report(
     db: &PgPool,
     worker: CurrentWorker,
     claim_id: Uuid,
     report: Report,
 ) -> Result<(), ReportError> {
-    let (status, outcome, failure) = match report {
-        Report::Working => {
-            let heard = sqlx::query!(
-                "update worker_jobs set heard_at = now() where claim_id = $1 and claimed_by = $2",
-                claim_id,
-                worker.id
-            )
-            .execute(db)
-            .await?;
-            return held(heard.rows_affected());
-        }
-        Report::Done { outcome } => ("done", Some(Json(outcome)), None),
-        Report::Failed { reason } => ("failed", None, Some(reason)),
-    };
-    let ended = sqlx::query!(
-        "update worker_jobs
-         set status = $3, outcome = $4, failure = $5, ended_at = now(), claim_id = null,
-             claimed_by = null, heard_at = null
-         where claim_id = $1 and claimed_by = $2",
+    let mut tx = db.begin().await?;
+    let work = sqlx::query_scalar!(
+        r#"select work as "work: Json<Work>" from worker_jobs
+           where claim_id = $1 and claimed_by = $2 for update"#,
         claim_id,
-        worker.id,
+        worker.id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ReportError::ClaimLost)?
+    .0;
+    match report {
+        Report::Working => heard(&mut tx, claim_id, false).await?,
+        Report::Part {
+            part:
+                Part::Said {
+                    from_ms,
+                    to_ms,
+                    language,
+                    words,
+                },
+        } => {
+            let Work::Transcribe { source_id, .. } = work else {
+                return Err(ReportError::NotThisJob);
+            };
+            if !transcripts::keep_stretch(&mut tx, source_id, from_ms, to_ms, language, &words)
+                .await?
+            {
+                return Err(ReportError::InvalidPart);
+            }
+            heard(&mut tx, claim_id, true).await?;
+        }
+        Report::Done { outcome } => {
+            match (&work, &outcome) {
+                (Work::CheckTools, Outcome::Tools { .. }) => {}
+                (Work::Transcribe { source_id, .. }, Outcome::Transcribed) => {
+                    transcripts::finish(&mut tx, *source_id).await?;
+                }
+                _ => return Err(ReportError::NotThisJob),
+            }
+            end(&mut tx, claim_id, "done", Some(outcome), None).await?;
+        }
+        Report::Failed { reason } => {
+            end(&mut tx, claim_id, "failed", None, Some(reason)).await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn heard(
+    db: &mut PgConnection,
+    claim_id: Uuid,
+    with_progress: bool,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "update worker_jobs
+         set heard_at = now(), fruitless_claims = case when $2 then 0 else fruitless_claims end
+         where claim_id = $1",
+        claim_id,
+        with_progress
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+async fn end(
+    db: &mut PgConnection,
+    claim_id: Uuid,
+    status: &str,
+    outcome: Option<Outcome>,
+    failure: Option<String>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "update worker_jobs
+         set status = $2, outcome = $3, failure = $4, ended_at = now(), claim_id = null,
+             claimed_by = null, heard_at = null
+         where claim_id = $1",
+        claim_id,
         status,
-        outcome as _,
+        outcome.map(Json) as _,
         failure
     )
     .execute(db)
     .await?;
-    held(ended.rows_affected())
-}
-
-fn held(rows: u64) -> Result<(), ReportError> {
-    if rows == 0 {
-        Err(ReportError::ClaimLost)
-    } else {
-        Ok(())
-    }
+    Ok(())
 }
