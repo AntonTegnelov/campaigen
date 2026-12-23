@@ -3,6 +3,7 @@
 //! Google Ads as its first implementation.
 
 pub mod google_ads;
+pub mod spend;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -15,6 +16,9 @@ use uuid::Uuid;
 
 use crate::channels::connections::{ConnectionError, ConnectionStart};
 use crate::money::Currency;
+
+/// The platform's name, as the counterparty of what is spent on it.
+const PLATFORM_NAME: &str = "Google Ads";
 
 /// An ad account a member granted access to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,12 +33,19 @@ pub struct ConnectedAdAccount {
     pub grant: String,
 }
 
+/// One of an account's ad campaigns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdCampaign {
+    /// The platform's stable id for the ad campaign.
+    pub campaign_id: String,
+    pub name: String,
+}
+
 /// What one of an account's ad campaigns cost on one day.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DailyCost {
     /// The platform's stable id for the ad campaign.
     pub campaign_id: String,
-    pub campaign_name: String,
     /// In the account's time zone.
     pub day: Date,
     /// In millionths of the account's currency.
@@ -53,6 +64,9 @@ pub enum AdPlatformError {
 pub type AdConnectionFuture<'a> =
     Pin<Box<dyn Future<Output = Result<Vec<ConnectedAdAccount>, ConnectionError>> + Send + 'a>>;
 
+pub type AdCampaignsFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<Vec<AdCampaign>, AdPlatformError>> + Send + 'a>>;
+
 pub type DailyCostsFuture<'a> =
     Pin<Box<dyn Future<Output = Result<Vec<DailyCost>, AdPlatformError>> + Send + 'a>>;
 
@@ -66,6 +80,9 @@ pub trait AdPlatform: Send + Sync {
     /// Gives every account the consent reaches that can have spend, and at
     /// least one.
     fn finish_connection(&self, code: String, secret: String) -> AdConnectionFuture<'_>;
+
+    /// The account's ad campaigns, except deleted ones.
+    fn campaigns<'a>(&'a self, external_id: &'a str, grant: &'a str) -> AdCampaignsFuture<'a>;
 
     /// What each ad campaign of the account cost on each day from `from` to
     /// `until`, both included. A campaign without cost on a day may be left
@@ -91,6 +108,10 @@ impl AdPlatform for NoAdPlatform {
 
     fn finish_connection(&self, _code: String, _secret: String) -> AdConnectionFuture<'_> {
         Box::pin(async { Err(ConnectionError(NOT_CONFIGURED.to_owned())) })
+    }
+
+    fn campaigns<'a>(&'a self, _external_id: &'a str, _grant: &'a str) -> AdCampaignsFuture<'a> {
+        Box::pin(async { Err(AdPlatformError::Failed(NOT_CONFIGURED.to_owned())) })
     }
 
     fn daily_costs<'a>(
@@ -135,25 +156,55 @@ pub async fn accounts(
 }
 
 /// Connects the accounts to the organisation. Connecting an account the
-/// organisation has already replaces its access, name and currency.
+/// organisation has already replaces its access, name and currency. The
+/// platform becomes a party of the organisation with its first account.
 pub async fn connect_accounts(
     db: &PgPool,
     organisation_id: Uuid,
     accounts: &[ConnectedAdAccount],
 ) -> Result<(), sqlx::Error> {
     let mut tx = db.begin().await?;
+    // Two members connecting at once share the platform's party.
+    sqlx::query!(
+        "select id from organisations where id = $1 for update",
+        organisation_id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let known_party = sqlx::query_scalar!(
+        "select party_id from ad_accounts where organisation_id = $1 limit 1",
+        organisation_id
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let party_id = match known_party {
+        Some(party_id) => party_id,
+        None => {
+            sqlx::query_scalar!(
+                "insert into parties (organisation_id, kind, name) values ($1, 'company', $2)
+                 returning id",
+                organisation_id,
+                PLATFORM_NAME
+            )
+            .fetch_one(&mut *tx)
+            .await?
+        }
+    };
     for account in accounts {
         sqlx::query!(
-            "insert into ad_accounts (organisation_id, external_id, name, currency, access_grant)
-             values ($1, $2, $3, $4, $5)
+            "insert into ad_accounts
+                 (organisation_id, external_id, name, currency, access_grant, party_id)
+             values ($1, $2, $3, $4, $5, $6)
              on conflict (organisation_id, external_id)
              do update set name = excluded.name, currency = excluded.currency,
-                           access_grant = excluded.access_grant, needs_reconnect = false",
+                           access_grant = excluded.access_grant, needs_reconnect = false,
+                           read_due_at = now()",
             organisation_id,
             account.external_id,
             account.name,
             account.currency.as_str(),
-            account.grant
+            account.grant,
+            party_id
         )
         .execute(&mut *tx)
         .await?;

@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select brand_id, campaign_id, group_id, charged_from, read_through\n         from ad_campaigns where id = $1 for update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "brand_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "brand_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "campaign_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "campaign_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "group_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "charged_from",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "charged_from"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "read_through",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "read_through"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "1b4b8284bb1630dddd2d01956e1b1b4e7eb127937106b53d8648fae83e3cc447"
+}

@@ -1,0 +1,80 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select c.id, c.external_id, c.name, c.read_through,\n                  case when num_nonnulls(c.brand_id, c.campaign_id, c.group_id) = 1\n                       then c.charged_from end as charged_from,\n                  exists (select 1 from ledger_entries e\n                          where e.ad_campaign_id = c.id\n                            and e.occurred_on between $2 and $3) as \"may_be_revised!\"\n           from ad_campaigns c where c.ad_account_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "external_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "external_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "read_through",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "read_through"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "charged_from",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "may_be_revised!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "88ea8d05a74ec330852f42aa774535bd7c30d55a04c08638c373adedf96f86ed"
+}

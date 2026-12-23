@@ -1,25 +1,28 @@
+import currencyDecimals from '#lib/currency-decimals.json';
 import type { BudgetOverview } from '#lib/api/generated/BudgetOverview.ts';
 import type { CostCategory } from '#lib/api/generated/CostCategory.ts';
 import type { Money } from '#lib/api/generated/Money.ts';
 import type { Target } from '#lib/api/generated/Target.ts';
 
-/** How many decimals a currency's minor units have (2 for SEK, 0 for JPY). */
+/** The currencies whose minor units have other than two decimals, by ISO 4217. */
+const decimals = new Map<string, number>(Object.entries(currencyDecimals));
+
+/**
+ * How many decimals a currency's minor units have (2 for SEK, 0 for JPY).
+ * Browsers disagree about some currencies, so theirs are not used.
+ */
 export function fractionDigits(currency: string): number {
-	const digits = new Intl.NumberFormat(undefined, {
-		style: 'currency',
-		currency
-	}).resolvedOptions().maximumFractionDigits;
-	if (digits === undefined) {
-		throw new Error(`No decimals known for the currency ${currency}`);
-	}
-	return digits;
+	return decimals.get(currency) ?? 2;
 }
 
 export function formatMoney(money: Money): string {
 	const digits = fractionDigits(money.currency);
-	return new Intl.NumberFormat(undefined, { style: 'currency', currency: money.currency }).format(
-		money.amount_minor / 10 ** digits
-	);
+	return new Intl.NumberFormat(undefined, {
+		style: 'currency',
+		currency: money.currency,
+		minimumFractionDigits: digits,
+		maximumFractionDigits: digits
+	}).format(money.amount_minor / 10 ** digits);
 }
 
 /**

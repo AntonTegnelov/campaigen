@@ -168,7 +168,10 @@ async fn ledger_entries_count_as_spent_and_name_who_recorded_them(db: PgPool) {
         overview["brands"][0]["campaigns"][0]["totals"]["spent"],
         json!([money(40_000, "SEK")])
     );
-    assert_eq!(overview["entries"][0]["recorded_by"], "member@example.com");
+    assert_eq!(
+        overview["entries"][0]["source"],
+        json!({ "kind": "member", "email": "member@example.com" })
+    );
 }
 
 #[sqlx::test]

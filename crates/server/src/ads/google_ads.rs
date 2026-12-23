@@ -11,8 +11,8 @@ use time::macros::format_description;
 use url::Url;
 
 use super::{
-    AdConnectionFuture, AdPlatform, AdPlatformError, ConnectedAdAccount, DailyCost,
-    DailyCostsFuture,
+    AdCampaign, AdCampaignsFuture, AdConnectionFuture, AdPlatform, AdPlatformError,
+    ConnectedAdAccount, DailyCost, DailyCostsFuture,
 };
 use crate::channels::connections::{ConnectionError, ConnectionStart};
 use crate::channels::google_consent::{ConsentEndpoints, GoogleConsent};
@@ -170,9 +170,19 @@ struct CostRow {
 }
 
 #[derive(Deserialize)]
-struct Campaign {
+struct CampaignRow {
+    campaign: NamedCampaign,
+}
+
+#[derive(Deserialize)]
+struct NamedCampaign {
     id: String,
     name: String,
+}
+
+#[derive(Deserialize)]
+struct Campaign {
+    id: String,
 }
 
 #[derive(Deserialize)]
@@ -339,6 +349,22 @@ impl GoogleAds {
         from: Date,
         until: Date,
     ) -> Result<Vec<DailyCost>, AdPlatformError> {
+        // Dates are written year first, as the query language reads them.
+        let query = format!(
+            "SELECT campaign.id, segments.date, metrics.cost_micros \
+             FROM campaign WHERE segments.date BETWEEN '{from}' AND '{until}'"
+        );
+        let rows: Vec<CostRow> = self.read(external_id, grant, &query).await?;
+        rows.into_iter().map(daily_cost).collect()
+    }
+
+    /// Every row of a query about a connected account.
+    async fn read<T: DeserializeOwned>(
+        &self,
+        external_id: &str,
+        grant: &str,
+        query: &str,
+    ) -> Result<Vec<T>, AdPlatformError> {
         let access = Access::from_grant(grant);
         let token =
             self.consent
@@ -349,13 +375,7 @@ impl GoogleAds {
                     RefreshError::Revoked => AdPlatformError::Revoked,
                     RefreshError::Failed(reason) => AdPlatformError::Failed(reason),
                 })?;
-        // Dates are written year first, as the query language reads them.
-        let query = format!(
-            "SELECT campaign.id, campaign.name, segments.date, metrics.cost_micros \
-             FROM campaign WHERE segments.date BETWEEN '{from}' AND '{until}'"
-        );
-        let rows: Vec<CostRow> = self
-            .search(&token, external_id, access.manager, &query)
+        self.search(&token, external_id, access.manager, query)
             .await
             .map_err(|error| {
                 if error.is_lost_access() {
@@ -363,8 +383,7 @@ impl GoogleAds {
                 } else {
                     AdPlatformError::Failed(error.to_string())
                 }
-            })?;
-        rows.into_iter().map(daily_cost).collect()
+            })
     }
 }
 
@@ -409,7 +428,6 @@ fn daily_cost(row: CostRow) -> Result<DailyCost, AdPlatformError> {
             .parse()
             .map_err(|_| unreadable("the cost", &row.metrics.cost_micros))?,
         campaign_id: row.campaign.id,
-        campaign_name: row.campaign.name,
     })
 }
 
@@ -463,6 +481,26 @@ impl AdPlatform for GoogleAds {
         Box::pin(async move {
             let granted = self.consent.finish(&code, &secret).await?;
             self.reachable(&granted.access_token, &granted.grant).await
+        })
+    }
+
+    fn campaigns<'a>(&'a self, external_id: &'a str, grant: &'a str) -> AdCampaignsFuture<'a> {
+        Box::pin(async move {
+            let rows: Vec<CampaignRow> = self
+                .read(
+                    external_id,
+                    grant,
+                    "SELECT campaign.id, campaign.name FROM campaign \
+                     WHERE campaign.status != 'REMOVED'",
+                )
+                .await?;
+            Ok(rows
+                .into_iter()
+                .map(|CampaignRow { campaign }| AdCampaign {
+                    campaign_id: campaign.id,
+                    name: campaign.name,
+                })
+                .collect())
         })
     }
 

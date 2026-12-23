@@ -45,6 +45,25 @@ impl Currency {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// How many decimals the currency's minor units have, by ISO 4217. The
+    /// web app has the same list in `web/src/lib/currency-decimals.json`.
+    fn decimals(&self) -> u32 {
+        match self.as_str() {
+            "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF"
+            | "UGX" | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
+            "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
+            "CLF" | "UYW" => 4,
+            _ => 2,
+        }
+    }
+
+    /// An amount in millionths of the currency in its minor units, rounded
+    /// to the nearest, a half upwards.
+    pub(crate) fn minor_from_micros(&self, micros: i64) -> i64 {
+        let micros_per_minor = 10_i64.pow(6 - self.decimals());
+        (micros + micros_per_minor / 2).div_euclid(micros_per_minor)
+    }
 }
 
 impl TryFrom<String> for Currency {
@@ -108,8 +127,21 @@ impl Target {
         }
     }
 
+    /// Like [`Target::from_columns`], where no column is set when there is
+    /// no target.
+    pub(crate) fn from_optional_columns(
+        brand_id: Option<Uuid>,
+        campaign_id: Option<Uuid>,
+        group_id: Option<Uuid>,
+    ) -> Option<Self> {
+        match (brand_id, campaign_id, group_id) {
+            (None, None, None) => None,
+            _ => Some(Self::from_columns(brand_id, campaign_id, group_id)),
+        }
+    }
+
     /// The brand, campaign and group columns, exactly one of them set.
-    fn columns(self) -> (Option<Uuid>, Option<Uuid>, Option<Uuid>) {
+    pub(crate) fn columns(self) -> (Option<Uuid>, Option<Uuid>, Option<Uuid>) {
         match self {
             Self::Brand(id) => (Some(id), None, None),
             Self::Campaign(id) => (None, Some(id), None),
@@ -163,6 +195,40 @@ mod tests {
         assert!(Currency::parse("SEK").is_ok());
         for raw in ["sek", "SE", "SEKK", "S3K", "ÅÄÖ"] {
             assert_eq!(Currency::parse(raw), Err(InvalidCurrency), "{raw}");
+        }
+    }
+
+    #[test]
+    fn millionths_become_minor_units_of_the_currency() {
+        let minor =
+            |currency: &str, micros| Currency::parse(currency).unwrap().minor_from_micros(micros);
+
+        assert_eq!(minor("SEK", 12_340_000), 1_234);
+        assert_eq!(minor("SEK", 4_999), 0);
+        assert_eq!(minor("SEK", 5_000), 1);
+        assert_eq!(minor("JPY", 12_340_000), 12);
+        assert_eq!(minor("KWD", 1_234_500), 1_235);
+    }
+
+    #[test]
+    fn the_web_app_shows_every_currency_with_the_decimals_it_is_stored_with() {
+        let shown: BTreeMap<String, u32> = serde_json::from_str(include_str!(
+            "../../../../web/src/lib/currency-decimals.json"
+        ))
+        .unwrap();
+
+        let letters = || 'A'..='Z';
+        for code in letters()
+            .flat_map(|a| letters().map(move |b| (a, b)))
+            .flat_map(|(a, b)| letters().map(move |c| String::from_iter([a, b, c])))
+        {
+            let currency = Currency::parse(&code).unwrap();
+
+            assert_eq!(
+                currency.decimals(),
+                shown.get(&code).copied().unwrap_or(2),
+                "{code}"
+            );
         }
     }
 

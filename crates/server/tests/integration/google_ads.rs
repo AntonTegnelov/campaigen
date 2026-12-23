@@ -11,7 +11,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use campaigen_server::ads::google_ads::{GoogleAds, GoogleAdsEndpoints};
-use campaigen_server::ads::{AdPlatform, AdPlatformError, ConnectedAdAccount, DailyCost};
+use campaigen_server::ads::{
+    AdCampaign, AdPlatform, AdPlatformError, ConnectedAdAccount, DailyCost,
+};
 use campaigen_server::channels::connections::ConnectionError;
 use campaigen_server::channels::google_consent::ConsentEndpoints;
 use campaigen_server::channels::grant::{GrantKey, OAuthClient};
@@ -296,7 +298,7 @@ async fn costs_are_read_per_campaign_and_day_across_pages() {
     let grant = direct_grant(&platform).await;
     let row = |day: &str, micros: &str| {
         json!({
-            "campaign": { "resourceName": "customers/11/campaigns/5", "id": "5", "name": "Launch" },
+            "campaign": { "resourceName": "customers/11/campaigns/5", "id": "5" },
             "segments": { "date": day },
             "metrics": { "costMicros": micros }
         })
@@ -316,7 +318,6 @@ async fn costs_are_read_per_campaign_and_day_across_pages() {
 
     let cost = |day, cost_micros| DailyCost {
         campaign_id: "5".to_owned(),
-        campaign_name: "Launch".to_owned(),
         day,
         cost_micros,
     };
@@ -341,12 +342,39 @@ async fn costs_are_read_per_campaign_and_day_across_pages() {
 }
 
 #[tokio::test]
+async fn an_accounts_campaigns_are_listed_without_deleted_ones() {
+    let (google, platform) = start(direct()).await;
+    let grant = direct_grant(&platform).await;
+    google.lock().unwrap().answers.insert(
+        "11",
+        vec![page(json!({ "results": [
+            { "campaign": { "resourceName": "customers/11/campaigns/5", "id": "5", "name": "Launch" } }
+        ]}))],
+    );
+
+    let campaigns = platform.campaigns("11", &grant).await.unwrap();
+
+    assert_eq!(
+        campaigns,
+        [AdCampaign {
+            campaign_id: "5".to_owned(),
+            name: "Launch".to_owned()
+        }]
+    );
+    let google = google.lock().unwrap();
+    let query = google.searches.last().unwrap().body["query"]
+        .as_str()
+        .unwrap();
+    assert!(query.ends_with("campaign.status != 'REMOVED'"), "{query}");
+}
+
+#[tokio::test]
 async fn a_cost_google_leaves_out_is_zero() {
     let (google, platform) = start(direct()).await;
     let grant = direct_grant(&platform).await;
     let row = |metrics: Value| {
         let mut row = json!({
-            "campaign": { "id": "5", "name": "Launch" }, "segments": { "date": "2026-12-01" }
+            "campaign": { "id": "5" }, "segments": { "date": "2026-12-01" }
         });
         if !metrics.is_null() {
             row["metrics"] = metrics;

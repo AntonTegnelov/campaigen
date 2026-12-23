@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
+use crate::ads::spend::AdCampaignError;
 use crate::channels::ChannelsError;
 use crate::channels::discord::PasteError;
 use crate::channels::drafts::DraftsError;
@@ -206,7 +207,7 @@ impl From<ContactsError> for AppError {
                 Self::Conflict("That address or handle is already on a contact.")
             }
             ContactsError::InUse => Self::Conflict(
-                "This contact cannot be deleted while it has contracts or recorded spend.",
+                "This contact cannot be deleted while it has contracts, recorded spend or connected ad accounts.",
             ),
             ContactsError::Database(error) => Self::Database(error),
         }
@@ -221,6 +222,16 @@ impl From<ConfirmError> for AppError {
                 Self::Conflict("The streams no longer propose anything for this deliverable.")
             }
             ConfirmError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<AdCampaignError> for AppError {
+    fn from(error: AdCampaignError) -> Self {
+        match error {
+            AdCampaignError::NotFound => Self::NotFound,
+            AdCampaignError::ChargedFromTooEarly => Self::Invalid(error.to_string()),
+            AdCampaignError::Database(error) => Self::Database(error),
         }
     }
 }

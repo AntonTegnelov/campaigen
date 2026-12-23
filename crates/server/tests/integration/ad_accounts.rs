@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use crate::support::{Member, Providers, cookie_value};
 use axum::http::StatusCode;
-use campaigen_server::ads::{AdConnectionFuture, AdPlatform, ConnectedAdAccount, DailyCostsFuture};
+use campaigen_server::ads::{
+    AdCampaignsFuture, AdConnectionFuture, AdPlatform, ConnectedAdAccount, DailyCostsFuture,
+};
 use campaigen_server::channels::connections::{ConnectionError, ConnectionStart};
 use campaigen_server::money::Currency;
 use serde_json::{Value, json};
@@ -40,6 +42,10 @@ impl AdPlatform for ConsentingPlatform {
                 })
                 .collect())
         })
+    }
+
+    fn campaigns<'a>(&'a self, _external_id: &'a str, _grant: &'a str) -> AdCampaignsFuture<'a> {
+        unreachable!("connecting reads no campaigns")
     }
 
     fn daily_costs<'a>(

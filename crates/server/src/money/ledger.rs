@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use sqlx::error::ErrorKind;
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::{Date, OffsetDateTime};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -57,6 +57,20 @@ impl CostCategory {
     }
 }
 
+/// Where an entry comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum EntrySource {
+    Member {
+        email: String,
+    },
+    /// Read from the cost of an ad campaign on the ad platform.
+    AdAccount {
+        name: String,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct LedgerEntry {
@@ -80,8 +94,7 @@ pub struct LedgerEntry {
     #[serde(with = "time::serde::rfc3339")]
     #[ts(type = "string")]
     pub recorded_at: OffsetDateTime,
-    /// The email of the person who recorded the entry.
-    pub recorded_by: String,
+    pub source: EntrySource,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -115,7 +128,8 @@ struct LedgerEntryRow {
     corrects_entry_id: Option<Uuid>,
     corrected_by_entry_id: Option<Uuid>,
     recorded_at: OffsetDateTime,
-    recorded_by: String,
+    member: Option<String>,
+    ad_account: Option<String>,
 }
 
 impl From<LedgerEntryRow> for LedgerEntry {
@@ -135,7 +149,11 @@ impl From<LedgerEntryRow> for LedgerEntry {
             corrects_entry_id: row.corrects_entry_id,
             corrected_by_entry_id: row.corrected_by_entry_id,
             recorded_at: row.recorded_at,
-            recorded_by: row.recorded_by,
+            source: match (row.member, row.ad_account) {
+                (Some(email), None) => EntrySource::Member { email },
+                (None, Some(name)) => EntrySource::AdAccount { name },
+                _ => unreachable!("a check constraint keeps one source per entry"),
+            },
         }
     }
 }
@@ -147,16 +165,19 @@ pub async fn list(
 ) -> Result<Vec<LedgerEntry>, sqlx::Error> {
     let rows = sqlx::query_as!(
         LedgerEntryRow,
-        "select e.id, e.brand_id, e.campaign_id, e.group_id, e.occurred_on, e.amount_minor,
+        r#"select e.id, e.brand_id, e.campaign_id, e.group_id, e.occurred_on, e.amount_minor,
                 e.currency, e.counterparty, e.party_id, e.category, e.description,
                 e.corrects_entry_id,
                 (select c.id from ledger_entries c
                  where c.corrects_entry_id = e.id
                  order by c.recorded_at limit 1) as corrected_by_entry_id,
-                e.recorded_at, u.email as recorded_by
-         from ledger_entries e join users u on u.id = e.recorded_by
+                e.recorded_at, u.email as "member?", a.name as "ad_account?"
+         from ledger_entries e
+         left join users u on u.id = e.recorded_by
+         left join ad_campaigns c on c.id = e.ad_campaign_id
+         left join ad_accounts a on a.id = c.ad_account_id
          where e.organisation_id = $1
-         order by e.occurred_on desc, e.recorded_at desc",
+         order by e.occurred_on desc, e.recorded_at desc"#,
         organisation_id
     )
     .fetch_all(db)
@@ -179,7 +200,8 @@ pub async fn record(
     }
     if let Some(corrected_id) = input.corrects_entry_id {
         let corrected = sqlx::query!(
-            "select currency, brand_id, campaign_id, group_id, party_id from ledger_entries
+            "select currency, brand_id, campaign_id, group_id, party_id, ad_campaign_id
+             from ledger_entries
              where organisation_id = $1 and id = $2",
             organisation_id,
             corrected_id
@@ -187,6 +209,11 @@ pub async fn record(
         .fetch_optional(db)
         .await?
         .ok_or(MoneyError::NotFound)?;
+        if corrected.ad_campaign_id.is_some() {
+            return Err(MoneyError::InvalidCorrection(
+                "spend read from an ad account follows the ad platform and is not corrected by hand",
+            ));
+        }
         if corrected.currency != input.amount.currency.as_str() {
             return Err(MoneyError::InvalidCorrection(
                 "a correction uses the currency of the entry it corrects",
@@ -242,6 +269,98 @@ pub async fn record(
             unknown_reference_or_database(error)
         }
     })
+}
+
+/// What an ad campaign cost on a day, as its platform says now.
+pub(crate) struct AdSpend<'a> {
+    pub organisation_id: Uuid,
+    pub ad_campaign_id: Uuid,
+    /// What the day is charged to when it is not in the ledger yet; none
+    /// when only a recorded day is corrected.
+    pub target: Option<Target>,
+    pub day: Date,
+    pub amount_minor: i64,
+    pub currency: &'a Currency,
+    pub counterparty: &'a str,
+    pub party_id: Uuid,
+    pub description: &'a str,
+}
+
+/// The days from `from` to `until` with entries for the ad campaign.
+pub(crate) async fn ad_spend_days(
+    db: &mut PgConnection,
+    ad_campaign_id: Uuid,
+    from: Date,
+    until: Date,
+) -> Result<Vec<Date>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "select distinct occurred_on from ledger_entries
+         where ad_campaign_id = $1 and occurred_on between $2 and $3",
+        ad_campaign_id,
+        from,
+        until
+    )
+    .fetch_all(db)
+    .await
+}
+
+/// Makes the ledger say what the ad campaign cost on the day: with a first
+/// entry, or with a correction of the day's newest entry for the difference,
+/// charged to what that entry was charged to. Returns whether an entry was
+/// made.
+pub(crate) async fn record_ad_spend(
+    db: &mut PgConnection,
+    spend: &AdSpend<'_>,
+) -> Result<bool, sqlx::Error> {
+    let recorded = sqlx::query!(
+        "select e.id, e.amount_minor, e.brand_id, e.campaign_id, e.group_id,
+                not exists (select 1 from ledger_entries c
+                            where c.corrects_entry_id = e.id) as \"newest!\"
+         from ledger_entries e where e.ad_campaign_id = $1 and e.occurred_on = $2",
+        spend.ad_campaign_id,
+        spend.day
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    let sum: i64 = recorded.iter().map(|entry| entry.amount_minor).sum();
+    let difference = spend.amount_minor - sum;
+    if difference == 0 {
+        return Ok(false);
+    }
+    let newest = recorded.iter().find(|entry| entry.newest);
+    let target = newest.map_or(spend.target, |entry| {
+        Some(Target::from_columns(
+            entry.brand_id,
+            entry.campaign_id,
+            entry.group_id,
+        ))
+    });
+    let Some((brand_id, campaign_id, group_id)) = target.map(Target::columns) else {
+        return Ok(false);
+    };
+    sqlx::query!(
+        "insert into ledger_entries
+             (organisation_id, brand_id, campaign_id, group_id, occurred_on, amount_minor,
+              currency, counterparty, party_id, category, description, corrects_entry_id,
+              ad_campaign_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+        spend.organisation_id,
+        brand_id,
+        campaign_id,
+        group_id,
+        spend.day,
+        difference,
+        spend.currency.as_str(),
+        spend.counterparty,
+        spend.party_id,
+        CostCategory::Advertising.as_str(),
+        spend.description,
+        newest.map(|entry| entry.id),
+        spend.ad_campaign_id
+    )
+    .execute(db)
+    .await?;
+    Ok(true)
 }
 
 #[cfg(test)]

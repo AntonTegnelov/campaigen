@@ -20,6 +20,7 @@
 	import type { Party } from '#lib/api/generated/Party.ts';
 	import type { Totals } from '#lib/api/generated/Totals.ts';
 	import { categoryLabel, formatMoney, targetKey, targetOptions } from '#lib/money.ts';
+	import AdCampaigns from '#lib/money/AdCampaigns.svelte';
 	import BudgetLineForm from '#lib/money/BudgetLineForm.svelte';
 	import LedgerEntryForm from '#lib/money/LedgerEntryForm.svelte';
 	import { formatDate } from '#lib/planning/timing.ts';
@@ -31,6 +32,7 @@
 	type Editing = { kind: 'new-line' } | { kind: 'line'; id: string } | { kind: 'new-entry' } | null;
 
 	let overview: BudgetOverview | null = $state(null);
+	let hasAdAccounts = $state(false);
 	/** The contacts a ledger entry can name. */
 	let parties: Party[] = $state([]);
 	let editing: Editing = $state(null);
@@ -158,12 +160,17 @@
 		connectPath="/ads/connect"
 		outcomeParameter="ads"
 		grantHint="Grant managing Google Ads campaigns, with a Google account that has access to an active Google Ads account"
-		load={async (organisationId: string) =>
-			(await listAdAccounts(organisationId)).map((account) => ({
+		load={async (organisationId: string) => {
+			const accounts = await listAdAccounts(organisationId);
+			if (organisationId === params.organisation) {
+				hasAdAccounts = accounts.length > 0;
+			}
+			return accounts.map((account) => ({
 				id: account.id,
 				name: `${account.name} (${account.external_id}, ${account.currency})`,
 				needs_reconnect: account.needs_reconnect
-			}))}
+			}));
+		}}
 	/>
 
 	{#if error}
@@ -272,6 +279,17 @@
 			{/if}
 		</section>
 
+		{#if hasAdAccounts}
+			<section>
+				<h2>Ad campaigns</h2>
+				<p class="muted">
+					The cost of an ad campaign charged to a brand, campaign or group is read into the ledger
+					once a day, up to the day before.
+				</p>
+				<AdCampaigns organisationId={organisation.id} {targets} />
+			</section>
+		{/if}
+
 		<section>
 			<h2>Ledger</h2>
 			<p class="muted">
@@ -305,14 +323,18 @@
 									{#if entry.description}
 										<div>{entry.description}</div>
 									{/if}
-									<div class="muted small">Recorded by {entry.recorded_by}</div>
+									<div class="muted small">
+										{entry.source.kind === 'member'
+											? `Recorded by ${entry.source.email}`
+											: `Read from the ad account ${entry.source.name}`}
+									</div>
 								</div>
 								<div class="row-actions">
 									{#if entry.corrects_entry_id !== null}
 										<span class="muted">Correction</span>
 									{:else if entry.corrected_by_entry_id !== null}
 										<span class="muted">Corrected</span>
-									{:else}
+									{:else if entry.source.kind === 'member'}
 										<button
 											type="button"
 											class="link"

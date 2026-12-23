@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use campaigen_server::accounts::{self, Email};
 use campaigen_server::ads::google_ads::{GoogleAds, GoogleAdsEndpoints};
-use campaigen_server::ads::{AdPlatform, NoAdPlatform};
+use campaigen_server::ads::{AdPlatform, NoAdPlatform, spend};
 use campaigen_server::agents::PlanningAgent;
 use campaigen_server::agents::claude::ClaudeAgent;
 use campaigen_server::agents::run;
@@ -179,7 +179,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
     start_youtube_scanning(&db, &http, args.youtube_api_key.clone());
     let store: Arc<dyn ObjectStore> = Arc::new(LocalDirectory::new(args.object_dir.clone()));
     start_clipping(&db, &store, args.yt_dlp.clone());
-    let ads = ad_platform(&http, &args)?;
+    let ads = ad_platform(&db, &http, &args)?;
     let twitch: Arc<dyn TwitchProvider> = if let (Some(key), Some(id), Some(secret)) = (
         &args.grant_key,
         args.twitch_client_id,
@@ -276,13 +276,17 @@ fn stream_directory(http: &reqwest::Client, args: &ServeArgs) -> Option<Arc<dyn 
 }
 
 /// Google Ads, through the OAuth client members sign in with, when the
-/// server has a grant key.
-fn ad_platform(http: &reqwest::Client, args: &ServeArgs) -> Result<Arc<dyn AdPlatform>, CliError> {
+/// server has a grant key. Its accounts' spend is then kept read.
+fn ad_platform(
+    db: &PgPool,
+    http: &reqwest::Client,
+    args: &ServeArgs,
+) -> Result<Arc<dyn AdPlatform>, CliError> {
     let Some(key) = &args.grant_key else {
         tracing::warn!("GRANT_KEY is not set: no Google Ads account can be connected");
         return Ok(Arc::new(NoAdPlatform));
     };
-    Ok(Arc::new(GoogleAds::new(
+    let google: Arc<dyn AdPlatform> = Arc::new(GoogleAds::new(
         http.clone(),
         GoogleAdsEndpoints::google(),
         OAuthClient {
@@ -291,7 +295,9 @@ fn ad_platform(http: &reqwest::Client, args: &ServeArgs) -> Result<Arc<dyn AdPla
             redirect_url: args.public_url.join("/ads/callback")?,
         },
         GrantKey::from_base64(key)?,
-    )))
+    ));
+    tokio::spawn(spend::keep_spend_read(db.clone(), Arc::clone(&google)));
+    Ok(google)
 }
 
 /// Scans YouTube once a day, when the server has a YouTube Data API key.
