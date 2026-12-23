@@ -11,6 +11,7 @@ mod money;
 mod planning;
 mod tasks;
 mod timeline;
+mod videos;
 
 use axum::extract::{FromRequest, FromRequestParts, RawPathParams, Request, State};
 use axum::http::request::Parts;
@@ -35,6 +36,7 @@ pub fn router() -> Router<AppState> {
             put(switch_organisation),
         )
         .merge(connections::router())
+        .merge(videos::worker_router())
         .nest(
             "/api/v1/organisations/{organisation_id}",
             planning::router()
@@ -45,7 +47,8 @@ pub fn router() -> Router<AppState> {
                 .merge(discovery::router())
                 .merge(money::router())
                 .merge(tasks::router())
-                .merge(timeline::router()),
+                .merge(timeline::router())
+                .merge(videos::router()),
         )
 }
 

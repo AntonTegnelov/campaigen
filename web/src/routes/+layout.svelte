@@ -107,6 +107,9 @@
 				<a href={resolve('/o/[organisation]/contracts', { organisation: page.params.organisation })}
 					>Contracts</a
 				>
+				<a href={resolve('/o/[organisation]/videos', { organisation: page.params.organisation })}
+					>Videos</a
+				>
 			</nav>
 		{/if}
 		<span class="spacer"></span>

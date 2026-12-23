@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select w.id, w.name, w.last_seen_at, j.status as \"status?\",\n                  j.outcome as \"outcome?: Json<Outcome>\", j.failure as \"failure?\"\n           from workers w\n           left join lateral (select status, outcome, failure from worker_jobs\n                              where for_worker_id = w.id and work->>'kind' = 'check_tools'\n                              order by created_at desc limit 1) j on true\n           where w.organisation_id = $1\n           order by w.name, w.created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "workers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "last_seen_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "workers",
+            "name": "last_seen_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "status?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worker_jobs",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "outcome?: Json<Outcome>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "worker_jobs",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "failure?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worker_jobs",
+            "name": "failure"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "ffa38cc19e811b1ccd1b302b227592272d00178813d5c6d67812edac64e14174"
+}

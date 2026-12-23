@@ -21,3 +21,4 @@ pub mod planning;
 pub mod storage;
 pub mod text;
 pub mod verification;
+pub mod video;

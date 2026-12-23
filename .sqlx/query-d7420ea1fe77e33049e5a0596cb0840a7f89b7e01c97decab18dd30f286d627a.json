@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update worker_jobs\n         set status = 'waiting', claim_id = null, claimed_by = null, heard_at = null\n         where claimed_by = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d7420ea1fe77e33049e5a0596cb0840a7f89b7e01c97decab18dd30f286d627a"
+}

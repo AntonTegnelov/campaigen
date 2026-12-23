@@ -26,7 +26,7 @@ pub struct CurrentSession {
     pub active_organisation_id: Option<Uuid>,
 }
 
-fn hash_token(token: &str) -> Vec<u8> {
+pub(crate) fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 

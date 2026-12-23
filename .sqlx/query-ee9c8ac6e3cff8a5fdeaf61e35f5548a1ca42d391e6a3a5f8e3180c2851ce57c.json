@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select exists (select 1 from worker_jobs\n                          where for_worker_id = $1 and work->>'kind' = 'check_tools'\n                            and status in ('waiting', 'claimed')) as \"asked!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "asked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ee9c8ac6e3cff8a5fdeaf61e35f5548a1ca42d391e6a3a5f8e3180c2851ce57c"
+}
