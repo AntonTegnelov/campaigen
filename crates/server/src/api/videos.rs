@@ -1,6 +1,6 @@
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
@@ -10,7 +10,7 @@ use serde::Deserialize;
 use tokio_util::io::StreamReader;
 use uuid::Uuid;
 
-use super::{ItemPath, JsonBody, MemberOf, WantedPart, mp4};
+use super::{ItemPath, JsonBody, MemberOf, asked_part, mp4};
 use crate::app::AppState;
 use crate::auth::CurrentSession;
 use crate::error::AppError;
@@ -301,8 +301,9 @@ async fn short_video(
     State(state): State<AppState>,
     MemberOf(organisation_id): MemberOf,
     Path(ItemPath { id }): Path<ItemPath>,
-    WantedPart(part): WantedPart,
+    headers: HeaderMap,
 ) -> Result<Response, AppError> {
+    let part = asked_part(&headers);
     let video = shorts::open(&state.db, state.store.as_ref(), organisation_id, id, part).await?;
     Ok(mp4(video, part))
 }

@@ -13,12 +13,10 @@ mod tasks;
 mod timeline;
 mod videos;
 
-use std::convert::Infallible;
-
 use axum::body::Body;
 use axum::extract::{FromRequest, FromRequestParts, RawPathParams, Request, State};
 use axum::http::request::Parts;
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
 use axum::{Json, Router};
@@ -60,20 +58,12 @@ pub fn router() -> Router<AppState> {
 
 /// The part of a file a request asks for in its `Range` header. Players ask
 /// for parts to jump in a video, and Safari plays none without.
-struct WantedPart(Part);
-
-impl<S: Sync> FromRequestParts<S> for WantedPart {
-    type Rejection = Infallible;
-
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
-        let range = parts.headers.get(header::RANGE);
-        Ok(Self(
-            range
-                .and_then(|range| range.to_str().ok())
-                .and_then(part_in)
-                .unwrap_or(Part::Whole),
-        ))
-    }
+fn asked_part(headers: &HeaderMap) -> Part {
+    headers
+        .get(header::RANGE)
+        .and_then(|range| range.to_str().ok())
+        .and_then(part_in)
+        .unwrap_or(Part::Whole)
 }
 
 /// The part a `Range` header names. Several at once, and what is no range,

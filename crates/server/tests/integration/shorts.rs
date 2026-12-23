@@ -184,7 +184,7 @@ async fn a_player_gets_the_part_of_a_short_it_asks_for(db: PgPool) {
     let member = &approved.studio.member;
     let (middle, of_middle, brand) = member.part_of(&uri, "bytes=4-7").await;
     let (end, of_end, rest) = member.part_of(&uri, "bytes=-2").await;
-    let (outside, of_outside, _) = member.part_of(&uri, "bytes=5000-").await;
+    let (outside, of_outside, _) = member.part_of(&uri, "bytes=9999999999999999999-").await;
 
     assert_eq!(middle, StatusCode::PARTIAL_CONTENT);
     assert_eq!(

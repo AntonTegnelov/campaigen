@@ -28,7 +28,7 @@ pub enum Part {
 
 impl Part {
     /// Where the part starts in an object of `size` bytes and how long it
-    /// is: nothing when it lies outside.
+    /// is: at its end, and nothing, when it lies outside.
     #[must_use]
     pub fn within(self, size: u64) -> (u64, u64) {
         let (from, to) = match self {
@@ -39,6 +39,7 @@ impl Part {
             ),
             Self::Last(count) => (size.saturating_sub(count), size),
         };
+        let from = from.min(size);
         (from, to.saturating_sub(from))
     }
 }
@@ -79,6 +80,7 @@ mod tests {
             (Part::From(90, Some(500)), (90, 10)),
             (Part::From(90, Some(u64::MAX)), (90, 10)),
             (Part::From(100, None), (100, 0)),
+            (Part::From(u64::MAX, None), (100, 0)),
             (Part::Last(30), (70, 30)),
             (Part::Last(500), (0, 100)),
         ] {

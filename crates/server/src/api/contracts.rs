@@ -1,12 +1,12 @@
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{ItemPath, JsonBody, MemberOf, WantedPart, mp4};
+use super::{ItemPath, JsonBody, MemberOf, asked_part, mp4};
 use crate::app::AppState;
 use crate::attention::{self, Attention};
 use crate::clips::{self, EvidenceClip};
@@ -84,8 +84,9 @@ async fn clip_video(
     State(state): State<AppState>,
     MemberOf(organisation_id): MemberOf,
     Path(ItemPath { id }): Path<ItemPath>,
-    WantedPart(part): WantedPart,
+    headers: HeaderMap,
 ) -> Result<Response, AppError> {
+    let part = asked_part(&headers);
     let clip = clips::open(&state.db, state.store.as_ref(), organisation_id, id, part).await?;
     Ok(mp4(clip, part))
 }
