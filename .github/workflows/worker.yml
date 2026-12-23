@@ -1,17 +1,11 @@
 name: Worker on Windows
 
 # The worker runs on team members' own machines, Windows among them. Its
-# Linux build and tests are part of CI; Windows minutes cost double, so this
-# runs only when the worker can have changed.
+# Linux build and tests are part of CI. Our own runner is not Windows, so this
+# needs GitHub's machines, which are paid for; it runs only when started by
+# hand while billing there does not work.
 on:
-  pull_request:
-    paths:
-      - crates/worker/**
-      - crates/worker-api/**
-      - Cargo.toml
-      - Cargo.lock
-      - mise.toml
-      - .github/workflows/worker.yml
+  workflow_dispatch:
 
 permissions:
   contents: read

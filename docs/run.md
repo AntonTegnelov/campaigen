@@ -52,7 +52,7 @@ The usual place is the `campaigen` container: Debian, toolchains from `mise.toml
 
 ## GitHub and CI
 
-GitHub Actions runs `.github/workflows/ci.yml` on every pull request and on `develop`: every check in "How to run" except the headless browser look, on our own runner (`[self-hosted, home]`). The jobs have no root there, so a system package they need is installed on that machine by whoever runs it, never by the workflow. A pull request is merged only when `gh pr checks <number>` passes on its last commit; read a failure with `gh run view --log-failed`. If GitHub itself is unreachable, keep committing locally, retry later in the run, and do not stop.
+GitHub Actions runs `.github/workflows/ci.yml` on every pull request and on `develop`: every check in "How to run" except the headless browser look, on our own runner (`[self-hosted, home]`). The jobs have no root there, so a system package they need is installed on that machine by whoever runs it, never by the workflow. A pull request is merged only when `gh pr checks <number>` passes on its last commit; read a failure with `gh run view --log-failed`. Nothing checks the worker on Windows automatically: `.github/workflows/worker.yml` does it on GitHub's own machines, started by hand (possible once the file is on `main`), and goes back to running on worker pull requests once billing there works. If GitHub itself is unreachable, keep committing locally, retry later in the run, and do not stop.
 
 ## When the environment gets in the way
 
