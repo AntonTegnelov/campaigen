@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select c.source_id, t.finished_at is not null as \"transcribed!\"\n           from video_cuts c left join transcripts t on t.source_id = c.source_id\n           where c.organisation_id = $1 and c.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_cuts",
+            "name": "source_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "transcribed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "cf3a669b6d7aaa7145ff55ca291830233d91d86d87cfd0a83506695e443a1263"
+}

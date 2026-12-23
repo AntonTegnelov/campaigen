@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select c.source_id, s.organisation_id, b.name as brand, s.name as video, s.duration_ms,\n                c.done_ms\n         from cut_searches c\n         join video_sources s on s.id = c.source_id\n         join brands b on b.id = s.brand_id\n         where c.status = 'waiting'\n         order by c.asked_at limit 1",
+  "query": "select c.source_id, s.organisation_id, b.name as brand, s.name as video, s.duration_ms,\n                c.done_ms\n         from cut_searches c\n         join video_sources s on s.id = c.source_id\n         join brands b on b.id = s.brand_id\n         join transcripts t on t.source_id = s.id\n         where c.status = 'waiting' and t.finished_at is not null\n         order by c.asked_at limit 1",
   "describe": {
     "columns": [
       {
@@ -82,5 +82,5 @@
       false
     ]
   },
-  "hash": "fcfa326a5d7cadf85ea6262a9318d4ff6e869e82131fa7510e25ab1aa35dee1d"
+  "hash": "d8371ed81892907ff57da0a43ae35a770036343bd46f8ceac765efea54757f2b"
 }

@@ -15,7 +15,7 @@
 
 	let { organisationId, videoId, durationMs }: Props = $props();
 
-	let board: CutBoard | null = $state(null);
+	let board = $state<CutBoard | null>(null);
 	let editing: string | null = $state(null);
 	let busy = $state(false);
 	let error: string | null = $state(null);
@@ -100,7 +100,9 @@
 			{:else if board.search.state.kind === 'stopped'}
 				Looking for moments stopped at {clock(board.search.done_ms)}: {board.search.state.reason}
 			{:else}
-				The whole transcript was read.
+				The whole transcript was read{board.search.skipped_ms > 0
+					? `, except ${clock(board.search.skipped_ms)} the language model declined to read`
+					: ''}.
 			{/if}
 		</p>
 		{#if working}

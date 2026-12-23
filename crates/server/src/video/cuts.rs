@@ -39,6 +39,8 @@ pub struct SaidLine {
     pub from_ms: i64,
     pub to_ms: i64,
     pub text: String,
+    /// Whether it is in a cut there is, also a declined one.
+    pub taken: bool,
 }
 
 /// A window of a video's transcript to find cuts in.
@@ -118,6 +120,9 @@ pub struct CutSearch {
     /// How much of the video was read.
     #[ts(type = "number")]
     pub done_ms: i64,
+    /// How much of it the language model declined to read.
+    #[ts(type = "number")]
+    pub skipped_ms: i64,
     pub state: CutSearchState,
 }
 
@@ -170,6 +175,9 @@ pub enum CutsError {
     InvalidLength,
     #[error("the cuts are being looked for")]
     AlreadyWorking,
+    /// Only a cut nobody has decided on can be changed.
+    #[error("the cut was approved or declined")]
+    Decided,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -195,6 +203,8 @@ pub async fn search(db: &PgPool, organisation_id: Uuid, source_id: Uuid) -> Resu
          on conflict (source_id) do update
          set done_ms = case when cut_searches.status = 'stopped' then cut_searches.done_ms
                             else 0 end,
+             skipped_ms = case when cut_searches.status = 'stopped'
+                               then cut_searches.skipped_ms else 0 end,
              status = 'waiting', failure = null, asked_at = now()
          where cut_searches.status <> 'waiting'",
         source_id
@@ -214,7 +224,7 @@ pub async fn board(
     source_id: Uuid,
 ) -> Result<CutBoard, CutsError> {
     let search = sqlx::query!(
-        r#"select c.done_ms as "done_ms?", c.status as "status?", c.failure as "failure?"
+        r#"select c.done_ms as "done_ms?", c.skipped_ms as "skipped_ms?", c.status as "status?", c.failure as "failure?"
            from video_sources s left join cut_searches c on c.source_id = s.id
            where s.organisation_id = $1 and s.id = $2"#,
         organisation_id,
@@ -247,7 +257,11 @@ pub async fn board(
                 (_, Some(reason)) => CutSearchState::Stopped { reason },
                 (other, None) => unreachable!("a search {other} without a reason"),
             };
-            CutSearch { done_ms, state }
+            CutSearch {
+                done_ms,
+                skipped_ms: search.skipped_ms.unwrap_or_default(),
+                state,
+            }
         }),
         cuts: cuts
             .into_iter()
@@ -264,8 +278,8 @@ pub async fn board(
     })
 }
 
-/// Changes a cut's title and ends, which move to the nearest words; returns
-/// its video.
+/// Changes the title and ends of a cut nobody has decided on; the ends move
+/// to the nearest words. Returns its video.
 ///
 /// # Panics
 ///
@@ -276,14 +290,20 @@ pub async fn update(
     id: Uuid,
     input: &CutInput,
 ) -> Result<Uuid, CutsError> {
-    let source_id = sqlx::query_scalar!(
-        "select source_id from video_cuts where organisation_id = $1 and id = $2",
+    let cut = sqlx::query!(
+        r#"select c.source_id, t.finished_at is not null as "transcribed!"
+           from video_cuts c left join transcripts t on t.source_id = c.source_id
+           where c.organisation_id = $1 and c.id = $2"#,
         organisation_id,
         id
     )
     .fetch_optional(db)
     .await?
     .ok_or(CutsError::NotFound)?;
+    if !cut.transcribed {
+        return Err(CutsError::NoTranscript);
+    }
+    let source_id = cut.source_id;
     let words: Vec<Word> = sqlx::query_scalar!(
         r#"select words as "words: Json<Vec<Word>>" from transcript_lines
            where source_id = $1 order by from_ms, position"#,
@@ -299,15 +319,16 @@ pub async fn update(
             .iter()
             .map(|word| i64::try_from(end(word)).expect("it is within the video"))
             .min_by_key(|moment| moment.abs_diff(wanted))
-            .unwrap_or(wanted)
+            .ok_or(CutsError::NoTranscript)
     };
-    let from_ms = nearest(input.from_ms, |word| word.from_ms);
-    let to_ms = nearest(input.to_ms, |word| word.to_ms);
-    if !ALLOWED_MS.contains(&(to_ms - from_ms)) || from_ms < 0 {
+    let from_ms = nearest(input.from_ms, |word| word.from_ms)?;
+    let to_ms = nearest(input.to_ms, |word| word.to_ms)?;
+    if !ALLOWED_MS.contains(&(to_ms - from_ms)) {
         return Err(CutsError::InvalidLength);
     }
-    sqlx::query!(
-        "update video_cuts set title = $2, from_ms = $3, to_ms = $4 where id = $1",
+    let changed = sqlx::query!(
+        "update video_cuts set title = $2, from_ms = $3, to_ms = $4
+         where id = $1 and status = 'proposed'",
         id,
         input.title.as_str(),
         from_ms,
@@ -315,6 +336,9 @@ pub async fn update(
     )
     .execute(db)
     .await?;
+    if changed.rows_affected() == 0 {
+        return Err(CutsError::Decided);
+    }
     Ok(source_id)
 }
 
@@ -355,7 +379,8 @@ struct WaitingSearch {
 }
 
 /// Goes through every search that waits, window by window. One the finder
-/// fails at is stopped with the reason, until a member asks again. Returns
+/// fails at is stopped with the reason, until a member asks again; a window
+/// it declines to read is skipped, since it would decline it again. Returns
 /// how many cuts were proposed.
 ///
 /// # Errors
@@ -370,7 +395,8 @@ pub async fn work_on_searches(db: &PgPool, finder: &dyn CutFinder) -> Result<usi
          from cut_searches c
          join video_sources s on s.id = c.source_id
          join brands b on b.id = s.brand_id
-         where c.status = 'waiting'
+         join transcripts t on t.source_id = s.id
+         where c.status = 'waiting' and t.finished_at is not null
          order by c.asked_at limit 1"
     )
     .fetch_optional(db)
@@ -391,15 +417,20 @@ async fn read_window(
     let until = search.done_ms + WINDOW_MS;
     let lines = sqlx::query_as!(
         SaidLine,
-        "select from_ms, to_ms, text from transcript_lines
-         where source_id = $1 and from_ms >= $2 and from_ms < $3
-         order by from_ms, position",
+        r#"select l.from_ms, l.to_ms, l.text,
+                  exists (select 1 from video_cuts c
+                          where c.source_id = l.source_id and c.from_ms < l.to_ms
+                            and c.to_ms > l.from_ms) as "taken!"
+           from transcript_lines l
+           where l.source_id = $1 and l.from_ms >= $2 and l.from_ms < $3
+           order by l.from_ms, l.position"#,
         search.source_id,
         search.done_ms - OVERLAP_MS,
         until
     )
     .fetch_all(db)
     .await?;
+    let mut skipped_ms = 0;
     let found = if lines.is_empty() {
         Vec::new()
     } else {
@@ -410,6 +441,11 @@ async fn read_window(
         };
         match finder.find(request).await {
             Ok(found) => found,
+            Err(AgentError::Refused) => {
+                tracing::warn!(source = %search.source_id, from = search.done_ms, "a window was declined");
+                skipped_ms = until.min(search.duration_ms) - search.done_ms;
+                Vec::new()
+            }
             Err(error) => {
                 tracing::warn!(source = %search.source_id, %error, "finding cuts failed");
                 sqlx::query!(
@@ -429,7 +465,7 @@ async fn read_window(
     // twice at once counts once.
     let moved = sqlx::query!(
         "update cut_searches
-         set done_ms = $3, status = $4
+         set done_ms = $3, status = $4, skipped_ms = skipped_ms + $5
          where source_id = $1 and status = 'waiting' and done_ms = $2",
         search.source_id,
         search.done_ms,
@@ -438,7 +474,8 @@ async fn read_window(
             "waiting"
         } else {
             "finished"
-        }
+        },
+        skipped_ms
     )
     .execute(&mut *tx)
     .await?;
@@ -447,6 +484,10 @@ async fn read_window(
     }
     let mut kept = 0;
     for cut in found {
+        // What goes on past the window is read whole in the next one.
+        if until < search.duration_ms && cut.last_line + 1 >= lines.len() {
+            continue;
+        }
         let Some((from_ms, to_ms, title, why)) = usable(&cut, &lines) else {
             tracing::info!(source = %search.source_id, ?cut, "a cut that cannot be was dropped");
             continue;
@@ -513,6 +554,7 @@ mod tests {
                 from_ms: index * 10_000,
                 to_ms: (index + 1) * 10_000,
                 text: format!("Line {index}."),
+                taken: false,
             })
             .collect()
     }

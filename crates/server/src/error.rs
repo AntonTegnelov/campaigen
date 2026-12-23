@@ -294,6 +294,9 @@ impl From<CutsError> for AppError {
                 Self::Invalid(error.to_string())
             }
             CutsError::AlreadyWorking => Self::Conflict("Cuts are being looked for already."),
+            CutsError::Decided => Self::Conflict(
+                "This was approved or declined meanwhile; take that back to change it.",
+            ),
             CutsError::Database(error) => Self::Database(error),
         }
     }

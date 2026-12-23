@@ -8,4 +8,8 @@ export type CutSearch = {
 /**
  * How much of the video was read.
  */
-done_ms: number, state: CutSearchState, };
+done_ms: number, 
+/**
+ * How much of it the language model declined to read.
+ */
+skipped_ms: number, state: CutSearchState, };

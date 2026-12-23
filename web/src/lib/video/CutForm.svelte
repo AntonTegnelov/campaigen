@@ -24,8 +24,9 @@
 
 	async function onsubmit(event: SubmitEvent) {
 		event.preventDefault();
-		const fromMs = parseMoment(from);
-		const toMs = parseMoment(to);
+		// The fields show tenths of a second; an end nobody touched is sent as it is.
+		const fromMs = from === moment(start.from_ms) ? start.from_ms : parseMoment(from);
+		const toMs = to === moment(start.to_ms) ? start.to_ms : parseMoment(to);
 		if (fromMs === null || toMs === null) {
 			error = 'Write a moment as minutes and seconds, such as 12:03.5, or with hours first.';
 			return;

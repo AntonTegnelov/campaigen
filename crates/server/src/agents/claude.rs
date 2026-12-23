@@ -126,6 +126,7 @@ and enjoys: one thought, problem, surprise or small story, told from its start t
 
 - A part runs from the start of its first line to the end of its last, without gaps, and is \
 between 15 and 60 seconds long. Start where the thought starts and end when it lands.
+- Lines marked as used are in a short already, or were turned down: leave them out.
 - Parts do not overlap. Give the best first, and only good ones: none is a fine answer.
 - The title is what the short is about, in the language of the transcript, at most 60 \
 characters, without hashtags or exclamation marks.
@@ -148,12 +149,16 @@ impl CutFinder for ClaudeAgent {
                 .iter()
                 .enumerate()
                 .map(|(number, line)| {
-                    json!({
+                    let mut quoted = json!({
                         "line": number,
                         "from": seconds(line.from_ms),
                         "to": seconds(line.to_ms),
                         "text": line.text,
-                    })
+                    });
+                    if line.taken {
+                        quoted["used"] = json!(true);
+                    }
+                    quoted
                 })
                 .collect();
             let data = json!({

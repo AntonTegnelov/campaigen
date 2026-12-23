@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select from_ms, to_ms, text from transcript_lines\n         where source_id = $1 and from_ms >= $2 and from_ms < $3\n         order by from_ms, position",
+  "query": "select l.from_ms, l.to_ms, l.text,\n                  exists (select 1 from video_cuts c\n                          where c.source_id = l.source_id and c.from_ms < l.to_ms\n                            and c.to_ms > l.from_ms) as \"taken!\"\n           from transcript_lines l\n           where l.source_id = $1 and l.from_ms >= $2 and l.from_ms < $3\n           order by l.from_ms, l.position",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,12 @@
             "name": "text"
           }
         }
+      },
+      {
+        "ordinal": 3,
+        "name": "taken!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -47,8 +53,9 @@
     "nullable": [
       false,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "393f3e5f2c2aca0254aee49f6c2ace7c7afc8019f2304c1e38b8f8aa61962b0c"
+  "hash": "9106bc05a2d2cea3d89d436b58e48fd8d49cd36edf71f67e3afce326791ccb9f"
 }

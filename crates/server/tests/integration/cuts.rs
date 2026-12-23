@@ -22,6 +22,8 @@ struct FakeFinder {
     answers: Mutex<Vec<Result<Vec<FoundCut>, AgentError>>>,
     /// The first and last moment of the lines of each window, in minutes.
     windows: Mutex<Vec<(i64, i64)>>,
+    /// The places of the lines said to be taken, of each window with any.
+    taken: Mutex<Vec<Vec<usize>>>,
 }
 
 impl CutFinder for FakeFinder {
@@ -33,6 +35,12 @@ impl CutFinder for FakeFinder {
             .lock()
             .unwrap()
             .push((first / MINUTE, last / MINUTE));
+        let taken: Vec<usize> = (0..request.lines.len())
+            .filter(|place| request.lines[*place].taken)
+            .collect();
+        if !taken.is_empty() {
+            self.taken.lock().unwrap().push(taken);
+        }
         let mut answers = self.answers.lock().unwrap();
         let answer = if answers.is_empty() {
             Ok(Vec::new())
@@ -184,7 +192,7 @@ async fn the_transcript_is_read_in_windows_that_overlap_and_cuts_are_proposed(db
     let board = studio.board().await;
     assert_eq!(
         board["search"],
-        json!({ "done_ms": 40 * MINUTE, "state": { "kind": "finished" } })
+        json!({ "done_ms": 40 * MINUTE, "skipped_ms": 0, "state": { "kind": "finished" } })
     );
     assert_eq!(titles(&board), ["The spell", "On the seam"]);
     let first = &board["cuts"][0];
@@ -228,6 +236,7 @@ async fn a_declined_cut_is_not_proposed_again_and_the_others_stay(db: PgPool) {
         .await;
 
     assert_eq!(again, 1);
+    assert_eq!(*studio.finder.taken.lock().unwrap(), [[3, 4, 5]]);
     let board = studio.board().await;
     assert_eq!(titles(&board), ["Dull", "New"]);
     assert_eq!(board["cuts"][0]["status"], "declined");
@@ -348,4 +357,87 @@ async fn another_organisation_neither_sees_nor_changes_cuts(db: PgPool) {
 
     assert_eq!(seen.status, StatusCode::NOT_FOUND);
     assert_eq!(decided.status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test]
+async fn a_cut_that_goes_on_past_its_window_is_left_to_the_next(db: PgPool) {
+    let studio = Studio::new(&db).await;
+
+    // The first window ends with line 89, and the second starts with 81.
+    studio
+        .find(vec![
+            Ok(vec![cut(88, 89, "Half of it")]),
+            Ok(vec![cut(7, 10, "All of it")]),
+            Ok(vec![cut(65, 68, "The video's end")]),
+        ])
+        .await;
+
+    assert_eq!(
+        titles(&studio.board().await),
+        ["All of it", "The video's end"]
+    );
+}
+
+#[sqlx::test]
+async fn a_window_the_model_declines_is_skipped_and_the_rest_is_read(db: PgPool) {
+    let studio = Studio::new(&db).await;
+
+    studio
+        .find(vec![
+            Err(AgentError::Refused),
+            Ok(vec![cut(20, 22, "Later")]),
+        ])
+        .await;
+
+    let board = studio.board().await;
+    assert_eq!(board["search"]["state"]["kind"], "finished");
+    assert_eq!(board["search"]["skipped_ms"], 15 * MINUTE);
+    assert_eq!(titles(&board), ["Later"]);
+}
+
+#[sqlx::test]
+async fn a_decided_cut_is_changed_only_once_that_is_taken_back(db: PgPool) {
+    let studio = Studio::new(&db).await;
+    studio.find(vec![Ok(vec![cut(3, 5, "The spell")])]).await;
+    let id = studio.only_cut().await;
+    let input = json!({ "title": "Changed", "from_ms": 30_000, "to_ms": 60_000 });
+    let path = format!("/video-cuts/{id}");
+
+    studio.decide(&id, "approved").await;
+    let refused = studio.call("PUT", &path, Some(input.clone())).await;
+    studio.decide(&id, "proposed").await;
+    let changed = studio.call("PUT", &path, Some(input)).await;
+
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    assert_eq!(changed.body["cuts"][0]["title"], "Changed");
+}
+
+#[sqlx::test]
+async fn cuts_wait_while_the_video_is_transcribed_anew(db: PgPool) {
+    let studio = Studio::new(&db).await;
+    studio.find(vec![Ok(vec![cut(3, 5, "The spell")])]).await;
+    let id = studio.only_cut().await;
+    let worker = json!({ "name": "Editing machine" });
+    studio.call("POST", "/workers", Some(worker)).await;
+    sqlx::query("update video_sources set worker_id = (select id from workers)")
+        .execute(&db)
+        .await
+        .unwrap();
+    studio.finder.windows.lock().unwrap().clear();
+    studio.ask().await;
+
+    let path = format!("/video-sources/{}/transcript", studio.video);
+    let english = json!({ "language": "en" });
+    let anew = studio.call("POST", &path, Some(english)).await;
+    work_on_searches(&db, &studio.finder).await.unwrap();
+    let input = json!({ "title": "Changed", "from_ms": 30_000, "to_ms": 60_000 });
+    let adjusted = studio
+        .call("PUT", &format!("/video-cuts/{id}"), Some(input))
+        .await;
+
+    assert_eq!(anew.status, StatusCode::OK, "{}", anew.body);
+    assert_eq!(*studio.finder.windows.lock().unwrap(), []);
+    assert_eq!(studio.board().await["search"], Value::Null);
+    assert_eq!(adjusted.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(titles(&studio.board().await), ["The spell"]);
 }

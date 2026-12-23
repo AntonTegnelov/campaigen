@@ -3,6 +3,8 @@
 create table cut_searches (
     source_id uuid primary key references video_sources on delete cascade,
     done_ms bigint not null default 0 check (done_ms >= 0),
+    -- How much the language model declined to read.
+    skipped_ms bigint not null default 0 check (skipped_ms >= 0),
     status text not null default 'waiting' check (status in ('waiting', 'finished', 'stopped')),
     failure text,
     asked_at timestamptz not null default now(),
