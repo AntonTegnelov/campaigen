@@ -18,6 +18,7 @@ use crate::discovery::{DirectoryError, DiscoveryError};
 use crate::money::MoneyError;
 use crate::planning::PlanningError;
 use crate::verification::ConfirmError;
+use crate::video::cuts::CutsError;
 use crate::video::jobs::ReportError;
 use crate::video::sources::SourcesError;
 use crate::video::transcripts::TranscriptsError;
@@ -281,6 +282,22 @@ impl From<SourcesError> for AppError {
                 Self::Invalid(error.to_string())
             }
             SourcesError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<CutsError> for AppError {
+    fn from(error: CutsError) -> Self {
+        match error {
+            CutsError::NotFound => Self::NotFound,
+            CutsError::NoTranscript | CutsError::NoFinder | CutsError::InvalidLength => {
+                Self::Invalid(error.to_string())
+            }
+            CutsError::AlreadyWorking => Self::Conflict("Cuts are being looked for already."),
+            CutsError::Decided => Self::Conflict(
+                "This was approved or declined meanwhile; take that back to change it.",
+            ),
+            CutsError::Database(error) => Self::Database(error),
         }
     }
 }

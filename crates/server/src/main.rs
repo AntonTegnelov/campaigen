@@ -26,6 +26,7 @@ use campaigen_server::discovery::youtube::{YOUTUBE_API, YouTubeDirectory};
 use campaigen_server::discovery::{NoStreamDirectory, StreamDirectory, sampling};
 use campaigen_server::storage::ObjectStore;
 use campaigen_server::storage::local::LocalDirectory;
+use campaigen_server::video::cuts::{self, CutFinder};
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -75,8 +76,8 @@ struct ServeArgs {
     twitch_client_id: Option<String>,
     #[arg(long, env = "TWITCH_CLIENT_SECRET", hide_env_values = true)]
     twitch_client_secret: Option<String>,
-    /// The Claude API key of the planning agent. Without it, the daily
-    /// planning run makes tasks but drafts no messages.
+    /// The Claude API key. Without it, the daily planning run drafts no
+    /// messages, and no cuts are found in videos.
     #[arg(long, env = "ANTHROPIC_API_KEY", hide_env_values = true)]
     anthropic_api_key: Option<String>,
     /// The YouTube Data API key discovery searches YouTube with. Without
@@ -229,10 +230,11 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         tracing::warn!("GRANT_KEY is not set: no mailbox can be connected");
         Arc::new(NoMailProvider)
     };
-    let agent = planning_agent(args.anthropic_api_key)?;
+    let agent = claude_agent(args.anthropic_api_key)?;
+    let finds_cuts = start_finding_cuts(&db, agent.as_ref());
     tokio::spawn(run::keep_planning_daily(
         db.clone(),
-        agent,
+        agent.map(|agent| agent as Arc<dyn PlanningAgent>),
         PLANNING_CHECK_PERIOD,
     ));
     let state = AppState {
@@ -242,6 +244,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         twitch,
         directory: directory.unwrap_or_else(|| Arc::new(NoStreamDirectory)),
         ads,
+        finds_cuts,
         store,
         secure_cookies: args.public_url.scheme() == "https",
     };
@@ -329,8 +332,20 @@ fn start_clipping(db: &PgPool, store: &Arc<dyn ObjectStore>, yt_dlp: Option<Path
     }
 }
 
-/// The planning agent, when the server has a Claude API key.
-fn planning_agent(api_key: Option<String>) -> Result<Option<Arc<dyn PlanningAgent>>, CliError> {
+/// Finds the cuts members ask for, when the server has a language model.
+/// Returns whether it does.
+fn start_finding_cuts(db: &PgPool, agent: Option<&Arc<ClaudeAgent>>) -> bool {
+    let Some(agent) = agent else {
+        return false;
+    };
+    let finder: Arc<dyn CutFinder> = Arc::<ClaudeAgent>::clone(agent);
+    tokio::spawn(cuts::keep_searching(db.clone(), finder));
+    true
+}
+
+/// The language model that drafts messages and finds cuts, when the server
+/// has a Claude API key.
+fn claude_agent(api_key: Option<String>) -> Result<Option<Arc<ClaudeAgent>>, CliError> {
     Ok(if let Some(key) = api_key {
         Some(Arc::new(ClaudeAgent::new(
             key,
@@ -338,7 +353,7 @@ fn planning_agent(api_key: Option<String>) -> Result<Option<Arc<dyn PlanningAgen
         )?))
     } else {
         tracing::warn!(
-            "ANTHROPIC_API_KEY is not set: the planning agent is off, and the daily planning run drafts no messages"
+            "ANTHROPIC_API_KEY is not set: the daily planning run drafts no messages, and no cuts are found in videos"
         );
         None
     })

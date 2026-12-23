@@ -10,6 +10,24 @@ export function clock(milliseconds: number): string {
 		: `${String(Math.floor(minutes / 60))}:${two(minutes % 60)}:${two(seconds % 60)}`;
 }
 
+/** A moment to a tenth of a second, such as "12:03.5", as `parseMoment` reads it. */
+export function moment(milliseconds: number): string {
+	const tenths = Math.round(milliseconds / 100);
+	return `${clock(tenths * 100)}.${String(tenths % 10)}`;
+}
+
+/** The milliseconds of a moment typed as "12:03.5" or "1:02:03"; null when it is not one. */
+export function parseMoment(text: string): number | null {
+	const match = /^(?:(\d+):)?(\d{1,2}):([0-5]\d)(?:[.,](\d))?$/.exec(text.trim());
+	if (match === null) {
+		return null;
+	}
+	const [, hours = '0', minutes, seconds, tenth = '0'] = match;
+	return (
+		(Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds)) * 1000 + Number(tenth) * 100
+	);
+}
+
 /** The languages a video can be said to be spoken in. */
 export const languages = [
 	{ code: 'en', name: 'English' },

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update cut_searches set status = 'stopped', failure = $2\n                     where source_id = $1 and status = 'waiting'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9ce2aab4390748f25690a14ac4965a52b813d7145439f45dff68ebbc5351b542"
+}

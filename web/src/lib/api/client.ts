@@ -56,6 +56,9 @@ import type { WorkerSummary } from './generated/WorkerSummary';
 import type { VideoSource } from './generated/VideoSource';
 import type { TranscriptInput } from './generated/TranscriptInput';
 import type { TranscriptPage } from './generated/TranscriptPage';
+import type { CutBoard } from './generated/CutBoard';
+import type { CutDecision } from './generated/CutDecision';
+import type { CutInput } from './generated/CutInput';
 
 export class ApiError extends Error {
 	constructor(
@@ -782,5 +785,37 @@ export function readTranscript(
 	return sendJson(
 		'GET',
 		organisationPath(organisationId, `/video-sources/${videoId}/transcript?${query}`)
+	);
+}
+
+/** The parts of a video proposed as shorts, and the search for them. */
+export function getCuts(organisationId: string, videoId: string): Promise<CutBoard> {
+	return sendJson('GET', organisationPath(organisationId, `/video-sources/${videoId}/cuts`));
+}
+
+/** Has the video's transcript read for parts that work as shorts. */
+export function searchCuts(organisationId: string, videoId: string): Promise<CutBoard> {
+	return sendJson('POST', organisationPath(organisationId, `/video-sources/${videoId}/cuts`));
+}
+
+/** Changes a cut's title and ends; returns the cuts of its video. */
+export function updateCut(
+	organisationId: string,
+	cutId: string,
+	input: CutInput
+): Promise<CutBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/video-cuts/${cutId}`), input);
+}
+
+/** Approves or declines a cut, or takes either back; returns the cuts of its video. */
+export function decideCut(
+	organisationId: string,
+	cutId: string,
+	decision: CutDecision
+): Promise<CutBoard> {
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/video-cuts/${cutId}/decision`),
+		decision
 	);
 }

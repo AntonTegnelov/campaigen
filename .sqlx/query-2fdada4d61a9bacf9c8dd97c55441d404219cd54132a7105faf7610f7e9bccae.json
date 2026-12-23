@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select c.done_ms as \"done_ms?\", c.skipped_ms as \"skipped_ms?\", c.status as \"status?\", c.failure as \"failure?\"\n           from video_sources s left join cut_searches c on c.source_id = s.id\n           where s.organisation_id = $1 and s.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "done_ms?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "cut_searches",
+            "name": "done_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "skipped_ms?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "cut_searches",
+            "name": "skipped_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "status?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cut_searches",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "failure?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cut_searches",
+            "name": "failure"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "2fdada4d61a9bacf9c8dd97c55441d404219cd54132a7105faf7610f7e9bccae"
+}

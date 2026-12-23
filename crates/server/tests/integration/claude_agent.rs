@@ -10,6 +10,7 @@ use campaigen_server::agents::claude::ClaudeAgent;
 use campaigen_server::agents::{AgentDraft, AgentError, DraftKind, DraftRequest, PlanningAgent};
 use campaigen_server::channels::{Direction, Message, MessageSource};
 use campaigen_server::contacts::{Channel, Party, PartyKind, PipelineStage};
+use campaigen_server::video::cuts::{CutFinder, CutRequest, FoundCut, SaidLine};
 use serde_json::{Value, json};
 use time::macros::{date, datetime};
 use uuid::Uuid;
@@ -240,4 +241,54 @@ async fn a_failed_request_means_the_agent_is_unavailable() {
         matches!(drafted, Err(AgentError::Unavailable(_))),
         "{drafted:?}"
     );
+}
+
+#[tokio::test]
+async fn cuts_are_read_from_the_reply_and_the_transcript_is_only_quoted() {
+    let reply = json!({ "cuts": [
+        { "first_line": 0, "last_line": 1, "title": "A spell too strong", "why": "It is whole." }
+    ]});
+    let (claude, agent) = start(StatusCode::OK, "end_turn", reply).await;
+    let line = |from_ms, text: &str, taken| SaidLine {
+        from_ms,
+        to_ms: from_ms + 10_000,
+        text: text.to_owned(),
+        taken,
+    };
+
+    let found = agent
+        .find(CutRequest {
+            brand: "Aeriasong",
+            video: "The whole development",
+            lines: &[
+                line(61_250, "It killed everyone.", false),
+                line(71_250, INJECTION, true),
+            ],
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(
+        found,
+        [FoundCut {
+            first_line: 0,
+            last_line: 1,
+            title: "A spell too strong".to_owned(),
+            why: "It is whole.".to_owned(),
+        }]
+    );
+    let request = claude.lock().unwrap().requests.pop().unwrap();
+    assert!(!request["system"].to_string().contains(INJECTION));
+    let content = match &request["messages"][0]["content"] {
+        Value::String(text) => text.clone(),
+        blocks => blocks[0]["text"].as_str().unwrap().to_owned(),
+    };
+    let quoted: Value = serde_json::from_str(&content).unwrap();
+    assert_eq!(quoted["about"], "Aeriasong");
+    assert_eq!(
+        quoted["transcript"][0],
+        json!({ "line": 0, "from": "61.2", "to": "71.2", "text": "It killed everyone." })
+    );
+    assert_eq!(quoted["transcript"][1]["text"], INJECTION);
+    assert_eq!(quoted["transcript"][1]["used"], true);
 }

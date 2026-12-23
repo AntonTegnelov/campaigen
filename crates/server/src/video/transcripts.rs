@@ -146,7 +146,7 @@ pub async fn start(
     if working {
         return Err(TranscriptsError::AlreadyWorking);
     }
-    sqlx::query!(
+    let anew = sqlx::query!(
         "delete from transcripts
          where source_id = $1
            and (finished_at is not null or language <> $2 and $2 <> 'auto')",
@@ -155,6 +155,12 @@ pub async fn start(
     )
     .execute(&mut *tx)
     .await?;
+    if anew.rows_affected() > 0 {
+        // How far the old transcript was read says nothing about the new.
+        sqlx::query!("delete from cut_searches where source_id = $1", source_id)
+            .execute(&mut *tx)
+            .await?;
+    }
     sqlx::query!(
         "insert into transcripts (source_id, language) values ($1, $2)
          on conflict (source_id) do nothing",

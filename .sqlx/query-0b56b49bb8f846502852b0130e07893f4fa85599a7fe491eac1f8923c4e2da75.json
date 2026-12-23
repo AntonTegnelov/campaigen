@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select words as \"words: Json<Vec<Word>>\" from transcript_lines\n           where source_id = $1 order by from_ms, position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "words: Json<Vec<Word>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "transcript_lines",
+            "name": "words"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0b56b49bb8f846502852b0130e07893f4fa85599a7fe491eac1f8923c4e2da75"
+}
