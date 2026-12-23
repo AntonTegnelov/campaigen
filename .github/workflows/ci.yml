@@ -1,8 +1,7 @@
 name: CI
 
 # These jobs run on our own machine, without root: system packages (a C
-# toolchain, ffmpeg) and Docker, for the Postgres service, are installed there
-# beforehand.
+# toolchain, ffmpeg, Postgres) are installed there beforehand.
 on:
   push:
     branches: [develop, main]
@@ -18,19 +17,8 @@ concurrency:
 jobs:
   server:
     runs-on: [self-hosted, home]
-    timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: campaigen
-          POSTGRES_PASSWORD: campaigen
-          POSTGRES_DB: campaigen
-        # Only the machine itself can reach it, on a free port that Docker
-        # picks, since other jobs share the machine.
-        ports: ["127.0.0.1::5432"]
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    # The first build has no cache, and the machine's disk is shared.
+    timeout-minutes: 60
     env:
       RUSTFLAGS: -D warnings
     steps:
@@ -41,21 +29,26 @@ jobs:
           # The runner keeps its home folder; without this, the action
           # deletes the rustup that mise put there.
           cache-bin: "false"
-      - name: Point the build and the tests at the Postgres service
-        run: echo "DATABASE_URL=postgres://campaigen:campaigen@localhost:${{ job.services.postgres.ports['5432'] }}/campaigen" >> "$GITHUB_ENV"
       - run: cargo fmt --all --check
-      - run: sqlx migrate run --source crates/server/migrations
-      - run: cargo clippy --locked --all-targets
       # The tests regenerate the API types; starting from an empty folder
       # also catches files of types that no longer exist.
       - run: rm -rf web/src/lib/api/generated
-      - run: cargo test --locked
+      # pg_virtualenv starts a Postgres for this one command, reachable only
+      # from the machine itself, on a free port, and deletes it afterwards.
+      - name: Migrations, clippy, tests and query cache
+        run: |
+          pg_virtualenv -t sh -euc '
+            export DATABASE_URL="postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE"
+            set -x
+            sqlx migrate run --source crates/server/migrations
+            cargo clippy --locked --all-targets
+            cargo test --locked
+            cargo sqlx prepare --workspace -- --locked --all-targets
+          '
       - name: Generated API types are committed and current
         run: test -z "$(git status --porcelain -- web/src/lib/api/generated)"
       - name: Query cache is committed and current
-        run: |
-          cargo sqlx prepare --workspace -- --locked --all-targets
-          test -z "$(git status --porcelain -- .sqlx)"
+        run: test -z "$(git status --porcelain -- .sqlx)"
 
   web:
     runs-on: [self-hosted, home]
