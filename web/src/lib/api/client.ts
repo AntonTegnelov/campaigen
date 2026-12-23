@@ -1,3 +1,5 @@
+import type { ShortAcceptance } from './generated/ShortAcceptance.ts';
+import type { ShortInput } from './generated/ShortInput.ts';
 import type { AddedWorker } from './generated/AddedWorker';
 import type { AdAccountSummary } from './generated/AdAccountSummary';
 import type { AdBudgetChange } from './generated/AdBudgetChange';
@@ -828,4 +830,31 @@ export function cutStillUrl(organisationId: string, cutId: string, atMs: number)
 /** Has the stills the video's cuts lack taken again; returns the cuts. */
 export function askForStills(organisationId: string, videoId: string): Promise<CutBoard> {
 	return sendJson('POST', organisationPath(organisationId, `/video-sources/${videoId}/stills`));
+}
+
+/** Has an approved cut rendered, in place of the short it has; returns the cuts of its video. */
+export function renderShort(
+	organisationId: string,
+	cutId: string,
+	input: ShortInput
+): Promise<CutBoard> {
+	return sendJson('POST', organisationPath(organisationId, `/video-cuts/${cutId}/short`), input);
+}
+
+/** Accepts a rendered short, or takes that back; returns the cuts of its video. */
+export function acceptShort(
+	organisationId: string,
+	shortId: string,
+	acceptance: ShortAcceptance
+): Promise<CutBoard> {
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/video-shorts/${shortId}/acceptance`),
+		acceptance
+	);
+}
+
+/** Where a rendered short's video is served. */
+export function shortUrl(organisationId: string, shortId: string): string {
+	return organisationPath(organisationId, `/video-shorts/${shortId}`);
 }

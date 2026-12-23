@@ -1,5 +1,6 @@
 //! Running the programs that work on videos.
 
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -30,6 +31,31 @@ pub(crate) async fn run(name: &str, command: &mut Command) -> Result<Vec<u8>, St
 pub(crate) fn kept_here(what: &str, detail: &dyn std::fmt::Display) -> String {
     tracing::warn!(%detail, "{what}");
     format!("On the worker's computer, {what}. Its log says why.")
+}
+
+/// A folder for the files of one job, gone with them when dropped.
+pub(crate) struct ScratchFolder(PathBuf);
+
+impl ScratchFolder {
+    /// Makes the folder `name` in `scratch`.
+    pub(crate) fn make(scratch: &Path, name: &str) -> Result<Self, String> {
+        let folder = scratch.join(name);
+        std::fs::create_dir_all(&folder)
+            .map_err(|error| kept_here("the worker's folder cannot be written to", &error))?;
+        Ok(Self(folder))
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchFolder {
+    fn drop(&mut self) {
+        if let Err(error) = std::fs::remove_dir_all(&self.0) {
+            tracing::warn!(folder = %self.0.display(), %error, "a scratch folder was left");
+        }
+    }
 }
 
 /// A moment or length as `ffmpeg` reads it.

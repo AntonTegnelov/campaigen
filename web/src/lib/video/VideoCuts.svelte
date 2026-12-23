@@ -1,26 +1,32 @@
 <script lang="ts">
 	import {
+		acceptShort,
 		askForStills,
 		cutStillUrl,
 		decideCut,
 		getCuts,
+		renderShort,
 		searchCuts,
 		updateCut
 	} from '#lib/api/client.ts';
 	import type { CutBoard } from '#lib/api/generated/CutBoard.ts';
 	import type { CutInput } from '#lib/api/generated/CutInput.ts';
 	import type { CutStatus } from '#lib/api/generated/CutStatus.ts';
+	import type { ShortInput } from '#lib/api/generated/ShortInput.ts';
 	import type { VideoCut } from '#lib/api/generated/VideoCut.ts';
 	import CutForm from './CutForm.svelte';
+	import CutShort from './CutShort.svelte';
 	import { clock } from './format.ts';
 
 	interface Props {
 		organisationId: string;
 		videoId: string;
 		durationMs: number;
+		/** Whether the picture is wider than an upright one. */
+		wide: boolean;
 	}
 
-	let { organisationId, videoId, durationMs }: Props = $props();
+	let { organisationId, videoId, durationMs, wide }: Props = $props();
 
 	let board = $state<CutBoard | null>(null);
 	let editing: string | null = $state(null);
@@ -196,6 +202,21 @@
 								>
 							{/if}
 						</div>
+						{#if cut.status === 'approved'}
+							<CutShort
+								{organisationId}
+								{cut}
+								{wide}
+								{busy}
+								onload={load}
+								onrender={(input: ShortInput) => {
+									void attempt((organisation) => renderShort(organisation, cut.id, input));
+								}}
+								onaccept={(shortId: string, accepted: boolean) => {
+									void attempt((organisation) => acceptShort(organisation, shortId, { accepted }));
+								}}
+							/>
+						{/if}
 					{/if}
 				</li>
 			{:else}

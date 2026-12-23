@@ -1,13 +1,12 @@
-use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::http::StatusCode;
+use axum::response::Response;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{ItemPath, JsonBody, MemberOf};
+use super::{ItemPath, JsonBody, MemberOf, mp4};
 use crate::app::AppState;
 use crate::attention::{self, Attention};
 use crate::clips::{self, EvidenceClip};
@@ -87,14 +86,7 @@ async fn clip_video(
     Path(ItemPath { id }): Path<ItemPath>,
 ) -> Result<Response, AppError> {
     let clip = clips::open(&state.db, state.store.as_ref(), organisation_id, id).await?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, "video/mp4".to_owned()),
-            (header::CONTENT_LENGTH, clip.size_bytes.to_string()),
-        ],
-        Body::from_stream(tokio_util::io::ReaderStream::new(clip.body)),
-    )
-        .into_response())
+    Ok(mp4(clip))
 }
 
 /// Confirms what the streams propose for a deliverable, and answers with

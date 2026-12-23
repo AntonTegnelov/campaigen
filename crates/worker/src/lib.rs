@@ -5,7 +5,9 @@ pub mod library;
 pub mod media;
 mod programs;
 pub mod server;
+pub mod shorts;
 pub mod stills;
+mod subtitles;
 pub mod tools;
 pub mod transcribe;
 
@@ -14,12 +16,16 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use campaigen_worker_api::{ClaimedJob, NewSource, Outcome, Part, REPORT_PERIOD, Report, Work};
+use campaigen_worker_api::{
+    ClaimedJob, MAX_SHORT_BYTES, NewSource, Outcome, Part, REPORT_PERIOD, Report, Work,
+};
 use uuid::Uuid;
 
 use library::{Library, LibraryError};
 use media::MediaError;
+use programs::{ScratchFolder, kept_here};
 use server::{Server, ServerError};
+use shorts::Renderer;
 use stills::StillTaker;
 use tools::Tools;
 use transcribe::Transcriber;
@@ -91,12 +97,40 @@ pub struct Worker {
     pub tools: Box<dyn Tools>,
     pub transcriber: Box<dyn Transcriber>,
     pub stills: Box<dyn StillTaker>,
+    pub renderer: Box<dyn Renderer>,
+    /// Where a short is kept until it is uploaded.
+    pub scratch: PathBuf,
 }
 
 /// Why a job ended without an outcome.
 enum Stopped {
     Failed(String),
     Server(ServerError),
+}
+
+impl Stopped {
+    /// Why a job stops when sending what came of it ends in `error`.
+    fn sending(error: ServerError) -> Self {
+        match error {
+            ServerError::Rejected(reason) => Self::Failed(reason),
+            error => Self::Server(error),
+        }
+    }
+}
+
+/// Sends what must not be lost, more than once if the server is not reached.
+async fn surely(send: impl AsyncFn() -> Result<(), ServerError>) -> Result<(), ServerError> {
+    let mut attempt = 1;
+    loop {
+        match send().await {
+            Err(error @ ServerError::Unreachable(_)) if attempt < REPORT_ATTEMPTS => {
+                tracing::warn!(%error, attempt, "sending what came of the job failed");
+                tokio::time::sleep(Duration::from_secs(2_u64.pow(attempt))).await;
+                attempt += 1;
+            }
+            answered => return answered,
+        }
+    }
 }
 
 impl From<String> for Stopped {
@@ -213,6 +247,19 @@ impl Worker {
                     Some(reason) => Err(Stopped::Failed(reason)),
                 }
             }
+            Work::Render {
+                source_id,
+                content_hash,
+                render_id,
+                short,
+            } => {
+                let file = self.video(*source_id, content_hash).await?;
+                let name = format!("{}-{render_id}", std::process::id());
+                let folder = ScratchFolder::make(&self.scratch, &name)?;
+                let rendered = self.renderer.render(&file, short, folder.path()).await?;
+                self.upload(job, &rendered).await?;
+                Ok(Outcome::Rendered)
+            }
         }
     }
 
@@ -221,10 +268,29 @@ impl Worker {
     async fn send_part(&self, job: &ClaimedJob, part: Part) -> Result<(), Stopped> {
         self.report_surely(job, &Report::Part { part })
             .await
-            .map_err(|error| match error {
-                ServerError::Rejected(reason) => Stopped::Failed(reason),
-                error => Stopped::Server(error),
-            })
+            .map_err(Stopped::sending)
+    }
+
+    /// Uploads the short the job rendered. One the server does not accept
+    /// fails the job.
+    async fn upload(&self, job: &ClaimedJob, short: &Path) -> Result<(), Stopped> {
+        let unreadable =
+            |error: std::io::Error| kept_here("the rendered short cannot be read", &error);
+        let size = tokio::fs::metadata(short).await.map_err(unreadable)?.len();
+        if size > MAX_SHORT_BYTES {
+            return Err(Stopped::Failed(format!(
+                "The rendered short is too large, at {} MB.",
+                size / 1_000_000
+            )));
+        }
+        surely(async || {
+            let short = tokio::fs::File::open(short)
+                .await
+                .map_err(|error| ServerError::Rejected(unreadable(error)))?;
+            self.server.upload(job.claim_id, short, size).await
+        })
+        .await
+        .map_err(Stopped::sending)
     }
 
     /// Where the video is, once it is certain to be the one registered.
@@ -274,17 +340,7 @@ impl Worker {
     /// Reports what must not be lost, more than once if the server is not
     /// reached.
     async fn report_surely(&self, job: &ClaimedJob, report: &Report) -> Result<(), ServerError> {
-        let mut attempt = 1;
-        loop {
-            match self.server.report(job.claim_id, report).await {
-                Err(error @ ServerError::Unreachable(_)) if attempt < REPORT_ATTEMPTS => {
-                    tracing::warn!(%error, attempt, "reporting on the job failed");
-                    tokio::time::sleep(Duration::from_secs(2_u64.pow(attempt))).await;
-                    attempt += 1;
-                }
-                reported => return reported,
-            }
-        }
+        surely(async || self.server.report(job.claim_id, report).await).await
     }
 
     /// Does jobs until the server refuses the worker.

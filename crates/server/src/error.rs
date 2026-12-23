@@ -17,9 +17,11 @@ use crate::discovery::suggestions::LeadError;
 use crate::discovery::{DirectoryError, DiscoveryError};
 use crate::money::MoneyError;
 use crate::planning::PlanningError;
+use crate::storage::StoreError;
 use crate::verification::ConfirmError;
 use crate::video::cuts::CutsError;
 use crate::video::jobs::ReportError;
+use crate::video::shorts::{ReceiveError, ShortsError};
 use crate::video::sources::SourcesError;
 use crate::video::transcripts::TranscriptsError;
 use crate::video::workers::WorkersError;
@@ -44,7 +46,7 @@ pub enum AppError {
     #[error(transparent)]
     Database(#[from] sqlx::Error),
     #[error(transparent)]
-    Store(#[from] crate::storage::StoreError),
+    Store(#[from] StoreError),
 }
 
 impl IntoResponse for AppError {
@@ -297,6 +299,9 @@ impl From<CutsError> for AppError {
             CutsError::Decided => Self::Conflict(
                 "This was approved or declined meanwhile; take that back to change it.",
             ),
+            CutsError::ShortAccepted => {
+                Self::Conflict("Its short was accepted; take that back first.")
+            }
             CutsError::Database(error) => Self::Database(error),
         }
     }
@@ -313,6 +318,40 @@ impl From<TranscriptsError> for AppError {
                 Self::Conflict("This video is being transcribed already.")
             }
             TranscriptsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<ShortsError> for AppError {
+    fn from(error: ShortsError) -> Self {
+        match error {
+            ShortsError::NotFound => Self::NotFound,
+            ShortsError::InvalidCrop | ShortsError::NoTranscript | ShortsError::NoWorker => {
+                Self::Invalid(error.to_string())
+            }
+            ShortsError::NotApproved => {
+                Self::Conflict("Only an approved moment is rendered; it was taken back meanwhile.")
+            }
+            ShortsError::AlreadyWorking => Self::Conflict("The short is being rendered already."),
+            ShortsError::Accepted => {
+                Self::Conflict("The short was accepted; take that back to render another.")
+            }
+            ShortsError::Store(error) => Self::Store(error),
+            ShortsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<ReceiveError> for AppError {
+    fn from(error: ReceiveError) -> Self {
+        match error {
+            ReceiveError::NotAnMp4 | ReceiveError::TooLarge => Self::Invalid(error.to_string()),
+            // Of use to nobody but a worker that is still there to try again.
+            ReceiveError::BrokenOff(_) => Self::Unavailable(error.to_string()),
+            ReceiveError::Claim(error) => error.into(),
+            ReceiveError::Store(error) => Self::Store(error),
+            ReceiveError::File(error) => Self::Store(StoreError(error)),
+            ReceiveError::Database(error) => Self::Database(error),
         }
     }
 }

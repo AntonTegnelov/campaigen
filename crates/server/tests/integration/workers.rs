@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use campaigen_worker::Worker;
 use campaigen_worker::library::Library;
 use campaigen_worker::server::Server;
+use campaigen_worker::shorts::FfmpegRenderer;
 use campaigen_worker::stills::FfmpegStills;
 use campaigen_worker::tools::Tools;
 use campaigen_worker::transcribe::WhisperCli;
@@ -318,8 +319,12 @@ async fn the_worker_program_does_the_servers_job(db: PgPool) {
             whisper: "whisper-cli".into(),
             model: None,
             voice_model: None,
-            scratch: folder,
+            scratch: folder.clone(),
         }),
+        renderer: Box::new(FfmpegRenderer {
+            ffmpeg: "ffmpeg".into(),
+        }),
+        scratch: folder,
     };
 
     let had_job = worker.work_once().await.unwrap();

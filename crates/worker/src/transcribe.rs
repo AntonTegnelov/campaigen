@@ -8,7 +8,7 @@ use campaigen_worker_api::{MAX_WORD_CHARS, Word};
 use serde::Deserialize;
 use tokio::process::Command;
 
-use crate::programs::{kept_here, run, seconds};
+use crate::programs::{ScratchFolder, kept_here, run, seconds};
 
 /// How long a video is transcribed at a time. Each stretch is sent when it
 /// is done, so an interruption costs at most one.
@@ -158,16 +158,10 @@ impl Transcriber for WhisperCli {
                      whisper.cpp and name its file in WHISPER_VOICE_MODEL.",
                 )?,
             };
-            let folder = self
-                .scratch
-                .join(format!("{}-{}", std::process::id(), stretch.from_ms));
-            std::fs::create_dir_all(&folder)
-                .map_err(|error| kept_here("the worker's folder cannot be written to", &error))?;
-            let heard = self.hear(file, stretch, language, &models, &folder).await;
-            if let Err(error) = std::fs::remove_dir_all(&folder) {
-                tracing::warn!(folder = %folder.display(), %error, "a scratch folder was left");
-            }
-            heard
+            let name = format!("{}-{}", std::process::id(), stretch.from_ms);
+            let folder = ScratchFolder::make(&self.scratch, &name)?;
+            self.hear(file, stretch, language, &models, folder.path())
+                .await
         })
     }
 }

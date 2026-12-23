@@ -1,0 +1,95 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select c.id as cut_id, r.id, r.crop_at, r.size_bytes,\n                  r.accepted_at is not null as \"accepted!\", j.id as \"job?\", j.failure\n           from video_cuts c\n           join short_renders r on r.cut_id = c.id\n           left join worker_jobs j\n             on j.work->>'kind' = 'render' and j.work->>'render_id' = r.id::text\n           where c.source_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cut_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_cuts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "short_renders",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "crop_at",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "short_renders",
+            "name": "crop_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "size_bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "short_renders",
+            "name": "size_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "accepted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "job?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "worker_jobs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "failure",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worker_jobs",
+            "name": "failure"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "e5784b47736d7a487690eade1a8e2eaef06ca92750b3a50b825ae5214dcd8c2e"
+}

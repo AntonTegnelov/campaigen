@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use campaigen_worker::library::Library;
 use campaigen_worker::server::{InsecureServer, Server, ServerError};
+use campaigen_worker::shorts::FfmpegRenderer;
 use campaigen_worker::stills::FfmpegStills;
 use campaigen_worker::tools::InstalledTools;
 use campaigen_worker::transcribe::WhisperCli;
@@ -117,6 +118,10 @@ async fn run(cli: Cli) -> Result<(), CliError> {
                 stills: Box::new(FfmpegStills {
                     ffmpeg: cli.ffmpeg.clone(),
                 }),
+                renderer: Box::new(FfmpegRenderer {
+                    ffmpeg: cli.ffmpeg.clone(),
+                }),
+                scratch: folder.join("scratch"),
                 transcriber: Box::new(WhisperCli {
                     ffmpeg: cli.ffmpeg.clone(),
                     whisper: cli.whisper.clone(),

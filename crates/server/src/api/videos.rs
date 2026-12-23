@@ -1,18 +1,22 @@
+use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use campaigen_worker_api::{CLAIM_PATH, NewSource, RegisteredSource, Report, SOURCES_PATH};
+use futures_util::TryStreamExt;
 use serde::Deserialize;
+use tokio_util::io::StreamReader;
 use uuid::Uuid;
 
-use super::{ItemPath, JsonBody, MemberOf};
+use super::{ItemPath, JsonBody, MemberOf, mp4};
 use crate::app::AppState;
 use crate::auth::CurrentSession;
 use crate::error::AppError;
 use crate::video::cuts::{self, CutBoard, CutDecision, CutInput, CutsError};
 use crate::video::jobs;
+use crate::video::shorts::{self, ShortAcceptance, ShortInput};
 use crate::video::sources::{self, VideoSource};
 use crate::video::stills;
 use crate::video::transcripts::{self, TranscriptInput, TranscriptPage};
@@ -36,6 +40,9 @@ pub fn router() -> Router<AppState> {
         .route("/video-cuts/{id}/decision", put(decide_cut))
         .route("/video-cuts/{id}/still", get(cut_still))
         .route("/video-sources/{id}/stills", post(ask_for_stills))
+        .route("/video-cuts/{id}/short", post(render_short))
+        .route("/video-shorts/{id}", get(short_video))
+        .route("/video-shorts/{id}/acceptance", put(accept_short))
 }
 
 /// The routes of the workers themselves, which sign in with their token.
@@ -44,6 +51,7 @@ pub fn worker_router() -> Router<AppState> {
         .route(CLAIM_PATH, post(claim))
         .route(SOURCES_PATH, post(register_source))
         .route("/api/worker/v1/claims/{claim_id}", post(report))
+        .route("/api/worker/v1/claims/{claim_id}/short", put(receive_short))
 }
 
 async fn list_workers(
@@ -96,6 +104,19 @@ async fn report(
     JsonBody(said): JsonBody<Report>,
 ) -> Result<StatusCode, AppError> {
     jobs::report(&state.db, worker, claim_id, said).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn receive_short(
+    State(state): State<AppState>,
+    worker: CurrentWorker,
+    Path(claim_id): Path<Uuid>,
+    body: Body,
+) -> Result<StatusCode, AppError> {
+    let upload = StreamReader::new(body.into_data_stream().map_err(std::io::Error::other));
+    let scratch = std::env::temp_dir().join("campaigen-shorts");
+    let store = state.store.as_ref();
+    shorts::receive(&state.db, store, &scratch, worker, claim_id, upload).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -244,4 +265,40 @@ async fn cut_still(
         ),
     ];
     Ok((headers, jpeg).into_response())
+}
+
+async fn render_short(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<ShortInput>,
+) -> Result<Json<CutBoard>, AppError> {
+    let source_id = shorts::ask(&state.db, organisation_id, id, input).await?;
+    Ok(Json(
+        cuts::board(&state.db, organisation_id, source_id).await?,
+    ))
+}
+
+async fn accept_short(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    session: CurrentSession,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(acceptance): JsonBody<ShortAcceptance>,
+) -> Result<Json<CutBoard>, AppError> {
+    let source_id =
+        shorts::accept(&state.db, organisation_id, id, session.user_id, acceptance).await?;
+    Ok(Json(
+        cuts::board(&state.db, organisation_id, source_id).await?,
+    ))
+}
+
+/// A rendered short's video.
+async fn short_video(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Response, AppError> {
+    let video = shorts::open(&state.db, state.store.as_ref(), organisation_id, id).await?;
+    Ok(mp4(video))
 }
