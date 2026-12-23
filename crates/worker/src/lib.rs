@@ -192,15 +192,26 @@ impl Worker {
                 stills,
             } => {
                 let file = self.video(*source_id, content_hash).await?;
+                // One moment without a picture keeps no other from having one.
+                let mut failure = None;
                 for still in stills {
-                    let jpeg = self.stills.take(&file, still.at_ms).await?;
+                    let jpeg = match self.stills.take(&file, still.at_ms).await {
+                        Ok(jpeg) => jpeg,
+                        Err(reason) => {
+                            failure.get_or_insert(reason);
+                            continue;
+                        }
+                    };
                     let part = Part::Still {
                         still: *still,
                         jpeg_base64: STANDARD.encode(jpeg),
                     };
                     self.send_part(job, part).await?;
                 }
-                Ok(Outcome::StillsTaken)
+                match failure {
+                    None => Ok(Outcome::StillsTaken),
+                    Some(reason) => Err(Stopped::Failed(reason)),
+                }
             }
         }
     }
@@ -219,9 +230,10 @@ impl Worker {
     /// Where the video is, once it is certain to be the one registered.
     async fn video(&self, source_id: Uuid, content_hash: &str) -> Result<PathBuf, String> {
         const ADD_AGAIN: &str = "Add it again with campaigen-worker add.";
-        let file = self
-            .library
-            .find(source_id)
+        let library = self.library.clone();
+        let file = tokio::task::spawn_blocking(move || library.find(source_id))
+            .await
+            .expect("reading the list does not panic")
             .map_err(|error| {
                 tracing::warn!(%error, "the list of videos cannot be read");
                 "The worker's list of videos cannot be read. Its log says why.".to_owned()

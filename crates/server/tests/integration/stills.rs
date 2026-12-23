@@ -126,8 +126,16 @@ async fn every_cut_gets_a_still_of_its_middle(db: PgPool) {
     assert_eq!(pictured.stills().await, [45_000, 120_000]);
     assert_eq!(nothing_left.status, StatusCode::NO_CONTENT);
     let path = format!("/video-cuts/{}/still", pictured.cut_id(0).await);
-    let picture = pictured.studio.call("GET", &path, None).await;
+    let picture = pictured
+        .studio
+        .call("GET", &format!("{path}?at=45000"), None)
+        .await;
+    let of_another_moment = pictured
+        .studio
+        .call("GET", &format!("{path}?at=35000"), None)
+        .await;
     assert_eq!(picture.status, StatusCode::OK);
+    assert_eq!(of_another_moment.status, StatusCode::NOT_FOUND);
 }
 
 #[sqlx::test]
@@ -220,7 +228,11 @@ async fn another_organisation_sees_no_still_and_asks_for_none(db: PgPool) {
     let norclin = stranger.organisation("Norclin").await;
 
     let seen = stranger
-        .call("GET", &format!("{norclin}/video-cuts/{cut}/still"), None)
+        .call(
+            "GET",
+            &format!("{norclin}/video-cuts/{cut}/still?at=45000"),
+            None,
+        )
         .await;
     let path = format!("{norclin}/video-sources/{}/stills", pictured.studio.video);
     let asked = stranger.call("POST", &path, None).await;

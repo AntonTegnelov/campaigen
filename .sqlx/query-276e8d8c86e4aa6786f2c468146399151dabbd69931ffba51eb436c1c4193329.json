@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select s.jpeg from cut_stills s join video_cuts c on c.id = s.cut_id\n         where c.organisation_id = $1 and c.id = $2",
+  "query": "select s.jpeg from cut_stills s join video_cuts c on c.id = s.cut_id\n         where c.organisation_id = $1 and c.id = $2 and s.at_ms = $3",
   "describe": {
     "columns": [
       {
@@ -18,12 +18,13 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid"
+        "Uuid",
+        "Int8"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "9d438ccc26f70771d4c9a5645a0237115d147aba8940aed7f34c180636c1bb70"
+  "hash": "276e8d8c86e4aa6786f2c468146399151dabbd69931ffba51eb436c1c4193329"
 }

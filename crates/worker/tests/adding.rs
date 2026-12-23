@@ -275,3 +275,20 @@ async fn a_still_is_a_small_jpeg_as_the_video_is_shown() {
     assert_eq!(size_of(&of_wide, &computer.folder), "480,270");
     assert!(past_the_end.is_err());
 }
+
+#[test]
+fn a_video_is_looked_up_once_the_process_that_adds_it_is_done() {
+    let folder = std::env::temp_dir().join(format!("campaigen-{}", Uuid::new_v4()));
+    let library = Library::new(&folder);
+    let id = Uuid::new_v4();
+    let adding = library.open().unwrap();
+
+    let looking = {
+        let library = library.clone();
+        std::thread::spawn(move || library.find(id).unwrap())
+    };
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    adding.remember(id, "video.mp4").unwrap();
+
+    assert_eq!(looking.join().unwrap().unwrap(), Path::new("video.mp4"));
+}

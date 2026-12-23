@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select s.worker_id, s.content_hash,\n                  exists (select 1 from worker_jobs j\n                          where j.source_id = s.id and j.work->>'kind' = 'stills'\n                            and j.status = 'waiting') as \"asked!\"\n           from video_sources s where s.id = $1 for update",
+  "query": "select s.worker_id, s.content_hash,\n                  exists (select 1 from worker_jobs j\n                          where j.source_id = s.id and j.work->>'kind' = 'stills'\n                            and j.status = 'waiting') as \"asked!\"\n           from video_sources s where s.id = $1",
   "describe": {
     "columns": [
       {
@@ -43,5 +43,5 @@
       null
     ]
   },
-  "hash": "278a9d0ecf256d1c7f6ac08e79aa4c0e37eb87f52863428694d87a986c3455ba"
+  "hash": "7805609f4cd623fb134da9cb95a062fa22754b3e61afb36e7672365ef9976407"
 }

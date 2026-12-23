@@ -18,7 +18,8 @@ const JPEG_START: [u8; 3] = [0xff, 0xd8, 0xff];
 
 /// Has the worker that has the video take the stills its cuts lack, if any
 /// do and it is not asked already. Without a worker they wait until one
-/// adds the video again. What to take is settled when the job is claimed.
+/// adds the video again. What to take is settled when the job is claimed, so
+/// a second job asked for at the same moment finds nothing to do.
 pub(super) async fn ask(
     db: &mut PgConnection,
     organisation_id: Uuid,
@@ -29,7 +30,7 @@ pub(super) async fn ask(
                   exists (select 1 from worker_jobs j
                           where j.source_id = s.id and j.work->>'kind' = 'stills'
                             and j.status = 'waiting') as "asked!"
-           from video_sources s where s.id = $1 for update"#,
+           from video_sources s where s.id = $1"#,
         source_id
     )
     .fetch_one(&mut *db)
@@ -125,13 +126,19 @@ pub async fn ask_again(
     Ok(())
 }
 
-/// The still of a cut, as a JPEG.
-pub async fn read(db: &PgPool, organisation_id: Uuid, cut_id: Uuid) -> Result<Vec<u8>, CutsError> {
+/// The still of a cut from `at_ms`, as a JPEG.
+pub async fn read(
+    db: &PgPool,
+    organisation_id: Uuid,
+    cut_id: Uuid,
+    at_ms: i64,
+) -> Result<Vec<u8>, CutsError> {
     sqlx::query_scalar!(
         "select s.jpeg from cut_stills s join video_cuts c on c.id = s.cut_id
-         where c.organisation_id = $1 and c.id = $2",
+         where c.organisation_id = $1 and c.id = $2 and s.at_ms = $3",
         organisation_id,
-        cut_id
+        cut_id,
+        at_ms
     )
     .fetch_optional(db)
     .await?

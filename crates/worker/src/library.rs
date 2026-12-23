@@ -16,6 +16,7 @@ pub struct LibraryError {
 }
 
 /// The list, in a file in the worker's own folder.
+#[derive(Clone)]
 pub struct Library {
     folder: PathBuf,
     file: PathBuf,
@@ -59,13 +60,16 @@ impl Library {
         })
     }
 
-    /// Where a video is, if this computer has registered it.
+    /// Where a video is, if this computer has registered it. Waits while
+    /// another process changes the list: the server may ask for work on a
+    /// video before the process that adds it has written where it is.
     ///
     /// # Errors
     ///
-    /// When the list cannot be read.
+    /// When the list cannot be read, or its folder not written to.
     pub fn find(&self, source_id: Uuid) -> Result<Option<PathBuf>, LibraryError> {
-        Ok(self.read()?.videos.remove(&source_id).map(PathBuf::from))
+        let mut open = self.open()?;
+        Ok(open.listed.videos.remove(&source_id).map(PathBuf::from))
     }
 
     fn read(&self) -> Result<Listed, LibraryError> {

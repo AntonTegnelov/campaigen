@@ -221,14 +221,20 @@ async fn ask_for_stills(
     Ok(Json(cuts::board(&state.db, organisation_id, id).await?))
 }
 
-/// A cut's still frame. The page asks for it with the moment it is from, so
+#[derive(Deserialize)]
+struct StillQuery {
+    at: i64,
+}
+
+/// A cut's still frame from the moment asked for. That one never changes, so
 /// a browser may keep it.
 async fn cut_still(
     State(state): State<AppState>,
     MemberOf(organisation_id): MemberOf,
     Path(ItemPath { id }): Path<ItemPath>,
+    Query(query): Query<StillQuery>,
 ) -> Result<Response, AppError> {
-    let jpeg = stills::read(&state.db, organisation_id, id).await?;
+    let jpeg = stills::read(&state.db, organisation_id, id, query.at).await?;
     let headers = [
         (header::CONTENT_TYPE, "image/jpeg"),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),

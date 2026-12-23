@@ -488,14 +488,14 @@ fn stills_at(worker: &Worker, moments: &[u64]) -> Work {
 }
 
 #[tokio::test]
-async fn each_still_is_sent_as_it_is_taken_until_one_fails() {
+async fn a_still_that_fails_keeps_no_other_from_being_sent() {
     let (fake, worker) = start(Fake::default(), READY).await;
     let all = stills_at(&worker, &[1_000, 2_000]);
     let failing = stills_at(&worker, &[1_000, 4_000_000, 2_000]);
 
     for (work, sent, ended) in [
         (all, vec!["1000", "2000"], "StillsTaken"),
-        (failing, vec!["1000"], "there is no picture"),
+        (failing, vec!["1000", "2000"], "there is no picture"),
     ] {
         fake.lock().unwrap().work = Some(work);
         fake.lock().unwrap().reports.clear();
