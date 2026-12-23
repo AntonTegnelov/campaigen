@@ -63,6 +63,10 @@ Discovery scans YouTube once a day for the search terms groups name, which needs
 
 The daily planning run drafts replies to contacts and first messages to leads with Claude, which needs `ANTHROPIC_API_KEY`, an API key from the Claude Console. Without it the server runs, the planning run makes its tasks, and no message is drafted.
 
+## Logo
+
+`web/src/lib/assets/logo.svg` is the reference version. Every other version is made from it by `pnpm logo` in `web`: the browser and phone icons of the web app, and the files in `brand` for use elsewhere (black, white and app icon, as SVG and PNG). Change only the reference, run the command and commit the result.
+
 ## Access
 
 Only members of an organisation can sign in. Organisations and memberships are managed from the command line:
