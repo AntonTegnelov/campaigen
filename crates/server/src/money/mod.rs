@@ -45,6 +45,27 @@ impl Currency {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// How many decimals the currency's minor units have. The web app reads
+    /// and shows amounts by its browser's list, which this one follows; it
+    /// differs from ISO 4217 for currencies whose decimals are not used.
+    fn decimals(&self) -> u32 {
+        match self.as_str() {
+            "AFN" | "ALL" | "BIF" | "CLP" | "COP" | "DJF" | "GNF" | "HUF" | "IDR" | "IQD"
+            | "IRR" | "ISK" | "JPY" | "KMF" | "KPW" | "KRW" | "LAK" | "LBP" | "MGA" | "MMK"
+            | "PKR" | "PYG" | "RWF" | "SLL" | "SOS" | "SYP" | "UGX" | "VND" | "VUV" | "XAF"
+            | "XOF" | "XPF" | "YER" => 0,
+            "BHD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
+            _ => 2,
+        }
+    }
+
+    /// An amount in millionths of the currency in its minor units, rounded
+    /// to the nearest, a half upwards.
+    pub(crate) fn minor_from_micros(&self, micros: i64) -> i64 {
+        let micros_per_minor = 10_i64.pow(6 - self.decimals());
+        (micros + micros_per_minor / 2).div_euclid(micros_per_minor)
+    }
 }
 
 impl TryFrom<String> for Currency {
@@ -108,8 +129,21 @@ impl Target {
         }
     }
 
+    /// Like [`Target::from_columns`], where no column is set when there is
+    /// no target.
+    pub(crate) fn from_optional_columns(
+        brand_id: Option<Uuid>,
+        campaign_id: Option<Uuid>,
+        group_id: Option<Uuid>,
+    ) -> Option<Self> {
+        match (brand_id, campaign_id, group_id) {
+            (None, None, None) => None,
+            _ => Some(Self::from_columns(brand_id, campaign_id, group_id)),
+        }
+    }
+
     /// The brand, campaign and group columns, exactly one of them set.
-    fn columns(self) -> (Option<Uuid>, Option<Uuid>, Option<Uuid>) {
+    pub(crate) fn columns(self) -> (Option<Uuid>, Option<Uuid>, Option<Uuid>) {
         match self {
             Self::Brand(id) => (Some(id), None, None),
             Self::Campaign(id) => (None, Some(id), None),
@@ -164,6 +198,18 @@ mod tests {
         for raw in ["sek", "SE", "SEKK", "S3K", "ÅÄÖ"] {
             assert_eq!(Currency::parse(raw), Err(InvalidCurrency), "{raw}");
         }
+    }
+
+    #[test]
+    fn millionths_become_minor_units_of_the_currency() {
+        let minor =
+            |currency: &str, micros| Currency::parse(currency).unwrap().minor_from_micros(micros);
+
+        assert_eq!(minor("SEK", 12_340_000), 1_234);
+        assert_eq!(minor("SEK", 4_999), 0);
+        assert_eq!(minor("SEK", 5_000), 1);
+        assert_eq!(minor("JPY", 12_340_000), 12);
+        assert_eq!(minor("KWD", 1_234_500), 1_235);
     }
 
     #[test]

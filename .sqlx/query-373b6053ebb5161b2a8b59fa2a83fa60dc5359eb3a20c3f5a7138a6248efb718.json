@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select distinct occurred_on from ledger_entries\n         where ad_campaign_id = $1 and occurred_on between $2 and $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "occurred_on",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "ledger_entries",
+            "name": "occurred_on"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "373b6053ebb5161b2a8b59fa2a83fa60dc5359eb3a20c3f5a7138a6248efb718"
+}

@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update ad_campaigns\n         set brand_id = $3, campaign_id = $4, group_id = $5, charged_from = $6,\n             read_through = null\n         where organisation_id = $1 and id = $2\n         returning ad_account_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ad_account_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_campaigns",
+            "name": "ad_account_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d3ae31123805e80994dc7cfb096c8b8dcd6b61fe6a19fd271ee6c4d6cb22c5ca"
+}

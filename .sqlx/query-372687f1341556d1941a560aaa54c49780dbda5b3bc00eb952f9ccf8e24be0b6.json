@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update ad_accounts set read_due_at = now() where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "372687f1341556d1941a560aaa54c49780dbda5b3bc00eb952f9ccf8e24be0b6"
+}

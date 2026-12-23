@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select party_id from ad_accounts where organisation_id = $1 limit 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "party_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ad_accounts",
+            "name": "party_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0f1b63d99c43172ed4301cf670df7e58c85d31af3bf619370c21a71368686387"
+}

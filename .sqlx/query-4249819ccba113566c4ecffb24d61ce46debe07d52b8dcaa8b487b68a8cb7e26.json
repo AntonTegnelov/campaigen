@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select e.id, e.brand_id, e.campaign_id, e.group_id, e.occurred_on, e.amount_minor,\n                e.currency, e.counterparty, e.party_id, e.category, e.description,\n                e.corrects_entry_id,\n                (select c.id from ledger_entries c\n                 where c.corrects_entry_id = e.id\n                 order by c.recorded_at limit 1) as corrected_by_entry_id,\n                e.recorded_at, u.email as recorded_by\n         from ledger_entries e join users u on u.id = e.recorded_by\n         where e.organisation_id = $1\n         order by e.occurred_on desc, e.recorded_at desc",
+  "query": "select e.id, e.brand_id, e.campaign_id, e.group_id, e.occurred_on, e.amount_minor,\n                e.currency, e.counterparty, e.party_id, e.category, e.description,\n                e.corrects_entry_id,\n                (select c.id from ledger_entries c\n                 where c.corrects_entry_id = e.id\n                 order by c.recorded_at limit 1) as corrected_by_entry_id,\n                e.recorded_at, u.email as \"member?\", a.name as \"ad_account?\"\n         from ledger_entries e\n         left join users u on u.id = e.recorded_by\n         left join ad_campaigns c on c.id = e.ad_campaign_id\n         left join ad_accounts a on a.id = c.ad_account_id\n         where e.organisation_id = $1\n         order by e.occurred_on desc, e.recorded_at desc",
   "describe": {
     "columns": [
       {
@@ -154,12 +154,23 @@
       },
       {
         "ordinal": 14,
-        "name": "recorded_by",
+        "name": "member?",
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "users",
             "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "ad_account?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ad_accounts",
+            "name": "name"
           }
         }
       }
@@ -184,8 +195,9 @@
       true,
       null,
       false,
+      false,
       false
     ]
   },
-  "hash": "6a6f398c232cab65baf76a8fbdecbd2f1cc91e460f0971fe7852a56f8e688da8"
+  "hash": "4249819ccba113566c4ecffb24d61ce46debe07d52b8dcaa8b487b68a8cb7e26"
 }

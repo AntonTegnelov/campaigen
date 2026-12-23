@@ -1,4 +1,6 @@
 import type { AdAccountSummary } from './generated/AdAccountSummary';
+import type { AdCampaignLink } from './generated/AdCampaignLink';
+import type { AdCampaignSummary } from './generated/AdCampaignSummary';
 import type { Brand } from './generated/Brand';
 import type { BrandTimeline } from './generated/BrandTimeline';
 import type { BudgetLineInput } from './generated/BudgetLineInput';
@@ -658,4 +660,30 @@ export function clipVideoUrl(organisationId: string, clipId: string): string {
 /** The organisation's connected ad accounts, by name. */
 export function listAdAccounts(organisationId: string): Promise<AdAccountSummary[]> {
 	return sendJson('GET', organisationPath(organisationId, '/ad-accounts'));
+}
+
+/** The ad campaigns of the connected accounts, and what each is charged to. */
+export function listAdCampaigns(organisationId: string): Promise<AdCampaignSummary[]> {
+	return sendJson('GET', organisationPath(organisationId, '/ad-campaigns'));
+}
+
+/** Charges an ad campaign's cost to part of the plan; returns the refreshed ad campaigns. */
+export function linkAdCampaign(
+	organisationId: string,
+	adCampaignId: string,
+	link: AdCampaignLink
+): Promise<AdCampaignSummary[]> {
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/ad-campaigns/${adCampaignId}/link`),
+		link
+	);
+}
+
+/** Charges an ad campaign's cost to nothing any more; returns the refreshed ad campaigns. */
+export function unlinkAdCampaign(
+	organisationId: string,
+	adCampaignId: string
+): Promise<AdCampaignSummary[]> {
+	return sendJson('DELETE', organisationPath(organisationId, `/ad-campaigns/${adCampaignId}/link`));
 }

@@ -31,7 +31,7 @@ impl PlanDate {
 
     /// A date read back from the database, where only checked dates are
     /// stored.
-    pub(super) fn stored(date: Date) -> Self {
+    pub(crate) fn stored(date: Date) -> Self {
         Self::new(date).expect("only range-checked plan dates are stored")
     }
 
