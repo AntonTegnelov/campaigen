@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select done_ms from transcripts where source_id = $1",
+  "query": "select done_ms, language from transcripts where source_id = $1",
   "describe": {
     "columns": [
       {
@@ -13,6 +13,17 @@
             "name": "done_ms"
           }
         }
+      },
+      {
+        "ordinal": 1,
+        "name": "language",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transcripts",
+            "name": "language"
+          }
+        }
       }
     ],
     "parameters": {
@@ -21,8 +32,9 @@
       ]
     },
     "nullable": [
+      false,
       false
     ]
   },
-  "hash": "4b4c219a57dea169a6b7c33e42100eb85352f7145b0a5ba0f3afa911ffdd58ca"
+  "hash": "a50e127fc98178ef904fc5258063b16b04c7395c3ac840d6bf1140810de6be5b"
 }

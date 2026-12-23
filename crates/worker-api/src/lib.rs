@@ -46,7 +46,7 @@ pub enum Work {
         /// What the video's content has to hash to.
         content_hash: String,
         duration_ms: u64,
-        /// A code such as `en`, or `auto`.
+        /// A code such as `en`, or `auto` until some of it was heard.
         language: String,
         from_ms: u64,
     },
@@ -89,9 +89,14 @@ pub enum Part {
     Said {
         from_ms: u64,
         to_ms: u64,
+        /// The language they are said in, once some are.
+        language: Option<String>,
         words: Vec<Word>,
     },
 }
+
+/// How many characters a [`Word`] has at most.
+pub const MAX_WORD_CHARS: usize = 100;
 
 /// A word somebody says, in milliseconds from the video's start.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

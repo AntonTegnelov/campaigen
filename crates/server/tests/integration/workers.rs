@@ -313,6 +313,7 @@ async fn the_worker_program_does_the_servers_job(db: PgPool) {
             ffmpeg: "ffmpeg".into(),
             whisper: "whisper-cli".into(),
             model: None,
+            voice_model: None,
             scratch: folder,
         }),
     };

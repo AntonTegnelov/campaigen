@@ -105,10 +105,15 @@ pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJ
     };
     let mut work = job.work.0;
     if let Work::Transcribe {
-        source_id, from_ms, ..
+        source_id,
+        from_ms,
+        language,
+        ..
     } = &mut work
     {
-        *from_ms = transcripts::done_ms(&mut tx, *source_id).await?;
+        let standing = transcripts::standing(&mut tx, *source_id).await?;
+        *from_ms = standing.done_ms;
+        *language = standing.language;
     }
     tx.commit().await?;
     Ok(Some(ClaimedJob {
@@ -143,13 +148,16 @@ pub async fn report(
                 Part::Said {
                     from_ms,
                     to_ms,
+                    language,
                     words,
                 },
         } => {
             let Work::Transcribe { source_id, .. } = work else {
                 return Err(ReportError::NotThisJob);
             };
-            if !transcripts::keep_stretch(&mut tx, source_id, from_ms, to_ms, &words).await? {
+            if !transcripts::keep_stretch(&mut tx, source_id, from_ms, to_ms, language, &words)
+                .await?
+            {
                 return Err(ReportError::InvalidPart);
             }
             heard(&mut tx, claim_id, true).await?;

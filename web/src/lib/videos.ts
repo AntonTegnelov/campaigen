@@ -17,12 +17,19 @@ export const languages = [
 	{ code: 'auto', name: 'Find out' }
 ];
 
+/** A language's name in English, or its code when it has none. */
+export function languageName(code: string): string {
+	return new Intl.DisplayNames('en', { type: 'language' }).of(code) ?? code;
+}
+
 /** How far a transcript has come, such as "Transcribed up to 10:00 of 25:00". */
 export function describeTranscript(transcript: TranscriptSummary, durationMs: number): string {
 	const upTo = `${clock(transcript.done_ms)} of ${clock(durationMs)}`;
 	switch (transcript.state.kind) {
 		case 'finished':
-			return 'Transcribed';
+			return transcript.language === 'auto'
+				? 'Transcribed, but nobody speaks in it'
+				: `Transcribed, in ${languageName(transcript.language)}`;
 		case 'working':
 			return `Being transcribed, ${upTo} done`;
 		case 'stopped':

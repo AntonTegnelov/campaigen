@@ -151,19 +151,29 @@ impl Worker {
             } => {
                 let file = self.video(*source_id, content_hash).await?;
                 let mut from_ms = *from_ms;
+                let mut language = language.clone();
                 while let Some(stretch) = transcribe::next_stretch(from_ms, *duration_ms) {
-                    let words = transcribe::words_of(
+                    let heard = transcribe::hear_stretch(
                         self.transcriber.as_ref(),
                         &file,
                         stretch,
                         *duration_ms,
-                        language,
+                        &language,
                     )
                     .await?;
+                    // Settled by the first words, so music or a quote later on
+                    // does not turn the rest into another language.
+                    let settled = (!heard.words.is_empty()).then_some(heard.language);
+                    if language == "auto"
+                        && let Some(settled) = &settled
+                    {
+                        language.clone_from(settled);
+                    }
                     let part = Part::Said {
                         from_ms: stretch.from_ms,
                         to_ms: stretch.to_ms,
-                        words,
+                        language: settled,
+                        words: heard.words,
                     };
                     match self.report_surely(job, &Report::Part { part }).await {
                         Ok(()) => from_ms = stretch.to_ms,
@@ -182,7 +192,10 @@ impl Worker {
         let file = self
             .library
             .find(source_id)
-            .map_err(|error| error.to_string())?
+            .map_err(|error| {
+                tracing::warn!(%error, "the list of videos cannot be read");
+                "The worker's list of videos cannot be read. Its log says why.".to_owned()
+            })?
             .ok_or_else(|| {
                 format!("This computer does not know where the video is. {ADD_AGAIN}")
             })?;

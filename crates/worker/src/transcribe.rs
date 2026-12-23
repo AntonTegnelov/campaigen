@@ -6,7 +6,7 @@ use std::pin::Pin;
 use std::process::Stdio;
 use std::time::Duration;
 
-use campaigen_worker_api::Word;
+use campaigen_worker_api::{MAX_WORD_CHARS, Word};
 use serde::Deserialize;
 use tokio::process::Command;
 
@@ -24,10 +24,16 @@ const OVERLAP_MS: u64 = 5 * 1000;
 /// How long one program may work on one stretch.
 const PROGRAM_TIMEOUT: Duration = Duration::from_hours(6);
 
-/// How much of what a program says on failure is kept, from the end.
-const KEPT_OUTPUT: usize = 500;
+pub type HeardFuture<'a> = Pin<Box<dyn Future<Output = Result<Heard, String>> + Send + 'a>>;
 
-pub type WordsFuture<'a> = Pin<Box<dyn Future<Output = Result<Vec<Word>, String>> + Send + 'a>>;
+/// What is said in a stretch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heard {
+    /// In order, with times from the video's start.
+    pub words: Vec<Word>,
+    /// The code of the language it was heard as.
+    pub language: String,
+}
 
 /// A part of a video, in milliseconds from its start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,14 +43,15 @@ pub struct Stretch {
 }
 
 pub trait Transcriber: Send + Sync {
-    /// The words said in a stretch of the video `file`, in order and with
-    /// times from the video's start; or why they could not be told.
+    /// What is said in a stretch of the video `file`, in the language with
+    /// the code `language`, or whichever it is for `auto`. The reason for a
+    /// failure goes to the server, so it names no place on this computer.
     fn transcribe<'a>(
         &'a self,
         file: &'a Path,
         stretch: Stretch,
         language: &'a str,
-    ) -> WordsFuture<'a>;
+    ) -> HeardFuture<'a>;
 }
 
 /// The stretch to transcribe from `from_ms` in a video of `duration_ms`.
@@ -63,22 +70,24 @@ pub(crate) fn next_stretch(from_ms: u64, duration_ms: u64) -> Option<Stretch> {
     })
 }
 
-/// The words of `stretch`, heard with some of what is around it. A word
+/// What is said in `stretch`, heard with some of what is around it. A word
 /// belongs to the stretch its middle is in, so none is missed or told twice.
-pub(crate) async fn words_of(
+pub(crate) async fn hear_stretch(
     transcriber: &dyn Transcriber,
     file: &Path,
     stretch: Stretch,
     duration_ms: u64,
     language: &str,
-) -> Result<Vec<Word>, String> {
-    let heard = Stretch {
+) -> Result<Heard, String> {
+    let around = Stretch {
         from_ms: stretch.from_ms.saturating_sub(OVERLAP_MS),
         to_ms: (stretch.to_ms + OVERLAP_MS).min(duration_ms),
     };
-    let words = transcriber.transcribe(file, heard, language).await?;
-    let mut words: Vec<Word> = words
+    let heard = transcriber.transcribe(file, around, language).await?;
+    let mut words: Vec<Word> = heard
+        .words
         .into_iter()
+        .flat_map(in_pieces)
         .filter(|word| {
             let middle = u64::midpoint(word.from_ms, word.to_ms);
             stretch.from_ms <= middle && middle < stretch.to_ms
@@ -90,7 +99,35 @@ pub(crate) async fn words_of(
         })
         .collect();
     words.sort_by_key(|word| word.from_ms);
-    Ok(words)
+    Ok(Heard {
+        words,
+        language: heard.language,
+    })
+}
+
+/// A word longer than words can be, such as a long scream or a sentence in
+/// a script without spaces, in pieces that share its time evenly.
+fn in_pieces(word: Word) -> Vec<Word> {
+    let letters: Vec<char> = word.text.chars().collect();
+    if letters.len() <= MAX_WORD_CHARS {
+        return vec![word];
+    }
+    let count = letters.len() as u64;
+    let at = |letter: u64| word.from_ms + (word.to_ms - word.from_ms) * letter / count;
+    let mut from = 0;
+    letters
+        .chunks(MAX_WORD_CHARS)
+        .map(|piece| {
+            let to = from + piece.len() as u64;
+            let piece = Word {
+                text: piece.iter().collect(),
+                from_ms: at(from),
+                to_ms: at(to),
+            };
+            from = to;
+            piece
+        })
+        .collect()
 }
 
 /// whisper.cpp's command line program, fed by ffmpeg.
@@ -99,6 +136,9 @@ pub struct WhisperCli {
     pub whisper: PathBuf,
     /// The speech model it hears with.
     pub model: Option<PathBuf>,
+    /// The model it tells speech from silence with. Without one, words
+    /// beside a pause are told seconds from where they are said.
+    pub voice_model: Option<PathBuf>,
     /// Where the sound of a stretch is kept while it is worked on.
     pub scratch: PathBuf,
 }
@@ -109,24 +149,35 @@ impl Transcriber for WhisperCli {
         file: &'a Path,
         stretch: Stretch,
         language: &'a str,
-    ) -> WordsFuture<'a> {
+    ) -> HeardFuture<'a> {
         Box::pin(async move {
-            let model = self.model.as_ref().ok_or(
-                "No speech model is set on this computer. Download one for whisper.cpp and name \
-                 its file in WHISPER_MODEL.",
-            )?;
+            let models = Models {
+                speech: self.model.as_ref().ok_or(
+                    "No speech model is set on this computer. Download one for whisper.cpp and \
+                     name its file in WHISPER_MODEL.",
+                )?,
+                voice: self.voice_model.as_ref().ok_or(
+                    "No voice model is set on this computer. Download the Silero one for \
+                     whisper.cpp and name its file in WHISPER_VOICE_MODEL.",
+                )?,
+            };
             let folder = self
                 .scratch
                 .join(format!("{}-{}", std::process::id(), stretch.from_ms));
             std::fs::create_dir_all(&folder)
-                .map_err(|error| format!("{}: {error}", folder.display()))?;
-            let words = self.hear(file, stretch, language, model, &folder).await;
+                .map_err(|error| kept_here("the worker's folder cannot be written to", &error))?;
+            let heard = self.hear(file, stretch, language, &models, &folder).await;
             if let Err(error) = std::fs::remove_dir_all(&folder) {
                 tracing::warn!(folder = %folder.display(), %error, "a scratch folder was left");
             }
-            words
+            heard
         })
     }
+}
+
+struct Models<'a> {
+    speech: &'a Path,
+    voice: &'a Path,
 }
 
 impl WhisperCli {
@@ -135,71 +186,83 @@ impl WhisperCli {
         file: &Path,
         stretch: Stretch,
         language: &str,
-        model: &Path,
+        models: &Models<'_>,
         folder: &Path,
-    ) -> Result<Vec<Word>, String> {
+    ) -> Result<Heard, String> {
         let sound = folder.join("sound.wav");
-        // whisper.cpp hears one channel at 16 kHz.
-        run(Command::new(&self.ffmpeg)
-            .args(["-v", "error", "-nostdin", "-y"])
-            .args(["-ss", &seconds(stretch.from_ms)])
-            .args(["-t", &seconds(stretch.to_ms - stretch.from_ms)])
-            .arg("-i")
-            .arg(file)
-            .args(["-map", "0:a:0", "-ac", "1", "-ar", "16000"])
-            .args(["-c:a", "pcm_s16le"])
-            .arg(&sound))
+        // whisper.cpp hears one channel at 16 kHz. Where there is no sound,
+        // since it starts late, has gaps or ends early, silence keeps the
+        // times right.
+        run(
+            "ffmpeg",
+            Command::new(&self.ffmpeg)
+                .args(["-v", "error", "-nostdin", "-y"])
+                .args(["-ss", &seconds(stretch.from_ms), "-i"])
+                .arg(file)
+                .args(["-t", &seconds(stretch.to_ms - stretch.from_ms)])
+                .args(["-map", "0:a:0", "-af", "aresample=async=1:first_pts=0,apad"])
+                .args(["-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"])
+                .arg(&sound),
+        )
         .await?;
         let output = folder.join("words");
         // Segments of one word each give every word its times.
-        run(Command::new(&self.whisper)
-            .arg("-m")
-            .arg(model)
-            .args(["-l", language, "-ml", "1", "-sow", "-sns", "-np", "-oj"])
-            .arg("-of")
-            .arg(&output)
-            .arg("-f")
-            .arg(&sound))
+        run(
+            "whisper.cpp",
+            Command::new(&self.whisper)
+                .arg("-m")
+                .arg(models.speech)
+                .args(["--vad", "-vm"])
+                .arg(models.voice)
+                .args(["-l", language, "-ml", "1", "-sow", "-sns", "-np", "-oj"])
+                .arg("-of")
+                .arg(&output)
+                .arg("-f")
+                .arg(&sound),
+        )
         .await?;
-        let output = output.with_extension("json");
-        let text = std::fs::read(&output)
-            .map_err(|error| format!("whisper.cpp wrote no result: {error}"))?;
-        words(&text, stretch.from_ms)
+        let text = std::fs::read(output.with_extension("json"))
+            .map_err(|error| kept_here("whisper.cpp wrote no result", &error))?;
+        heard(&text, stretch.from_ms)
     }
+}
+
+/// Logs what went wrong in full on this computer, and returns what the
+/// server may know: programs and the system name files in their errors.
+fn kept_here(what: &str, detail: &dyn std::fmt::Display) -> String {
+    tracing::warn!(%detail, "{what}");
+    format!("On the worker's computer, {what}. Its log says why.")
 }
 
 fn seconds(ms: u64) -> String {
     format!("{}.{:03}", ms / 1000, ms % 1000)
 }
 
-/// Runs a program to its end, and says what it said if it failed.
-async fn run(command: &mut Command) -> Result<(), String> {
-    let program = command
-        .as_std()
-        .get_program()
-        .to_string_lossy()
-        .into_owned();
+/// Runs a program to its end.
+async fn run(name: &str, command: &mut Command) -> Result<(), String> {
     let running = command.stdin(Stdio::null()).kill_on_drop(true).output();
-    let output = tokio::time::timeout(PROGRAM_TIMEOUT, running)
-        .await
-        .map_err(|_| format!("{program} took longer than {PROGRAM_TIMEOUT:?}"))?
-        .map_err(|error| format!("{program} could not run: {error}"))?;
+    let output = match tokio::time::timeout(PROGRAM_TIMEOUT, running).await {
+        Ok(Ok(output)) => output,
+        Ok(Err(error)) => return Err(kept_here(&format!("{name} could not run"), &error)),
+        Err(late) => return Err(kept_here(&format!("{name} took too long"), &late)),
+    };
     if output.status.success() {
         return Ok(());
     }
     let said = String::from_utf8_lossy(&output.stderr);
-    let said = said.trim();
-    let start = said
-        .char_indices()
-        .rev()
-        .nth(KEPT_OUTPUT - 1)
-        .map_or(0, |(index, _)| index);
-    Err(format!("{program} {}: {}", output.status, &said[start..]))
+    let detail = format!("{}: {}", output.status, said.trim());
+    Err(kept_here(&format!("{name} failed"), &detail))
 }
 
 #[derive(Deserialize)]
-struct Heard {
+struct Output {
+    result: Found,
     transcription: Vec<Segment>,
+}
+
+#[derive(Deserialize)]
+struct Found {
+    language: String,
 }
 
 #[derive(Deserialize)]
@@ -215,12 +278,12 @@ struct Offsets {
     to: u64,
 }
 
-/// The words in whisper.cpp's JSON for sound that starts at `start_ms`.
-fn words(json: &[u8], start_ms: u64) -> Result<Vec<Word>, String> {
+/// What whisper.cpp's JSON says of sound that starts at `start_ms`.
+fn heard(json: &[u8], start_ms: u64) -> Result<Heard, String> {
     // A character split over two words leaves bytes that are not UTF-8.
-    let heard: Heard = serde_json::from_str(&String::from_utf8_lossy(json))
-        .map_err(|error| format!("whisper.cpp's result is unreadable: {error}"))?;
-    Ok(heard
+    let output: Output = serde_json::from_str(&String::from_utf8_lossy(json))
+        .map_err(|error| kept_here("whisper.cpp's result is unreadable", &error))?;
+    let words = output
         .transcription
         .into_iter()
         .filter(|segment| !segment.text.trim().is_empty())
@@ -229,7 +292,11 @@ fn words(json: &[u8], start_ms: u64) -> Result<Vec<Word>, String> {
             from_ms: start_ms + segment.offsets.from,
             to_ms: start_ms + segment.offsets.to.max(segment.offsets.from),
         })
-        .collect())
+        .collect();
+    Ok(Heard {
+        words,
+        language: output.result.language,
+    })
 }
 
 #[cfg(test)]
@@ -262,15 +329,19 @@ mod tests {
             _file: &'a Path,
             stretch: Stretch,
             _language: &'a str,
-        ) -> WordsFuture<'a> {
+        ) -> HeardFuture<'a> {
             Box::pin(async move {
-                Ok((stretch.from_ms / 1000..stretch.to_ms / 1000)
+                let words = (stretch.from_ms / 1000..stretch.to_ms / 1000)
                     .map(|second| Word {
                         text: second.to_string(),
                         from_ms: second * 1000,
                         to_ms: (second + 1) * 1000,
                     })
-                    .collect())
+                    .collect();
+                Ok(Heard {
+                    words,
+                    language: "en".to_owned(),
+                })
             })
         }
     }
@@ -289,12 +360,14 @@ mod tests {
         };
         let file = Path::new("video.mp4");
 
-        let before = words_of(&Ticking, file, first, 700_000, "en")
+        let before = hear_stretch(&Ticking, file, first, 700_000, "en")
             .await
-            .unwrap();
-        let after = words_of(&Ticking, file, second, 700_000, "en")
+            .unwrap()
+            .words;
+        let after = hear_stretch(&Ticking, file, second, 700_000, "en")
             .await
-            .unwrap();
+            .unwrap()
+            .words;
 
         let told: Vec<String> = before
             .iter()
@@ -307,9 +380,30 @@ mod tests {
     }
 
     #[test]
+    fn a_word_too_long_for_one_comes_in_pieces_over_its_time() {
+        let scream = Word {
+            text: "ä".repeat(250),
+            from_ms: 1_000,
+            to_ms: 3_500,
+        };
+
+        let pieces = in_pieces(scream);
+
+        let told: Vec<(usize, u64, u64)> = pieces
+            .iter()
+            .map(|piece| (piece.text.chars().count(), piece.from_ms, piece.to_ms))
+            .collect();
+        assert_eq!(
+            told,
+            [(100, 1_000, 2_000), (100, 2_000, 3_000), (50, 3_000, 3_500)]
+        );
+    }
+
+    #[test]
     fn whispers_result_gives_words_with_times_from_the_videos_start() {
         let json = br#"{
-            "systeminfo": "AVX = 1", "params": { "language": "en" },
+            "systeminfo": "AVX = 1", "params": { "language": "auto" },
+            "result": { "language": "sv" },
             "transcription": [
                 { "timestamps": { "from": "00:00:00,000", "to": "00:00:00,000" },
                   "offsets": { "from": 0, "to": 0 }, "text": "" },
@@ -320,10 +414,11 @@ mod tests {
             ]
         }"#;
 
-        let words = words(json, 60_000).unwrap();
+        let heard = heard(json, 60_000).unwrap();
 
+        assert_eq!(heard.language, "sv");
         assert_eq!(
-            words,
+            heard.words,
             [
                 Word {
                     text: "And".to_owned(),

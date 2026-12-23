@@ -116,7 +116,8 @@ fn said(from: u64, to: u64, words: &[(&str, u64)]) -> Value {
         })
         .collect();
     json!({ "kind": "part", "part": {
-        "kind": "said", "from_ms": from * MINUTE, "to_ms": to * MINUTE, "words": words
+        "kind": "said", "from_ms": from * MINUTE, "to_ms": to * MINUTE,
+        "language": (!words.is_empty()).then_some("sv"), "words": words
     }})
 }
 
@@ -253,7 +254,27 @@ async fn a_stopped_transcript_goes_on_in_its_language_and_starts_over_in_another
 }
 
 #[sqlx::test]
-async fn a_job_nobody_started_follows_the_video_to_the_worker_that_adds_it_again(db: PgPool) {
+async fn a_language_left_open_is_settled_by_the_first_words_and_kept(db: PgPool) {
+    let studio = Studio::new(&db).await;
+    studio.transcribe("auto").await;
+    let claim = studio.claim(&studio.token).await.body;
+    studio.report(&claim, said(0, 5, &[])).await;
+    let in_silence = studio.transcript().await["language"].clone();
+    studio.report(&claim, said(5, 10, &[("Hej", 400)])).await;
+    let settled = studio.transcript().await["language"].clone();
+    let failed = json!({ "kind": "failed", "reason": "no space" });
+    studio.report(&claim, failed).await;
+
+    studio.transcribe("auto").await;
+    let goes_on = studio.claim(&studio.token).await.body;
+
+    assert_eq!((in_silence, settled), (json!("auto"), json!("sv")));
+    assert_eq!(goes_on["work"]["language"], "sv");
+    assert_eq!(goes_on["work"]["from_ms"], 10 * MINUTE);
+}
+
+#[sqlx::test]
+async fn jobs_follow_the_video_to_the_worker_that_adds_it_again(db: PgPool) {
     let studio = Studio::new(&db).await;
     studio.transcribe("en").await;
     let laptop = studio.worker("Laptop").await;
@@ -261,9 +282,18 @@ async fn a_job_nobody_started_follows_the_video_to_the_worker_that_adds_it_again
     let before = studio.claim(&laptop).await;
     studio.register(&laptop, true).await;
     let after = studio.claim(&laptop).await;
+    studio.register(&studio.token, true).await;
+    let while_working = studio.claim(&studio.token).await;
+    sqlx::query("update worker_jobs set heard_at = now() - interval '1 hour'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let once_silent = studio.claim(&studio.token).await;
 
     assert_eq!(before.status, StatusCode::NO_CONTENT);
     assert_eq!(after.status, StatusCode::OK);
+    assert_eq!(while_working.status, StatusCode::NO_CONTENT);
+    assert_eq!(once_silent.status, StatusCode::OK);
 }
 
 #[sqlx::test]

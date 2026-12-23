@@ -2,7 +2,7 @@
 //! has a video transcribes it in stretches; each is kept as it comes, so a
 //! job that was interrupted goes on after the last one.
 
-use campaigen_worker_api::{Word, Work};
+use campaigen_worker_api::{MAX_WORD_CHARS, Word, Work};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
@@ -16,9 +16,6 @@ const PAUSE_MS: u64 = 700;
 
 /// How many words a line has at most.
 const MAX_WORDS_PER_LINE: usize = 14;
-
-/// How long a word can be. Longer ones are not speech.
-const MAX_WORD_CHARS: usize = 200;
 
 /// How many lines are read at once.
 const LINES_PER_PAGE: i64 = 300;
@@ -111,9 +108,9 @@ pub enum TranscriptsError {
     Database(#[from] sqlx::Error),
 }
 
-/// Has the worker that has the video transcribe it. A transcript in the
-/// same language that was stopped goes on from where it was; any other is
-/// made anew.
+/// Has the worker that has the video transcribe it. A transcript that was
+/// stopped goes on from where it was if it is in the same language, or if
+/// that is left to the transcriber; any other is made anew.
 ///
 /// # Panics
 ///
@@ -151,7 +148,8 @@ pub async fn start(
     }
     sqlx::query!(
         "delete from transcripts
-         where source_id = $1 and (language <> $2 or finished_at is not null)",
+         where source_id = $1
+           and (finished_at is not null or language <> $2 and $2 <> 'auto')",
         source_id,
         language.0
     )
@@ -170,7 +168,7 @@ pub async fn start(
         content_hash: source.content_hash,
         duration_ms: u64::try_from(source.duration_ms).expect("a check keeps lengths positive"),
         language: language.0.clone(),
-        // Set when the job is claimed, to what is done by then.
+        // Both are set to how the transcript stands when the job is claimed.
         from_ms: 0,
     };
     jobs::ask_worker(&mut tx, organisation_id, worker_id, Some(source_id), &work).await?;
@@ -178,28 +176,45 @@ pub async fn start(
     Ok(())
 }
 
-/// How much of the video is transcribed.
-pub(super) async fn done_ms(db: &mut PgConnection, source_id: Uuid) -> Result<u64, sqlx::Error> {
-    let done = sqlx::query_scalar!(
-        "select done_ms from transcripts where source_id = $1",
+/// How a transcript stands: how much of the video is done, and in which
+/// language.
+pub(super) struct Standing {
+    pub done_ms: u64,
+    pub language: String,
+}
+
+pub(super) async fn standing(
+    db: &mut PgConnection,
+    source_id: Uuid,
+) -> Result<Standing, sqlx::Error> {
+    let transcript = sqlx::query!(
+        "select done_ms, language from transcripts where source_id = $1",
         source_id
     )
     .fetch_one(db)
     .await?;
-    Ok(u64::try_from(done).expect("a check keeps it from being negative"))
+    Ok(Standing {
+        done_ms: u64::try_from(transcript.done_ms).expect("a check keeps it from being negative"),
+        language: transcript.language,
+    })
 }
 
 /// Keeps what is said from `from_ms` to `to_ms`. A stretch that is kept
 /// already is left as it is, so one that is sent twice counts once.
-/// Returns whether it follows on what is kept and its words are speech.
+/// The language its words are in settles one that was left open. Returns
+/// whether it follows on what is kept and its words are speech.
 pub(super) async fn keep_stretch(
     db: &mut PgConnection,
     source_id: Uuid,
     from_ms: u64,
     to_ms: u64,
+    language: Option<String>,
     words: &[Word],
 ) -> Result<bool, sqlx::Error> {
-    let done = done_ms(db, source_id).await?;
+    let done = standing(db, source_id).await?.done_ms;
+    let Ok(language) = language.map(Language::try_from).transpose() else {
+        return Ok(false);
+    };
     if to_ms <= done {
         return Ok(true);
     }
@@ -234,9 +249,14 @@ pub(super) async fn keep_stretch(
         .await?;
     }
     sqlx::query!(
-        "update transcripts set done_ms = $2 where source_id = $1",
+        "update transcripts
+         set done_ms = $2,
+             language = case when language = 'auto' then coalesce($3, language)
+                             else language end
+         where source_id = $1",
         source_id,
-        end
+        end,
+        language.map(|language| language.0)
     )
     .execute(db)
     .await?;

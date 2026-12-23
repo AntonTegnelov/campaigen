@@ -94,8 +94,9 @@ pub async fn list(db: &PgPool, organisation_id: Uuid) -> Result<Vec<VideoSource>
 
 /// Registers a video the worker has, and returns its id. The same content
 /// registered before is the same video: it takes the new name and brand,
-/// and is the worker's that registered it last, as are the jobs about it
-/// nobody has started.
+/// and is the worker's that registered it last, as are the jobs about it:
+/// a worker that is on one ends it, and this one takes it over if that one
+/// is silent.
 pub async fn register(
     db: &PgPool,
     worker: CurrentWorker,
@@ -170,7 +171,8 @@ pub async fn register(
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query!(
-        "update worker_jobs set for_worker_id = $2 where source_id = $1 and status = 'waiting'",
+        "update worker_jobs set for_worker_id = $2
+         where source_id = $1 and status in ('waiting', 'claimed')",
         id,
         worker.id
     )

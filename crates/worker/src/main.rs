@@ -31,6 +31,10 @@ struct Cli {
     /// The speech model whisper.cpp hears with, a file named ggml-*.bin.
     #[arg(long, env = "WHISPER_MODEL")]
     whisper_model: Option<PathBuf>,
+    /// The model whisper.cpp tells speech from silence with, a file named
+    /// ggml-silero-*.bin.
+    #[arg(long, env = "WHISPER_VOICE_MODEL")]
+    whisper_voice_model: Option<PathBuf>,
     /// The folder the worker remembers in where the videos are; its own
     /// folder among the user's application data unless given.
     #[arg(long, env = "CAMPAIGEN_WORKER_DIR")]
@@ -113,6 +117,7 @@ async fn run(cli: Cli) -> Result<(), CliError> {
                     ffmpeg: cli.ffmpeg.clone(),
                     whisper: cli.whisper.clone(),
                     model: cli.whisper_model.clone(),
+                    voice_model: cli.whisper_voice_model.clone(),
                     scratch: folder.join("scratch"),
                 }),
                 tools: Box::new(InstalledTools {
@@ -120,6 +125,7 @@ async fn run(cli: Cli) -> Result<(), CliError> {
                     ffprobe: cli.ffprobe,
                     whisper: cli.whisper,
                     model: cli.whisper_model,
+                    voice_model: cli.whisper_voice_model,
                 }),
             };
             tracing::info!("waiting for jobs");

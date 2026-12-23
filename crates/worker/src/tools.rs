@@ -26,45 +26,52 @@ pub struct InstalledTools {
     pub whisper: PathBuf,
     /// The speech model whisper.cpp hears with.
     pub model: Option<PathBuf>,
+    /// The model it tells speech from silence with.
+    pub voice_model: Option<PathBuf>,
 }
 
 impl Tools for InstalledTools {
     fn check(&self) -> Pin<Box<dyn Future<Output = Vec<Tool>> + Send + '_>> {
         Box::pin(async move {
-            // whisper.cpp has no version option; its help says it runs.
             let programs = [
                 ("ffmpeg", &self.ffmpeg, "-version"),
                 ("ffprobe", &self.ffprobe, "-version"),
-                ("whisper.cpp", &self.whisper, "--help"),
+                ("whisper.cpp", &self.whisper, "--version"),
             ];
             let mut tools = Vec::new();
             for (name, program, option) in programs {
                 tools.push(Tool {
                     name: name.to_owned(),
-                    version: first_line(program, option).await,
+                    version: version(name, program, option).await,
                 });
             }
-            tools.push(Tool {
-                name: "speech model".to_owned(),
-                version: self.model.as_deref().and_then(model_name),
-            });
+            for (name, model) in [
+                ("speech model", &self.model),
+                ("voice model", &self.voice_model),
+            ] {
+                tools.push(Tool {
+                    name: name.to_owned(),
+                    version: model.as_deref().and_then(model_name),
+                });
+            }
             tools
         })
     }
 }
 
-/// The name of the speech model's file, if it is there.
+/// The name of a model's file, if it is there.
 fn model_name(model: &Path) -> Option<String> {
     if model.is_file() {
         return Some(model.file_name()?.to_string_lossy().into_owned());
     }
-    tracing::warn!(model = %model.display(), "the speech model is not there");
+    tracing::warn!(model = %model.display(), "the model is not there");
     None
 }
 
-/// The first line `program` writes when run with `option`, or why there is
-/// none in the log.
-async fn first_line(program: &PathBuf, option: &str) -> Option<String> {
+/// What `program` says its version is when run with `option`; none, with the
+/// reason in the log, when it does not run. Anything else it says may name
+/// places on this computer and stays here.
+async fn version(name: &str, program: &Path, option: &str) -> Option<String> {
     let run = Command::new(program)
         .arg(option)
         .stdin(Stdio::null())
@@ -85,10 +92,11 @@ async fn first_line(program: &PathBuf, option: &str) -> Option<String> {
         tracing::warn!(program = %program.display(), status = %output.status, "the program failed");
         return None;
     }
-    let said = [output.stdout, output.stderr].concat();
-    String::from_utf8_lossy(&said)
+    let said = String::from_utf8_lossy(&output.stdout);
+    let version = said
         .lines()
         .map(str::trim)
-        .find(|line| !line.is_empty())
-        .map(|line| line.chars().take(200).collect())
+        .find(|line| line.starts_with(&format!("{name} version")))
+        .map(|line| line.chars().take(100).collect());
+    Some(version.unwrap_or_else(|| "runs, but does not say which version it is".to_owned()))
 }

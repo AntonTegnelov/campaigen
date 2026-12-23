@@ -4,7 +4,7 @@
 	import type { TranscriptLine } from '#lib/api/generated/TranscriptLine.ts';
 	import type { VideoSource } from '#lib/api/generated/VideoSource.ts';
 	import { session } from '#lib/session.svelte.ts';
-	import { clock, describeTranscript, languages } from '#lib/videos.ts';
+	import { clock, describeTranscript, languageName, languages } from '#lib/videos.ts';
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();
@@ -55,6 +55,7 @@
 			const page = found ? await readTranscript(organisationId, videoId, 0, '') : null;
 			return () => {
 				video = found;
+				language = found?.transcript?.language ?? languages[0].code;
 				loaded = true;
 				search = '';
 				lines = page?.lines ?? [];
@@ -143,6 +144,9 @@
 							{#each languages as option (option.code)}
 								<option value={option.code}>{option.name}</option>
 							{/each}
+							{#if !languages.some((option) => option.code === language)}
+								<option value={language}>{languageName(language)}</option>
+							{/if}
 						</select>
 					</label>
 					<button type="submit" disabled={busy || !video.worker}>

@@ -16,7 +16,7 @@ use campaigen_worker::library::Library;
 use campaigen_worker::media::content_hash;
 use campaigen_worker::server::{Server, ServerError};
 use campaigen_worker::tools::{InstalledTools, Tools};
-use campaigen_worker::transcribe::{Stretch, Transcriber, WordsFuture};
+use campaigen_worker::transcribe::{Heard, HeardFuture, Stretch, Transcriber, WhisperCli};
 use campaigen_worker_api::{CLAIM_PATH, ClaimedJob, Outcome, Part, Report, Tool, Word, Work};
 use uuid::Uuid;
 
@@ -85,8 +85,9 @@ fn folder() -> PathBuf {
     std::env::temp_dir().join(format!("campaigen-worker-{}", Uuid::new_v4()))
 }
 
-/// Hears the number of each minute at its start, and nothing in a language
-/// it does not know.
+/// Hears the number of each minute at its start, in English, and nothing in
+/// a language it does not know. Left to find out, it takes everything after
+/// the first ten minutes for Welsh.
 struct Counting;
 
 impl Transcriber for Counting {
@@ -95,20 +96,24 @@ impl Transcriber for Counting {
         _file: &'a FilePath,
         stretch: Stretch,
         language: &'a str,
-    ) -> WordsFuture<'a> {
+    ) -> HeardFuture<'a> {
         Box::pin(async move {
-            if language != "en" {
-                return Err("it does not know that language".to_owned());
-            }
-            Ok(
-                (stretch.from_ms.div_ceil(60_000)..stretch.to_ms.div_ceil(60_000))
-                    .map(|minute| Word {
-                        text: minute.to_string(),
-                        from_ms: minute * 60_000,
-                        to_ms: minute * 60_000 + 500,
-                    })
-                    .collect(),
-            )
+            let language = match language {
+                "auto" if stretch.from_ms > 0 => "cy",
+                "auto" | "en" => "en",
+                _ => return Err("it does not know that language".to_owned()),
+            };
+            let words = (stretch.from_ms.div_ceil(60_000)..stretch.to_ms.div_ceil(60_000))
+                .map(|minute| Word {
+                    text: minute.to_string(),
+                    from_ms: minute * 60_000,
+                    to_ms: minute * 60_000 + 500,
+                })
+                .collect();
+            Ok(Heard {
+                words,
+                language: language.to_owned(),
+            })
         })
     }
 }
@@ -144,6 +149,7 @@ fn stretches(reports: &[Report]) -> Vec<(u64, u64, Vec<String>)> {
                         from_ms,
                         to_ms,
                         words,
+                        ..
                     },
             } => Some((
                 from_ms / 60_000,
@@ -270,14 +276,15 @@ fn a_token_is_never_sent_over_a_network_in_the_clear() {
 }
 
 #[tokio::test]
-async fn programs_are_found_by_what_they_say_and_missing_ones_are_named() {
-    // Cargo runs everywhere the tests do, and answers both options.
+async fn programs_are_found_and_missing_ones_are_named_without_saying_where() {
+    // Cargo runs everywhere the tests do, but is no whisper.cpp.
     let cargo = env!("CARGO");
     let tools = InstalledTools {
         ffmpeg: "no-such-program-anywhere".into(),
         ffprobe: "no-such-program-anywhere".into(),
         whisper: cargo.into(),
         model: Some("no-such-model-anywhere.bin".into()),
+        voice_model: None,
     };
 
     let found = tools.check().await;
@@ -285,12 +292,13 @@ async fn programs_are_found_by_what_they_say_and_missing_ones_are_named() {
     assert_eq!(found[0].name, "ffmpeg");
     assert_eq!(found[0].version, None);
     assert_eq!(found[2].name, "whisper.cpp");
-    assert!(
-        found[2].version.as_ref().unwrap().contains("Rust"),
-        "{found:?}"
+    assert_eq!(
+        found[2].version.as_deref(),
+        Some("runs, but does not say which version it is")
     );
-    assert_eq!(found[3].name, "speech model");
-    assert_eq!(found[3].version, None);
+    let models: Vec<_> = found[3..].iter().map(|tool| tool.name.as_str()).collect();
+    assert_eq!(models, ["speech model", "voice model"]);
+    assert!(found[3..].iter().all(|tool| tool.version.is_none()));
 }
 
 const READY: FakeTools = FakeTools { hangs: false };
@@ -384,4 +392,53 @@ async fn a_transcriber_that_fails_fails_the_job_with_its_reason() {
     worker.work_once().await.unwrap();
 
     assert_eq!(failure(&fake), "it does not know that language");
+}
+
+#[tokio::test]
+async fn the_language_is_settled_by_the_first_words() {
+    let (fake, worker) = start(Fake::default(), READY).await;
+    let (_, work) = registered(&worker, "auto", 0);
+    fake.lock().unwrap().work = Some(work);
+
+    worker.work_once().await.unwrap();
+
+    let reports = fake.lock().unwrap().reports.clone();
+    let languages: Vec<&str> = reports
+        .iter()
+        .filter_map(|report| match report {
+            Report::Part {
+                part: Part::Said { language, .. },
+            } => language.as_deref(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(languages, ["en", "en", "en"]);
+}
+
+#[tokio::test]
+async fn a_failing_program_does_not_tell_the_server_where_the_video_is() {
+    let folder = folder();
+    let secret = folder.join("My secret folder").join("video.mp4");
+    let missing = |program: &str| WhisperCli {
+        ffmpeg: program.into(),
+        whisper: "no-such-program-anywhere".into(),
+        model: Some("model.bin".into()),
+        voice_model: Some("voice.bin".into()),
+        scratch: folder.clone(),
+    };
+    let stretch = Stretch {
+        from_ms: 0,
+        to_ms: 1_000,
+    };
+
+    for transcriber in [missing("ffmpeg"), missing("no-such-program-anywhere")] {
+        let reason = transcriber
+            .transcribe(&secret, stretch, "en")
+            .await
+            .unwrap_err();
+
+        assert!(reason.contains("ffmpeg"), "{reason}");
+        assert!(!reason.contains("secret"), "{reason}");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
 }
