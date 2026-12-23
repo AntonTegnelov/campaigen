@@ -38,6 +38,7 @@ mod suggestions;
 mod support;
 mod tasks;
 mod timeline;
+mod transcripts;
 mod twitch;
 mod verification;
 mod video_sources;

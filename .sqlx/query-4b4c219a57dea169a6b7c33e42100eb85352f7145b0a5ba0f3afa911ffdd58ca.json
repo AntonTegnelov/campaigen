@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select done_ms from transcripts where source_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "done_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "transcripts",
+            "name": "done_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4b4c219a57dea169a6b7c33e42100eb85352f7145b0a5ba0f3afa911ffdd58ca"
+}

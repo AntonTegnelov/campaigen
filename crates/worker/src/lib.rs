@@ -5,25 +5,27 @@ pub mod library;
 pub mod media;
 pub mod server;
 pub mod tools;
+pub mod transcribe;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use campaigen_worker_api::{ClaimedJob, NewSource, Outcome, REPORT_PERIOD, Report, Work};
+use campaigen_worker_api::{ClaimedJob, NewSource, Outcome, Part, REPORT_PERIOD, Report, Work};
 use uuid::Uuid;
 
 use library::{Library, LibraryError};
 use media::MediaError;
 use server::{Server, ServerError};
 use tools::Tools;
+use transcribe::Transcriber;
 
 /// How long the worker waits before it asks for a job again when there was
 /// none, or when the server could not be reached.
 const ASK_AGAIN_AFTER: Duration = Duration::from_secs(10);
 
-/// How many times the end of a job is reported before it is given up; the
-/// server then hands the job out again.
-const END_REPORT_ATTEMPTS: u32 = 5;
+/// How many times something done is reported before the job is given up; the
+/// server then hands it out again.
+const REPORT_ATTEMPTS: u32 = 6;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AddError {
@@ -77,86 +79,170 @@ pub async fn add(
     Ok(id)
 }
 
-/// Claims a job and does it. Returns whether there was one.
-///
-/// # Errors
-///
-/// When the server cannot be reached or refuses the worker. A job that
-/// fails is reported to the server, and is no error here.
-pub async fn work_once(server: &Server, tools: &dyn Tools) -> Result<bool, ServerError> {
-    let Some(job) = server.claim().await? else {
-        return Ok(false);
-    };
-    tracing::info!(claim = %job.claim_id, work = ?job.work, "working");
-    let report = tokio::select! {
-        done = work_on(&job, tools) => match done {
+/// The worker with everything it works with.
+pub struct Worker {
+    pub server: Server,
+    pub library: Library,
+    pub tools: Box<dyn Tools>,
+    pub transcriber: Box<dyn Transcriber>,
+}
+
+/// Why a job ended without an outcome.
+enum Stopped {
+    Failed(String),
+    Server(ServerError),
+}
+
+impl From<String> for Stopped {
+    fn from(reason: String) -> Self {
+        Self::Failed(reason)
+    }
+}
+
+impl Worker {
+    /// Claims a job and does it. Returns whether there was one.
+    ///
+    /// # Errors
+    ///
+    /// When the server cannot be reached or refuses the worker. A job that
+    /// fails is reported to the server, and is no error here.
+    pub async fn work_once(&self) -> Result<bool, ServerError> {
+        let Some(job) = self.server.claim().await? else {
+            return Ok(false);
+        };
+        tracing::info!(claim = %job.claim_id, work = ?job.work, "working");
+        let stopped = tokio::select! {
+            done = self.work_on(&job) => done,
+            lost = self.keep_claim(&job) => Err(Stopped::Server(lost)),
+        };
+        let report = match stopped {
             Ok(outcome) => Report::Done { outcome },
-            Err(reason) => Report::Failed { reason },
-        },
-        lost = keep_claim(server, &job) => {
-            tracing::warn!(claim = %job.claim_id, error = %lost, "stopped: the job is not ours any more");
-            return Ok(true);
-        }
-    };
-    if let Report::Failed { reason } = &report {
-        tracing::warn!(claim = %job.claim_id, reason, "the job failed");
-    }
-    end(server, &job, &report).await?;
-    Ok(true)
-}
-
-async fn work_on(job: &ClaimedJob, tools: &dyn Tools) -> Result<Outcome, String> {
-    match job.work {
-        Work::CheckTools => Ok(Outcome::Tools {
-            tools: tools.check().await,
-        }),
-    }
-}
-
-/// Says that the job is worked on until the server says it is not this
-/// worker's any more. A server that cannot be reached for a while is not
-/// that: the claim lasts until the server gives it away.
-async fn keep_claim(server: &Server, job: &ClaimedJob) -> ServerError {
-    loop {
-        tokio::time::sleep(REPORT_PERIOD).await;
-        match server.report(job.claim_id, &Report::Working).await {
-            Ok(()) => {}
-            Err(error @ (ServerError::ClaimLost | ServerError::Refused)) => return error,
-            Err(error) => tracing::warn!(%error, "the server was not reached"),
-        }
-    }
-}
-
-/// Reports how the job ended, more than once if the server is not reached.
-async fn end(server: &Server, job: &ClaimedJob, report: &Report) -> Result<(), ServerError> {
-    let mut attempt = 1;
-    loop {
-        match server.report(job.claim_id, report).await {
-            Err(error @ ServerError::Unreachable(_)) if attempt < END_REPORT_ATTEMPTS => {
-                tracing::warn!(%error, attempt, "reporting the end of the job failed");
-                tokio::time::sleep(Duration::from_secs(2_u64.pow(attempt))).await;
-                attempt += 1;
+            Err(Stopped::Failed(reason)) => {
+                tracing::warn!(claim = %job.claim_id, reason, "the job failed");
+                Report::Failed { reason }
             }
+            Err(Stopped::Server(ServerError::ClaimLost)) => {
+                tracing::warn!(claim = %job.claim_id, "stopped: the job is not ours any more");
+                return Ok(true);
+            }
+            Err(Stopped::Server(error)) => return Err(error),
+        };
+        match self.report_surely(&job, &report).await {
             // The first try may have arrived, or the job was given away.
             Err(ServerError::ClaimLost) => {
                 tracing::warn!(claim = %job.claim_id, "the job had ended or was given away");
-                return Ok(());
             }
-            ended => return ended,
+            ended => ended?,
+        }
+        Ok(true)
+    }
+
+    async fn work_on(&self, job: &ClaimedJob) -> Result<Outcome, Stopped> {
+        match &job.work {
+            Work::CheckTools => Ok(Outcome::Tools {
+                tools: self.tools.check().await,
+            }),
+            Work::Transcribe {
+                source_id,
+                content_hash,
+                duration_ms,
+                language,
+                from_ms,
+            } => {
+                let file = self.video(*source_id, content_hash).await?;
+                let mut from_ms = *from_ms;
+                while let Some(stretch) = transcribe::next_stretch(from_ms, *duration_ms) {
+                    let words = transcribe::words_of(
+                        self.transcriber.as_ref(),
+                        &file,
+                        stretch,
+                        *duration_ms,
+                        language,
+                    )
+                    .await?;
+                    let part = Part::Said {
+                        from_ms: stretch.from_ms,
+                        to_ms: stretch.to_ms,
+                        words,
+                    };
+                    match self.report_surely(job, &Report::Part { part }).await {
+                        Ok(()) => from_ms = stretch.to_ms,
+                        Err(ServerError::Rejected(reason)) => return Err(Stopped::Failed(reason)),
+                        Err(error) => return Err(Stopped::Server(error)),
+                    }
+                }
+                Ok(Outcome::Transcribed)
+            }
         }
     }
-}
 
-/// Does jobs until the server refuses the worker.
-pub async fn work(server: &Server, tools: &dyn Tools) -> ServerError {
-    loop {
-        match work_once(server, tools).await {
-            Ok(true) => {}
-            Ok(false) => tokio::time::sleep(ASK_AGAIN_AFTER).await,
-            Err(ServerError::Refused) => return ServerError::Refused,
-            Err(error) => {
-                tracing::warn!(%error, "asking for a job failed");
-                tokio::time::sleep(ASK_AGAIN_AFTER).await;
+    /// Where the video is, once it is certain to be the one registered.
+    async fn video(&self, source_id: Uuid, content_hash: &str) -> Result<PathBuf, String> {
+        const ADD_AGAIN: &str = "Add it again with campaigen-worker add.";
+        let file = self
+            .library
+            .find(source_id)
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| {
+                format!("This computer does not know where the video is. {ADD_AGAIN}")
+            })?;
+        let path = file.clone();
+        let hash = tokio::task::spawn_blocking(move || media::content_hash(&path))
+            .await
+            .expect("hashing a file does not panic")
+            .map_err(|error| {
+                tracing::warn!(%error, "a video cannot be read");
+                format!("The video is not where it was on this computer. {ADD_AGAIN}")
+            })?;
+        if hash != content_hash {
+            return Err(format!(
+                "The video's file has changed since it was added. {ADD_AGAIN}"
+            ));
+        }
+        Ok(file)
+    }
+
+    /// Says that the job is worked on until the server says it is not this
+    /// worker's any more. A server that cannot be reached for a while is
+    /// not that: the claim lasts until the server gives it away.
+    async fn keep_claim(&self, job: &ClaimedJob) -> ServerError {
+        loop {
+            tokio::time::sleep(REPORT_PERIOD).await;
+            match self.server.report(job.claim_id, &Report::Working).await {
+                Ok(()) => {}
+                Err(error @ (ServerError::ClaimLost | ServerError::Refused)) => return error,
+                Err(error) => tracing::warn!(%error, "the server was not reached"),
+            }
+        }
+    }
+
+    /// Reports what must not be lost, more than once if the server is not
+    /// reached.
+    async fn report_surely(&self, job: &ClaimedJob, report: &Report) -> Result<(), ServerError> {
+        let mut attempt = 1;
+        loop {
+            match self.server.report(job.claim_id, report).await {
+                Err(error @ ServerError::Unreachable(_)) if attempt < REPORT_ATTEMPTS => {
+                    tracing::warn!(%error, attempt, "reporting on the job failed");
+                    tokio::time::sleep(Duration::from_secs(2_u64.pow(attempt))).await;
+                    attempt += 1;
+                }
+                reported => return reported,
+            }
+        }
+    }
+
+    /// Does jobs until the server refuses the worker.
+    pub async fn work(&self) -> ServerError {
+        loop {
+            match self.work_once().await {
+                Ok(true) => {}
+                Ok(false) => tokio::time::sleep(ASK_AGAIN_AFTER).await,
+                Err(ServerError::Refused) => return ServerError::Refused,
+                Err(error) => {
+                    tracing::warn!(%error, "working for the server failed");
+                    tokio::time::sleep(ASK_AGAIN_AFTER).await;
+                }
             }
         }
     }

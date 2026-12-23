@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import {
 		addWorker,
 		checkWorker,
@@ -12,6 +13,7 @@
 	import { formatDateTime } from '#lib/contacts.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { nonBlank } from '#lib/text.ts';
+	import { clock, describeTranscript } from '#lib/videos.ts';
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();
@@ -117,16 +119,6 @@
 			);
 		}
 	}
-
-	/** Such as "10:05:30", or "5:30" under an hour. */
-	function length(milliseconds: number): string {
-		const seconds = Math.round(milliseconds / 1000);
-		const two = (value: number) => String(value).padStart(2, '0');
-		const minutes = Math.floor(seconds / 60);
-		return minutes < 60
-			? `${String(minutes)}:${two(seconds % 60)}`
-			: `${String(Math.floor(minutes / 60))}:${two(minutes % 60)}:${two(seconds % 60)}`;
-	}
 </script>
 
 {#if !organisation}
@@ -150,14 +142,24 @@
 					<li>
 						<div class="row">
 							<div>
-								<strong>{video.name}</strong>
+								<a
+									href={resolve('/o/[organisation]/videos/[video]', {
+										organisation: params.organisation,
+										video: video.id
+									})}><strong>{video.name}</strong></a
+								>
 								<span class="muted">{video.brand}</span>
 								<div class="muted">
-									{length(video.duration_ms)}, {video.width} by {video.height}{video.has_sound
+									{clock(video.duration_ms)}, {video.width} by {video.height}{video.has_sound
 										? ''
 										: ', without sound'},
 									{video.worker ? `on ${video.worker}` : 'on a computer whose worker was removed'}
 								</div>
+								{#if video.transcript}
+									<div class={video.transcript.state.kind === 'stopped' ? 'error' : 'muted'}>
+										{describeTranscript(video.transcript, video.duration_ms)}
+									</div>
+								{/if}
 							</div>
 							<div class="row-actions">
 								<button

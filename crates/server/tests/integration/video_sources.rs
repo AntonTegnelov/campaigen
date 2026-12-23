@@ -81,7 +81,7 @@ async fn a_worker_registers_a_video_about_a_brand(db: PgPool) {
         json!([{
             "id": registered.body["id"], "name": "The whole development", "brand": "Aeriasong",
             "duration_ms": 36_000_000, "width": 1920, "height": 1080, "has_sound": true,
-            "worker": "Editing machine"
+            "worker": "Editing machine", "transcript": null
         }])
     );
 }

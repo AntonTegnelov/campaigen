@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update transcripts set finished_at = now() where source_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5534150b89b8b610afbdc0eef86bf7c79cb2c107b7896ad8b63b6626f8759fdd"
+}

@@ -1,7 +1,7 @@
 //! The programs on this machine that work on videos.
 
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Stdio;
 use std::time::Duration;
@@ -24,6 +24,8 @@ pub struct InstalledTools {
     pub ffprobe: PathBuf,
     /// The command line program of whisper.cpp.
     pub whisper: PathBuf,
+    /// The speech model whisper.cpp hears with.
+    pub model: Option<PathBuf>,
 }
 
 impl Tools for InstalledTools {
@@ -42,9 +44,22 @@ impl Tools for InstalledTools {
                     version: first_line(program, option).await,
                 });
             }
+            tools.push(Tool {
+                name: "speech model".to_owned(),
+                version: self.model.as_deref().and_then(model_name),
+            });
             tools
         })
     }
+}
+
+/// The name of the speech model's file, if it is there.
+fn model_name(model: &Path) -> Option<String> {
+    if model.is_file() {
+        return Some(model.file_name()?.to_string_lossy().into_owned());
+    }
+    tracing::warn!(model = %model.display(), "the speech model is not there");
+    None
 }
 
 /// The first line `program` writes when run with `option`, or why there is

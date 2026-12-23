@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from transcripts\n         where source_id = $1 and (language <> $2 or finished_at is not null)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8ac4b2f3694331f901104dbc7bba16420959cf9b46019e083a02bc5937b4ed1f"
+}
