@@ -37,7 +37,7 @@ Web app:
 cd web
 pnpm install
 pnpm lint && pnpm check && pnpm test
-pnpm dev                       # proxies /api, /auth, /mail and /twitch to the server on :8080
+pnpm dev                       # proxies /api, /auth, /mail, /twitch and /ads to the server on :8080
 ```
 
 Running the server needs a Google OAuth client (web application type) with `<PUBLIC_URL>/auth/callback` as an authorised redirect URI:
@@ -48,6 +48,8 @@ campaigen-server serve --public-url http://localhost:8080 \
 ```
 
 Connecting a Gmail account to an organisation also needs, on the same OAuth client, the Gmail API enabled, the scopes `gmail.readonly` and `gmail.send`, and `<PUBLIC_URL>/mail/callback` as a second redirect URI, and the server needs `GRANT_KEY`, 32 random bytes in base64 (`openssl rand -base64 32`) that refresh tokens are sealed with. Without it the server runs, and connecting Gmail is unavailable.
+
+Connecting Google Ads accounts, whose spend Campaigen reads, needs on the same OAuth client the Google Ads API enabled, the scope `https://www.googleapis.com/auth/adwords`, and `<PUBLIC_URL>/ads/callback` as an authorised redirect URI. The client's Google Cloud project needs Explorer access to read accounts other than test accounts. It uses `GRANT_KEY` too.
 
 Connecting a Twitch account, which whispers to contacts are sent from, needs a Twitch application (from the Twitch developer console) with `<PUBLIC_URL>/twitch/callback` as its OAuth redirect URL, given to the server as `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, together with `GRANT_KEY`. The account itself needs a verified phone number to send whispers. Without these the server runs, and connecting Twitch is unavailable. The client id and secret alone are enough for discovery: searching Twitch's categories, and sampling the viewers of the streams in the categories groups look for every fifteen minutes.
 

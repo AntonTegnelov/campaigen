@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use campaigen_server::channels::google::{GmailProvider, GoogleEndpoints};
+use campaigen_server::channels::google_consent::ConsentEndpoints;
 use campaigen_server::channels::grant::{GrantKey, OAuthClient};
 use campaigen_server::channels::mail::{MailProvider, MailboxError, OutgoingMail};
 use serde_json::json;
@@ -111,8 +112,10 @@ async fn start(google: Google, key: &str) -> (Shared, GmailProvider) {
     let provider = GmailProvider::new(
         reqwest::Client::new(),
         GoogleEndpoints {
-            authorization: Url::parse("https://accounts.test/auth").unwrap(),
-            token: base.join("token").unwrap(),
+            consent: ConsentEndpoints {
+                authorization: Url::parse("https://accounts.test/auth").unwrap(),
+                token: base.join("token").unwrap(),
+            },
             gmail_api: base,
         },
         OAuthClient {

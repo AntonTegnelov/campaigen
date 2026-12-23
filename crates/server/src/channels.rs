@@ -20,6 +20,7 @@ pub mod discord;
 pub mod drafts;
 pub mod gmail;
 pub mod google;
+pub mod google_consent;
 pub mod grant;
 pub mod helix;
 pub mod inbox;

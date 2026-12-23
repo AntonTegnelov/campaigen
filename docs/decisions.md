@@ -51,3 +51,11 @@ The streams that can deliver a contract come from the viewer sampling rounds, wh
 ## Deployment waits for Anton
 
 Anton deferred deployment himself. The phases are built and merged into `develop` without the "deployed and in use" step of `plan.md`, which applies again once he takes it up.
+
+## Google Ads: read over REST, one grant per account
+
+Google has no Rust client library for the Google Ads API, and its gRPC interface would bring in a protocol compiler and generated code for thousands of types, while Campaigen reads two resources and lists accounts. The adapter therefore uses the REST interface with the same `reqwest` client as the other adapters. Google releases a major version about every quarter and ends each after about a year (v26 in November 2027), so the version in the adapter's URL has to be raised at least once a year.
+
+An account reached through a manager account can only be read when the request names that manager, so the manager's id is kept inside the grant, which only the adapter reads. Every account carries its own copy of the sealed refresh token, so accounts connected by different members never depend on one another.
+
+The adapter is tested against a fake Google Ads API on localhost that answers in the documented shapes; nothing was captured from the live API (question 9 of [questions.md](questions.md)). The documentation does not show whether a refused REST request puts its status in an `error` envelope, as other Google APIs do, so both are read. That is the first thing to check in the live run.

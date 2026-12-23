@@ -1,5 +1,5 @@
 //! Connecting an organisation's account at another service (a Gmail
-//! mailbox, a Twitch account): what is kept while the member is at the
+//! mailbox, a Twitch account, Google Ads accounts): what is kept while the member is at the
 //! service's consent screen.
 
 use sqlx::PgPool;
@@ -12,6 +12,7 @@ use uuid::Uuid;
 pub enum Service {
     Gmail,
     Twitch,
+    GoogleAds,
 }
 
 impl Service {
@@ -19,6 +20,7 @@ impl Service {
         match self {
             Self::Gmail => "gmail",
             Self::Twitch => "twitch",
+            Self::GoogleAds => "google_ads",
         }
     }
 }
