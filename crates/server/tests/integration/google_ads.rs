@@ -376,6 +376,7 @@ async fn an_accounts_campaigns_are_listed_with_their_budgets_without_deleted_one
     let launch = |budget| AdCampaign {
         campaign_id: "5".to_owned(),
         name: "Launch".to_owned(),
+        running: true,
         budget,
     };
     assert_eq!(
@@ -515,7 +516,10 @@ fn daily(micros: &str) -> Value {
 }
 
 fn campaign_row(budget: &Value) -> Value {
-    json!({ "campaign": { "id": "5", "name": "Launch" }, "campaignBudget": budget })
+    json!({
+        "campaign": { "id": "5", "name": "Launch", "status": "ENABLED", "primaryStatus": "ELIGIBLE" },
+        "campaignBudget": budget
+    })
 }
 
 /// Asks for a change from 50 to 80 kronor a day while Google says the ad
@@ -636,4 +640,36 @@ async fn a_change_google_refuses_is_told_apart_from_one_it_did_not_confirm() {
         matches!(broken, Err(BudgetChangeError::Unconfirmed(_))),
         "{broken:?}"
     );
+}
+
+#[tokio::test]
+async fn only_an_ad_campaign_that_is_enabled_and_within_its_dates_runs() {
+    let (google, platform) = start(direct()).await;
+    let grant = direct_grant(&platform).await;
+    let statuses = [
+        ("ENABLED", "ELIGIBLE"),
+        ("ENABLED", "LIMITED"),
+        ("ENABLED", "ENDED"),
+        ("ENABLED", "PENDING"),
+        ("PAUSED", "PAUSED"),
+    ];
+    let rows: Vec<Value> = statuses
+        .iter()
+        .map(|(status, primary)| {
+            let mut row = campaign_row(&daily("50000000"));
+            row["campaign"]["status"] = json!(status);
+            row["campaign"]["primaryStatus"] = json!(primary);
+            row
+        })
+        .collect();
+    google
+        .lock()
+        .unwrap()
+        .answers
+        .insert("11", vec![page(json!({ "results": rows }))]);
+
+    let campaigns = platform.campaigns("11", &grant).await.unwrap();
+
+    let running: Vec<bool> = campaigns.iter().map(|campaign| campaign.running).collect();
+    assert_eq!(running, [true, true, false, false, false]);
 }

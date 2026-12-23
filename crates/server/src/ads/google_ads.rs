@@ -195,6 +195,9 @@ struct CampaignBudget {
     period: String,
 }
 
+const CAMPAIGN_FIELDS: &str =
+    "campaign.id, campaign.name, campaign.status, campaign.primary_status";
+
 const BUDGET_FIELDS: &str = "campaign_budget.resource_name, campaign_budget.amount_micros, \
                              campaign_budget.explicitly_shared, campaign_budget.period";
 
@@ -203,9 +206,21 @@ fn zero() -> String {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct NamedCampaign {
     id: String,
     name: String,
+    /// What a member set it to.
+    status: String,
+    /// Why it does or does not serve ads now.
+    primary_status: String,
+}
+
+impl NamedCampaign {
+    /// A campaign stays enabled before it starts and after it ends.
+    fn is_running(&self) -> bool {
+        self.status == "ENABLED" && !matches!(self.primary_status.as_str(), "PENDING" | "ENDED")
+    }
 }
 
 #[derive(Deserialize)]
@@ -400,8 +415,8 @@ impl GoogleAds {
             AdPlatformError::Failed(reason) => BudgetChangeError::Refused(reason),
         };
         let query = format!(
-            "SELECT campaign.id, campaign.name, {BUDGET_FIELDS} FROM campaign \
-             WHERE campaign.id = {} AND campaign.status != 'REMOVED'",
+            "SELECT {CAMPAIGN_FIELDS}, {BUDGET_FIELDS} \
+             FROM campaign WHERE campaign.id = {} AND campaign.status != 'REMOVED'",
             change.campaign_id
         );
         let rows: Vec<CampaignRow> = self
@@ -615,14 +630,15 @@ impl AdPlatform for GoogleAds {
                     external_id,
                     grant,
                     &format!(
-                        "SELECT campaign.id, campaign.name, {BUDGET_FIELDS} FROM campaign \
-                         WHERE campaign.status != 'REMOVED'"
+                        "SELECT {CAMPAIGN_FIELDS}, {BUDGET_FIELDS} \
+                         FROM campaign WHERE campaign.status != 'REMOVED'"
                     ),
                 )
                 .await?;
             rows.into_iter()
                 .map(|row| {
                     Ok(AdCampaign {
+                        running: row.campaign.is_running(),
                         campaign_id: row.campaign.id,
                         name: row.campaign.name,
                         budget: platform_budget(&row.campaign_budget)?,

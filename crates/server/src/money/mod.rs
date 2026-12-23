@@ -92,6 +92,26 @@ pub struct Money {
     pub currency: Currency,
 }
 
+impl std::fmt::Display for Money {
+    /// With the currency's decimals, such as `1234.50 SEK`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let decimals = self.currency.decimals() as usize;
+        let sign = if self.amount_minor < 0 { "-" } else { "" };
+        let digits = format!(
+            "{:0width$}",
+            self.amount_minor.unsigned_abs(),
+            width = decimals + 1
+        );
+        let (whole, fraction) = digits.split_at(digits.len() - decimals);
+        let point = if decimals > 0 { "." } else { "" };
+        write!(
+            f,
+            "{sign}{whole}{point}{fraction} {}",
+            self.currency.as_str()
+        )
+    }
+}
+
 /// Amounts in several currencies, kept apart because nothing converts
 /// between them. Listed by currency code; currencies that add up to zero
 /// are left out.
@@ -120,7 +140,7 @@ pub enum Target {
 }
 
 impl Target {
-    fn from_columns(
+    pub(crate) fn from_columns(
         brand_id: Option<Uuid>,
         campaign_id: Option<Uuid>,
         group_id: Option<Uuid>,
@@ -238,6 +258,13 @@ mod tests {
                 "{code}"
             );
         }
+    }
+
+    #[test]
+    fn money_is_written_with_its_currencys_decimals() {
+        assert_eq!(money(123_450, "SEK").to_string(), "1234.50 SEK");
+        assert_eq!(money(-5, "SEK").to_string(), "-0.05 SEK");
+        assert_eq!(money(1_234, "JPY").to_string(), "1234 JPY");
     }
 
     #[test]

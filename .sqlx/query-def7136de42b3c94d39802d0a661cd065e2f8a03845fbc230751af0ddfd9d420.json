@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select group_id, fee_minor, currency from contracts\n         where organisation_id = $1 and status = 'signed'",
+  "query": "select group_id, party_id, fee_minor, currency from contracts\n         where organisation_id = $1 and status = 'signed'",
   "describe": {
     "columns": [
       {
@@ -16,6 +16,17 @@
       },
       {
         "ordinal": 1,
+        "name": "party_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "contracts",
+            "name": "party_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "fee_minor",
         "type_info": "Int8",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "currency",
         "type_info": "Text",
         "origin": {
@@ -45,8 +56,9 @@
     "nullable": [
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "2f4287c7d243ac18f8f7a63143e2153dce05e66465d4b012af617249ef49ad0a"
+  "hash": "def7136de42b3c94d39802d0a661cd065e2f8a03845fbc230751af0ddfd9d420"
 }

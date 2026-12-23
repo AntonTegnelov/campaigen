@@ -11,6 +11,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::{AdPlatform, BudgetChange, BudgetChangeError};
+use crate::channels::drafts::Author;
 use crate::money::{Currency, MAX_AMOUNT_MINOR, Money};
 use crate::text::Note;
 
@@ -56,8 +57,7 @@ pub struct AdBudgetChange {
     pub status: BudgetChangeStatus,
     /// Why making the change failed last, when it did.
     pub failure: Option<String>,
-    /// The email of the member who proposed it.
-    pub proposed_by: String,
+    pub proposed_by: Author,
     #[serde(with = "time::serde::rfc3339")]
     #[ts(type = "string")]
     pub proposed_at: OffsetDateTime,
@@ -103,14 +103,15 @@ pub async fn open_changes(
     organisation_id: Uuid,
 ) -> Result<Vec<AdBudgetChange>, sqlx::Error> {
     let rows = sqlx::query!(
-        "select b.id, b.ad_campaign_id, c.name as ad_campaign, a.name as account, a.currency,
-                b.from_minor, b.to_minor, b.reason, b.status, b.failure, u.email, b.created_at
+        r#"select b.id, b.ad_campaign_id, c.name as ad_campaign, a.name as account, a.currency,
+                b.from_minor, b.to_minor, b.reason, b.status, b.failure, u.email as "email?",
+                b.created_at
          from ad_budget_changes b
          join ad_campaigns c on c.id = b.ad_campaign_id
          join ad_accounts a on a.id = c.ad_account_id
-         join users u on u.id = b.created_by
+         left join users u on u.id = b.created_by
          where b.organisation_id = $1 and b.status <> 'applied'
-         order by b.created_at, b.id",
+         order by b.created_at, b.id"#,
         organisation_id
     )
     .fetch_all(db)
@@ -132,7 +133,7 @@ pub async fn open_changes(
                 reason: row.reason,
                 status: BudgetChangeStatus::stored(&row.status),
                 failure: row.failure,
-                proposed_by: row.email,
+                proposed_by: Author::stored(row.email),
                 proposed_at: row.created_at,
             }
         })
@@ -140,12 +141,13 @@ pub async fn open_changes(
 }
 
 /// Proposes a daily budget for an ad campaign charged to the plan, on
-/// behalf of the member `user_id`. Nothing changes until it is approved.
+/// behalf of the member `user_id`, or of the daily planning run when it is
+/// `None`. Nothing changes until it is approved.
 pub async fn propose(
     db: &PgPool,
     organisation_id: Uuid,
     ad_campaign_id: Uuid,
-    user_id: Uuid,
+    user_id: Option<Uuid>,
     input: &AdBudgetChangeInput,
 ) -> Result<(), AdBudgetError> {
     if !(1..=MAX_AMOUNT_MINOR).contains(&input.to_minor) {

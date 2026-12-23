@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { AdBudgetChange } from '#lib/api/generated/AdBudgetChange.ts';
 	import type { BudgetChangeStatus } from '#lib/api/generated/BudgetChangeStatus.ts';
+	import { describeAuthor } from '#lib/contacts.ts';
 	import { formatMoney } from '#lib/money.ts';
 
 	interface Props {
@@ -22,7 +23,9 @@
 
 <div class="change">
 	<span class="muted">
-		{statusLabels[change.status]}: Google Ads account {change.account}, proposed by {change.proposed_by}
+		{statusLabels[change.status]}: Google Ads account {change.account}, proposed by {describeAuthor(
+			change.proposed_by
+		)}
 	</span>
 	<div>
 		<strong>{change.ad_campaign}</strong>: from {formatMoney(change.from)} to

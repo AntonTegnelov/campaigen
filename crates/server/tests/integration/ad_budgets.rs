@@ -134,7 +134,10 @@ async fn a_proposed_change_reaches_the_platform_once_and_only_when_approved(db: 
     );
     assert_eq!(waiting[0]["ad_campaign"], "Launch ads");
     assert_eq!(waiting[0]["reason"], "The trailer does well");
-    assert_eq!(waiting[0]["proposed_by"], "member@example.com");
+    assert_eq!(
+        waiting[0]["proposed_by"],
+        json!({ "kind": "member", "email": "member@example.com" })
+    );
     assert_eq!(waiting[0]["status"], "awaiting_approval");
     assert_eq!(before, [] as [i64; 0]);
     assert_eq!(approved.status, StatusCode::OK, "{}", approved.body);

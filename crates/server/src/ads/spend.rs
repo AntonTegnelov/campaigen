@@ -301,10 +301,23 @@ async fn read_account(
     today: Date,
 ) -> Result<usize, ReadError> {
     let currency = Currency::stored(&account.currency);
-    for campaign in platform
+    let campaigns = platform
         .campaigns(&account.external_id, &account.grant)
-        .await?
-    {
+        .await?;
+    let listed: Vec<String> = campaigns
+        .iter()
+        .map(|campaign| campaign.campaign_id.clone())
+        .collect();
+    // One the platform no longer lists was deleted there.
+    sqlx::query!(
+        "update ad_campaigns set running = false
+         where ad_account_id = $1 and external_id <> all($2)",
+        account.id,
+        &listed
+    )
+    .execute(db)
+    .await?;
+    for campaign in campaigns {
         let (budget_kind, daily_budget_minor) = match campaign.budget {
             PlatformBudget::Daily { micros } => ("daily", Some(currency.minor_from_micros(micros))),
             PlatformBudget::Shared => ("shared", None),
@@ -313,17 +326,19 @@ async fn read_account(
         sqlx::query!(
             "insert into ad_campaigns
                  (organisation_id, ad_account_id, external_id, name, budget_kind,
-                  daily_budget_minor)
-             values ($1, $2, $3, $4, $5, $6)
+                  daily_budget_minor, running)
+             values ($1, $2, $3, $4, $5, $6, $7)
              on conflict (ad_account_id, external_id)
              do update set name = excluded.name, budget_kind = excluded.budget_kind,
-                           daily_budget_minor = excluded.daily_budget_minor",
+                           daily_budget_minor = excluded.daily_budget_minor,
+                           running = excluded.running",
             account.organisation_id,
             account.id,
             campaign.campaign_id,
             campaign.name,
             budget_kind,
-            daily_budget_minor
+            daily_budget_minor,
+            campaign.running
         )
         .execute(db)
         .await?;

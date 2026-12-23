@@ -100,7 +100,14 @@ async fn propose_budget(
     Path(ItemPath { id }): Path<ItemPath>,
     JsonBody(input): JsonBody<AdBudgetChangeInput>,
 ) -> Result<(StatusCode, Json<Vec<AdBudgetChange>>), AppError> {
-    budgets::propose(&state.db, organisation_id, id, session.user_id, &input).await?;
+    budgets::propose(
+        &state.db,
+        organisation_id,
+        id,
+        Some(session.user_id),
+        &input,
+    )
+    .await?;
     Ok((
         StatusCode::CREATED,
         open_changes(&state, organisation_id).await?,
