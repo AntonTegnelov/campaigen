@@ -1,0 +1,83 @@
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use campaigen_worker_api::{CLAIM_PATH, Report};
+use uuid::Uuid;
+
+use super::{ItemPath, JsonBody, MemberOf};
+use crate::app::AppState;
+use crate::auth::CurrentSession;
+use crate::error::AppError;
+use crate::video::jobs;
+use crate::video::workers::{self, AddedWorker, CurrentWorker, WorkerInput, WorkerSummary};
+
+/// Routes relative to `/api/v1/organisations/{organisation_id}`. Every
+/// change answers with the refreshed workers.
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/workers", get(list_workers).post(add_worker))
+        .route("/workers/{id}", delete(remove_worker))
+        .route("/workers/{id}/check", post(check_worker))
+}
+
+/// The routes of the workers themselves, which sign in with their token.
+pub fn worker_router() -> Router<AppState> {
+    Router::new()
+        .route(CLAIM_PATH, post(claim))
+        .route("/api/worker/v1/claims/{claim_id}", post(report))
+}
+
+async fn list_workers(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+) -> Result<Json<Vec<WorkerSummary>>, AppError> {
+    Ok(Json(workers::list(&state.db, organisation_id).await?))
+}
+
+async fn add_worker(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    session: CurrentSession,
+    JsonBody(input): JsonBody<WorkerInput>,
+) -> Result<(StatusCode, Json<AddedWorker>), AppError> {
+    let token = workers::add(&state.db, organisation_id, session.user_id, &input.name).await?;
+    let workers = workers::list(&state.db, organisation_id).await?;
+    Ok((StatusCode::CREATED, Json(AddedWorker { token, workers })))
+}
+
+async fn remove_worker(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Vec<WorkerSummary>>, AppError> {
+    workers::remove(&state.db, organisation_id, id).await?;
+    Ok(Json(workers::list(&state.db, organisation_id).await?))
+}
+
+async fn check_worker(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Vec<WorkerSummary>>, AppError> {
+    workers::check(&state.db, organisation_id, id).await?;
+    Ok(Json(workers::list(&state.db, organisation_id).await?))
+}
+
+async fn claim(State(state): State<AppState>, worker: CurrentWorker) -> Result<Response, AppError> {
+    Ok(match jobs::claim(&state.db, worker).await? {
+        Some(job) => Json(job).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    })
+}
+
+async fn report(
+    State(state): State<AppState>,
+    worker: CurrentWorker,
+    Path(claim_id): Path<Uuid>,
+    JsonBody(said): JsonBody<Report>,
+) -> Result<StatusCode, AppError> {
+    jobs::report(&state.db, worker, claim_id, said).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

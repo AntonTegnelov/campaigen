@@ -1,3 +1,4 @@
+import type { AddedWorker } from './generated/AddedWorker';
 import type { AdAccountSummary } from './generated/AdAccountSummary';
 import type { AdBudgetChange } from './generated/AdBudgetChange';
 import type { AdBudgetChangeInput } from './generated/AdBudgetChangeInput';
@@ -50,6 +51,8 @@ import type { PartyStage } from './generated/PartyStage';
 import type { PhaseInput } from './generated/PhaseInput';
 import type { PhaseOrder } from './generated/PhaseOrder';
 import type { SwitchOrganisation } from './generated/SwitchOrganisation';
+import type { WorkerInput } from './generated/WorkerInput';
+import type { WorkerSummary } from './generated/WorkerSummary';
 
 export class ApiError extends Error {
 	constructor(
@@ -721,4 +724,23 @@ export function deleteAdBudgetChange(
 	id: string
 ): Promise<AdBudgetChange[]> {
 	return sendJson('DELETE', organisationPath(organisationId, `/ad-budget-changes/${id}`));
+}
+
+/** The organisation's video workers, by name. */
+export function listWorkers(organisationId: string): Promise<WorkerSummary[]> {
+	return sendJson('GET', organisationPath(organisationId, '/workers'));
+}
+
+/** Adds a worker; the answer holds its token, which is never shown again. */
+export function addWorker(organisationId: string, input: WorkerInput): Promise<AddedWorker> {
+	return sendJson('POST', organisationPath(organisationId, '/workers'), input);
+}
+
+export function removeWorker(organisationId: string, id: string): Promise<WorkerSummary[]> {
+	return sendJson('DELETE', organisationPath(organisationId, `/workers/${id}`));
+}
+
+/** Asks a worker to look at the programs on its computer again. */
+export function checkWorker(organisationId: string, id: string): Promise<WorkerSummary[]> {
+	return sendJson('POST', organisationPath(organisationId, `/workers/${id}/check`));
 }

@@ -94,6 +94,34 @@ pub fn scratch_dir() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("campaigen-test-{}", uuid::Uuid::new_v4()))
 }
 
+/// The parts of a response the tests look at.
+async fn answer(response: axum::response::Response) -> Response {
+    let status = response.status();
+    let location = response
+        .headers()
+        .get(header::LOCATION)
+        .map(|value| value.to_str().unwrap().to_owned());
+    let set_cookies = response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|value| value.to_str().unwrap().to_owned())
+        .collect();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let body = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes)
+            .unwrap_or(Value::String(String::from_utf8_lossy(&bytes).into_owned()))
+    };
+    Response {
+        status,
+        location,
+        set_cookies,
+        body,
+    }
+}
+
 impl TestApp {
     pub fn new(db: PgPool) -> Self {
         Self::with_providers(db, Providers::default())
@@ -143,30 +171,7 @@ impl TestApp {
             .oneshot(request.body(body).unwrap())
             .await
             .unwrap();
-        let status = response.status();
-        let location = response
-            .headers()
-            .get(header::LOCATION)
-            .map(|value| value.to_str().unwrap().to_owned());
-        let set_cookies = response
-            .headers()
-            .get_all(header::SET_COOKIE)
-            .iter()
-            .map(|value| value.to_str().unwrap().to_owned())
-            .collect();
-        let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        let body = if bytes.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_slice(&bytes)
-                .unwrap_or(Value::String(String::from_utf8_lossy(&bytes).into_owned()))
-        };
-        Response {
-            status,
-            location,
-            set_cookies,
-            body,
-        }
+        answer(response).await
     }
 
     /// Runs the sign-in flow in one browser for the identity `subject|email`
@@ -246,6 +251,26 @@ impl Member {
         let app = TestApp::with_providers(db.clone(), providers);
         let session = app.session_for("google-member", email.as_str()).await;
         Self { app, session }
+    }
+
+    /// Posts to the server with a bearer token instead of the session.
+    pub async fn call_with_token(&self, token: &str, uri: &str, json: Option<Value>) -> Response {
+        let body = json.map_or_else(Body::empty, |json| Body::from(json.to_string()));
+        let request = Request::post(uri)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body)
+            .unwrap();
+        answer(self.app.router.clone().oneshot(request).await.unwrap()).await
+    }
+
+    /// Serves the app on localhost, and returns its address.
+    pub async fn serve(&self) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let router = self.app.router.clone();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        address
     }
 
     pub async fn call(&self, method: &str, uri: &str, json: Option<Value>) -> Response {

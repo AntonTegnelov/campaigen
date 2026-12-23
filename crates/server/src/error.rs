@@ -18,6 +18,8 @@ use crate::discovery::{DirectoryError, DiscoveryError};
 use crate::money::MoneyError;
 use crate::planning::PlanningError;
 use crate::verification::ConfirmError;
+use crate::video::jobs::ReportError;
+use crate::video::workers::WorkersError;
 
 /// Errors a request handler can end with. Internal details are logged here
 /// and never sent to the client.
@@ -256,6 +258,24 @@ impl From<AdBudgetError> for AppError {
                 Self::Unavailable(error.to_string())
             }
             AdBudgetError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<WorkersError> for AppError {
+    fn from(error: WorkersError) -> Self {
+        match error {
+            WorkersError::NotFound => Self::NotFound,
+            WorkersError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<ReportError> for AppError {
+    fn from(error: ReportError) -> Self {
+        match error {
+            ReportError::ClaimLost => Self::Conflict("The worker does not hold this claim."),
+            ReportError::Database(error) => Self::Database(error),
         }
     }
 }

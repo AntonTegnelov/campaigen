@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update worker_jobs\n         set status = 'failed', ended_at = now(), claim_id = null, claimed_by = null,\n             heard_at = null, failure = 'The worker stopped before it was done, several times.'\n         where organisation_id = $1 and status = 'claimed' and heard_at < $2\n           and fruitless_claims >= $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "59ae63a9641ff89eae012d69955d6fc4c0787388e224b79d38feda9c67b00ca9"
+}

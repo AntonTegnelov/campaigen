@@ -41,6 +41,7 @@ mod timeline;
 mod twitch;
 mod verification;
 mod whispers;
+mod workers;
 mod youtube_deliverables;
 mod youtube_directory;
 mod youtube_suggestions;
