@@ -10,4 +10,8 @@ search: CutSearch | null,
 /**
  * In the order they are in the video.
  */
-cuts: Array<VideoCut>, };
+cuts: Array<VideoCut>, 
+/**
+ * Why the stills that lack could not be taken, when that failed last.
+ */
+stills_failure: string | null, };

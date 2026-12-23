@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select s.worker_id, s.content_hash,\n                  exists (select 1 from worker_jobs j\n                          where j.source_id = s.id and j.work->>'kind' = 'stills'\n                            and j.status = 'waiting') as \"asked!\"\n           from video_sources s where s.id = $1 for update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "worker_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "worker_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "content_hash",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "content_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "asked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "278a9d0ecf256d1c7f6ac08e79aa4c0e37eb87f52863428694d87a986c3455ba"
+}

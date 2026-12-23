@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select c.id, (c.from_ms + c.to_ms) / 2 as \"at_ms!\"\n           from video_cuts c left join cut_stills s on s.cut_id = c.id\n           where c.source_id = $1 and c.status <> 'declined'\n             and s.at_ms is distinct from (c.from_ms + c.to_ms) / 2\n           order by c.from_ms limit $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_cuts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "at_ms!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "2c4051157a0f35edd1f956b9c27d2e98599e0b48e805cd16b17aadd1b13bd9e1"
+}

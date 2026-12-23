@@ -18,7 +18,7 @@ const MINUTE: i64 = 60_000;
 
 /// Finds the cuts a test sets for each window, in order, and then none.
 #[derive(Default)]
-struct FakeFinder {
+pub struct FakeFinder {
     answers: Mutex<Vec<Result<Vec<FoundCut>, AgentError>>>,
     /// The first and last moment of the lines of each window, in minutes.
     windows: Mutex<Vec<(i64, i64)>>,
@@ -51,7 +51,7 @@ impl CutFinder for FakeFinder {
     }
 }
 
-fn cut(first_line: usize, last_line: usize, title: &str) -> FoundCut {
+pub fn cut(first_line: usize, last_line: usize, title: &str) -> FoundCut {
     FoundCut {
         first_line,
         last_line,
@@ -62,16 +62,16 @@ fn cut(first_line: usize, last_line: usize, title: &str) -> FoundCut {
 
 /// A studio with a video of 40 minutes, transcribed in lines of ten seconds
 /// that say their number in two words of five.
-struct Studio {
-    db: PgPool,
-    member: Member,
-    parabel: String,
-    video: Uuid,
-    finder: FakeFinder,
+pub struct Studio {
+    pub db: PgPool,
+    pub member: Member,
+    pub parabel: String,
+    pub video: Uuid,
+    pub finder: FakeFinder,
 }
 
 impl Studio {
-    async fn new(db: &PgPool) -> Self {
+    pub async fn new(db: &PgPool) -> Self {
         let providers = Providers {
             finds_cuts: true,
             ..Providers::default()
@@ -123,24 +123,24 @@ impl Studio {
         }
     }
 
-    async fn call(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+    pub async fn call(&self, method: &str, path: &str, body: Option<Value>) -> Response {
         self.member
             .call(method, &format!("{}{path}", self.parabel), body)
             .await
     }
 
-    async fn ask(&self) -> Response {
+    pub async fn ask(&self) -> Response {
         let path = format!("/video-sources/{}/cuts", self.video);
         self.call("POST", &path, None).await
     }
 
-    async fn board(&self) -> Value {
+    pub async fn board(&self) -> Value {
         let path = format!("/video-sources/{}/cuts", self.video);
         self.call("GET", &path, None).await.body
     }
 
     /// Asks for cuts and has the finder answer the windows with `answers`.
-    async fn find(&self, answers: Vec<Result<Vec<FoundCut>, AgentError>>) -> usize {
+    pub async fn find(&self, answers: Vec<Result<Vec<FoundCut>, AgentError>>) -> usize {
         *self.finder.answers.lock().unwrap() = answers;
         let asked = self.ask().await;
         assert_eq!(asked.status, StatusCode::OK, "{}", asked.body);
@@ -148,13 +148,13 @@ impl Studio {
     }
 
     /// The id of the only cut there is.
-    async fn only_cut(&self) -> String {
+    pub async fn only_cut(&self) -> String {
         let board = self.board().await;
         assert_eq!(board["cuts"].as_array().unwrap().len(), 1, "{board}");
         board["cuts"][0]["id"].as_str().unwrap().to_owned()
     }
 
-    async fn decide(&self, cut: &str, status: &str) -> Response {
+    pub async fn decide(&self, cut: &str, status: &str) -> Response {
         self.call(
             "PUT",
             &format!("/video-cuts/{cut}/decision"),

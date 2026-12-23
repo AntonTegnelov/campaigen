@@ -14,6 +14,7 @@ use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::stills;
 use crate::agents::AgentError;
 use crate::text::{Name, Note};
 
@@ -111,6 +112,10 @@ pub struct VideoCut {
     pub status: CutStatus,
     /// What is said in it.
     pub text: String,
+    /// Where its still frame is from; null until a worker has taken one of
+    /// the cut as it is now.
+    #[ts(type = "number | null")]
+    pub still_at_ms: Option<i64>,
 }
 
 /// How far the search for a video's cuts has come.
@@ -142,6 +147,8 @@ pub struct CutBoard {
     pub search: Option<CutSearch>,
     /// In the order they are in the video.
     pub cuts: Vec<VideoCut>,
+    /// Why the stills that lack could not be taken, when that failed last.
+    pub stills_failure: Option<String>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -234,7 +241,7 @@ pub async fn board(
     .await?
     .ok_or(CutsError::NotFound)?;
     let cuts = sqlx::query!(
-        r#"select c.id, c.from_ms, c.to_ms, c.title, c.why, c.status,
+        r#"select c.id, c.from_ms, c.to_ms, c.title, c.why, c.status, s.at_ms as "still_at_ms?",
                   coalesce((select string_agg(w->>'text', ' ' order by (w->>'from_ms')::bigint, i)
                             from transcript_lines l,
                                  jsonb_array_elements(l.words) with ordinality as said (w, i)
@@ -243,13 +250,28 @@ pub async fn board(
                               and (w->>'from_ms')::bigint >= c.from_ms
                               and (w->>'to_ms')::bigint <= c.to_ms), '') as "text!"
            from video_cuts c
+           left join cut_stills s
+             on s.cut_id = c.id and s.at_ms = (c.from_ms + c.to_ms) / 2
            where c.source_id = $1
            order by c.from_ms, c.id"#,
         source_id
     )
     .fetch_all(db)
     .await?;
+    let stills_failure = sqlx::query_scalar!(
+        "select failure from worker_jobs
+         where source_id = $1 and work->>'kind' = 'stills'
+         order by created_at desc limit 1",
+        source_id
+    )
+    .fetch_optional(db)
+    .await?
+    .flatten();
+    let lacks_stills = cuts
+        .iter()
+        .any(|cut| cut.still_at_ms.is_none() && cut.status != "declined");
     Ok(CutBoard {
+        stills_failure: stills_failure.filter(|_| lacks_stills),
         search: search.status.zip(search.done_ms).map(|(status, done_ms)| {
             let state = match (status.as_str(), search.failure) {
                 ("waiting", _) => CutSearchState::Working,
@@ -273,6 +295,7 @@ pub async fn board(
                 why: row.why,
                 status: CutStatus::stored(&row.status),
                 text: row.text,
+                still_at_ms: row.still_at_ms,
             })
             .collect(),
     })
@@ -326,6 +349,7 @@ pub async fn update(
     if !ALLOWED_MS.contains(&(to_ms - from_ms)) {
         return Err(CutsError::InvalidLength);
     }
+    let mut tx = db.begin().await?;
     let changed = sqlx::query!(
         "update video_cuts set title = $2, from_ms = $3, to_ms = $4
          where id = $1 and status = 'proposed'",
@@ -334,11 +358,13 @@ pub async fn update(
         from_ms,
         to_ms
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
     if changed.rows_affected() == 0 {
         return Err(CutsError::Decided);
     }
+    stills::ask(&mut tx, organisation_id, source_id).await?;
+    tx.commit().await?;
     Ok(source_id)
 }
 
@@ -352,7 +378,8 @@ pub async fn decide(
     status: CutStatus,
 ) -> Result<Uuid, CutsError> {
     let decided_by = (status != CutStatus::Proposed).then_some(user_id);
-    sqlx::query_scalar!(
+    let mut tx = db.begin().await?;
+    let source_id = sqlx::query_scalar!(
         "update video_cuts
          set status = $3, decided_by = $4,
              decided_at = case when $4::uuid is null then null else now() end
@@ -363,9 +390,13 @@ pub async fn decide(
         status.as_str(),
         decided_by
     )
-    .fetch_optional(db)
+    .fetch_optional(&mut *tx)
     .await?
-    .ok_or(CutsError::NotFound)
+    .ok_or(CutsError::NotFound)?;
+    // One that was declined when stills were taken has none.
+    stills::ask(&mut tx, organisation_id, source_id).await?;
+    tx.commit().await?;
+    Ok(source_id)
 }
 
 /// A search that waits, with what its finder is told.
@@ -508,6 +539,7 @@ async fn read_window(
         .await?;
         kept += usize::try_from(inserted.rows_affected()).expect("at most one row");
     }
+    stills::ask(&mut tx, search.organisation_id, search.source_id).await?;
     tx.commit().await?;
     Ok(kept)
 }

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select s.jpeg from cut_stills s join video_cuts c on c.id = s.cut_id\n         where c.organisation_id = $1 and c.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "jpeg",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "cut_stills",
+            "name": "jpeg"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9d438ccc26f70771d4c9a5645a0237115d147aba8940aed7f34c180636c1bb70"
+}

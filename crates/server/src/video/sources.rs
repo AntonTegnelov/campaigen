@@ -7,6 +7,7 @@ use sqlx::PgPool;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::stills;
 use super::transcripts::{TranscriptState, TranscriptSummary};
 use super::workers::CurrentWorker;
 use crate::text::Name;
@@ -178,6 +179,8 @@ pub async fn register(
     )
     .execute(&mut *tx)
     .await?;
+    // Stills may have waited for a worker that has the video.
+    stills::ask(&mut tx, worker.organisation_id, id).await?;
     tx.commit().await?;
     Ok(id)
 }

@@ -50,7 +50,23 @@ pub enum Work {
         language: String,
         from_ms: u64,
     },
+    /// Take still frames of a video, each a [`Part::Still`].
+    Stills {
+        source_id: Uuid,
+        content_hash: String,
+        stills: Vec<StillAt>,
+    },
 }
+
+/// A still frame of a cut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StillAt {
+    pub cut_id: Uuid,
+    pub at_ms: u64,
+}
+
+/// How large a still frame is at most.
+pub const MAX_STILL_BYTES: usize = 300_000;
 
 /// What a worker says about a job it holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +95,8 @@ pub enum Outcome {
     },
     /// Every part of a transcript was sent.
     Transcribed,
+    /// Every still was sent.
+    StillsTaken,
 }
 
 /// A part of a job that takes long.
@@ -93,6 +111,8 @@ pub enum Part {
         language: Option<String>,
         words: Vec<Word>,
     },
+    /// A still frame, as a JPEG of at most [`MAX_STILL_BYTES`].
+    Still { still: StillAt, jpeg_base64: String },
 }
 
 /// How many characters a [`Word`] has at most.

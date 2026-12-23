@@ -1,5 +1,5 @@
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
@@ -14,6 +14,7 @@ use crate::error::AppError;
 use crate::video::cuts::{self, CutBoard, CutDecision, CutInput, CutsError};
 use crate::video::jobs;
 use crate::video::sources::{self, VideoSource};
+use crate::video::stills;
 use crate::video::transcripts::{self, TranscriptInput, TranscriptPage};
 use crate::video::workers::{self, AddedWorker, CurrentWorker, WorkerInput, WorkerSummary};
 
@@ -33,6 +34,8 @@ pub fn router() -> Router<AppState> {
         .route("/video-sources/{id}/cuts", get(cut_board).post(search_cuts))
         .route("/video-cuts/{id}", put(update_cut))
         .route("/video-cuts/{id}/decision", put(decide_cut))
+        .route("/video-cuts/{id}/still", get(cut_still))
+        .route("/video-sources/{id}/stills", post(ask_for_stills))
 }
 
 /// The routes of the workers themselves, which sign in with their token.
@@ -207,4 +210,32 @@ async fn decide_cut(
     Ok(Json(
         cuts::board(&state.db, organisation_id, source_id).await?,
     ))
+}
+
+async fn ask_for_stills(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<CutBoard>, AppError> {
+    stills::ask_again(&state.db, organisation_id, id).await?;
+    Ok(Json(cuts::board(&state.db, organisation_id, id).await?))
+}
+
+/// A cut's still frame. The page asks for it with the moment it is from, so
+/// a browser may keep it.
+async fn cut_still(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Response, AppError> {
+    let jpeg = stills::read(&state.db, organisation_id, id).await?;
+    let headers = [
+        (header::CONTENT_TYPE, "image/jpeg"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (
+            header::CACHE_CONTROL,
+            "private, max-age=31536000, immutable",
+        ),
+    ];
+    Ok((headers, jpeg).into_response())
 }

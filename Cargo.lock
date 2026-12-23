@@ -368,6 +368,7 @@ name = "campaigen-worker"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "campaigen-worker-api",
  "clap",
  "reqwest 0.12.28",

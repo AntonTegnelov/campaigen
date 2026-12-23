@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into cut_stills (cut_id, at_ms, jpeg)\n         select id, $3, $4 from video_cuts\n         where id = $1 and source_id = $2 and (from_ms + to_ms) / 2 = $3\n         on conflict (cut_id) do update set at_ms = excluded.at_ms, jpeg = excluded.jpeg",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e4906fae3e265e82a7032d90821f17071a5b4d92e25d01fa1f47c098c6bcaa88"
+}

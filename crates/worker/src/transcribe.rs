@@ -3,12 +3,12 @@
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::process::Stdio;
-use std::time::Duration;
 
 use campaigen_worker_api::{MAX_WORD_CHARS, Word};
 use serde::Deserialize;
 use tokio::process::Command;
+
+use crate::programs::{kept_here, run, seconds};
 
 /// How long a video is transcribed at a time. Each stretch is sent when it
 /// is done, so an interruption costs at most one.
@@ -20,9 +20,6 @@ const SHORTEST_STRETCH_MS: u64 = 60 * 1000;
 /// How much is heard before and after a stretch, so words at its ends are
 /// heard whole.
 const OVERLAP_MS: u64 = 5 * 1000;
-
-/// How long one program may work on one stretch.
-const PROGRAM_TIMEOUT: Duration = Duration::from_hours(6);
 
 pub type HeardFuture<'a> = Pin<Box<dyn Future<Output = Result<Heard, String>> + Send + 'a>>;
 
@@ -225,33 +222,6 @@ impl WhisperCli {
             .map_err(|error| kept_here("whisper.cpp wrote no result", &error))?;
         heard(&text, stretch.from_ms)
     }
-}
-
-/// Logs what went wrong in full on this computer, and returns what the
-/// server may know: programs and the system name files in their errors.
-fn kept_here(what: &str, detail: &dyn std::fmt::Display) -> String {
-    tracing::warn!(%detail, "{what}");
-    format!("On the worker's computer, {what}. Its log says why.")
-}
-
-fn seconds(ms: u64) -> String {
-    format!("{}.{:03}", ms / 1000, ms % 1000)
-}
-
-/// Runs a program to its end.
-async fn run(name: &str, command: &mut Command) -> Result<(), String> {
-    let running = command.stdin(Stdio::null()).kill_on_drop(true).output();
-    let output = match tokio::time::timeout(PROGRAM_TIMEOUT, running).await {
-        Ok(Ok(output)) => output,
-        Ok(Err(error)) => return Err(kept_here(&format!("{name} could not run"), &error)),
-        Err(late) => return Err(kept_here(&format!("{name} took too long"), &late)),
-    };
-    if output.status.success() {
-        return Ok(());
-    }
-    let said = String::from_utf8_lossy(&output.stderr);
-    let detail = format!("{}: {}", output.status, said.trim());
-    Err(kept_here(&format!("{name} failed"), &detail))
 }
 
 #[derive(Deserialize)]

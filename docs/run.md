@@ -75,8 +75,7 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 Phase 8 of [plan.md](plan.md), video cut-downs, split into pull-request-sized tasks. Take them from the top.
 
-1. **Stills of cuts.** For each proposed cut the worker that has the video uploads one still frame from its middle, small and of that cut only, and again when the cut's ends change, so the member sees what it shows; stills and finished videos are all of the picture that leaves the machine. It is a job like the others, and its picture goes to the object store through a route of the worker's that takes only an image of limited size for a claim the worker holds.
-2. **Rendered shorts.** An approved cut becomes a job: the worker cuts the segment, reframes it to 1080 by 1920 (the whole picture over a blurred copy of itself, or cropped around a point the member chooses on the still), burns in subtitles from the words' times, and uploads only the finished video to the object store. A member watches it in Campaigen and accepts it or asks for another render.
+1. **Rendered shorts.** An approved cut becomes a job: the worker cuts the segment, reframes it to 1080 by 1920 (the whole picture over a blurred copy of itself, or cropped around a point the member chooses on the still), burns in subtitles from the words' times, and uploads only the finished video to the object store, through a route of the worker's that streams it for a claim the worker holds and refuses more than a set size. A member watches it in Campaigen and accepts it or asks for another render.
 
 After them comes the task of phase 6 that waited for transcription:
 
