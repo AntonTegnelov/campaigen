@@ -1,6 +1,7 @@
 <script lang="ts">
 	import {
 		addNarration,
+		askForGuide,
 		deleteNarration,
 		getNarrations,
 		updateNarration
@@ -9,6 +10,7 @@
 	import type { NarrationInput } from '#lib/api/generated/NarrationInput.ts';
 	import { clock } from './format.ts';
 	import NarrationForm from './NarrationForm.svelte';
+	import NarrationGuide from './NarrationGuide.svelte';
 
 	interface Props {
 		organisationId: string;
@@ -44,11 +46,15 @@
 		}
 	}
 
+	function load() {
+		void attempt(() => getNarrations(organisationId, videoId));
+	}
+
 	$effect(() => {
 		if (organisationId && videoId) {
 			narrations = null;
 			editing = null;
-			void attempt(() => getNarrations(organisationId, videoId));
+			load();
 		}
 	});
 
@@ -79,7 +85,8 @@
 <section>
 	<h2>Narrations</h2>
 	<p class="muted">
-		What you say over a part of the video. Write the script first, to see that it fits.
+		What you say over a part of the video. Write the script first, to see that it fits. A computer's
+		voice can read it aloud, only to time it: it is never in a finished video.
 	</p>
 	{#if error}
 		<p class="error" role="alert">{error}</p>
@@ -100,16 +107,27 @@
 							<strong>{narration.title}</strong>
 							<span class="muted">{clock(narration.from_ms)} to {clock(narration.to_ms)}</span>
 						</div>
-						<p class={narration.spare_ms < 0 ? 'error' : 'muted'}>
-							Takes about {clock(narration.spoken_ms)} to say, {narration.spare_ms < 0
-								? `${clock(-narration.spare_ms)} longer than the part`
-								: `which leaves ${clock(narration.spare_ms)}`}.
-						</p>
-						<ol>
-							{#each narration.lines as line, index (index)}
-								<li>{line.text}</li>
-							{/each}
-						</ol>
+						{#if narration.guide?.kind !== 'ready'}
+							<p class={narration.spare_ms < 0 ? 'error' : 'muted'}>
+								Takes about {clock(narration.spoken_ms)} to say, {narration.spare_ms < 0
+									? `${clock(-narration.spare_ms)} longer than the part`
+									: `which leaves ${clock(narration.spare_ms)}`}.
+							</p>
+							<ol>
+								{#each narration.lines as line, index (index)}
+									<li>{line.text}</li>
+								{/each}
+							</ol>
+						{/if}
+						<NarrationGuide
+							{organisationId}
+							{narration}
+							{busy}
+							onask={(language: string) => {
+								void attempt(() => askForGuide(organisationId, narration.id, { language }));
+							}}
+							onload={load}
+						/>
 						<div class="actions">
 							<button
 								type="button"

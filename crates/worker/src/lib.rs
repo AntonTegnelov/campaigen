@@ -6,6 +6,7 @@ pub mod media;
 mod programs;
 pub mod server;
 pub mod shorts;
+pub mod speak;
 pub mod stills;
 mod subtitles;
 pub mod tools;
@@ -17,7 +18,8 @@ use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use campaigen_worker_api::{
-    ClaimedJob, MAX_SHORT_BYTES, NewSource, Outcome, Part, REPORT_PERIOD, Report, Work,
+    ClaimedJob, MAX_GUIDE_BYTES, MAX_SHORT_BYTES, NewSource, Outcome, Part, REPORT_PERIOD, Report,
+    StillAt, Work,
 };
 use uuid::Uuid;
 
@@ -26,6 +28,7 @@ use media::MediaError;
 use programs::{ScratchFolder, kept_here};
 use server::{Server, ServerError};
 use shorts::Renderer;
+use speak::{Speaker, Spoken};
 use stills::StillTaker;
 use tools::Tools;
 use transcribe::{Heard, Stretch, Transcriber};
@@ -101,6 +104,7 @@ pub struct Worker {
     pub transcriber: Box<dyn Transcriber>,
     pub stills: Box<dyn StillTaker>,
     pub renderer: Box<dyn Renderer>,
+    pub speaker: Box<dyn Speaker>,
     pub ffprobe: PathBuf,
     /// Where a short is kept until it is uploaded, and a clip while it is
     /// gone through.
@@ -261,26 +265,8 @@ impl Worker {
                 stills,
             } => {
                 let file = self.video(*source_id, content_hash).await?;
-                // One moment without a picture keeps no other from having one.
-                let mut failure = None;
-                for still in stills {
-                    let jpeg = match self.stills.take(&file, still.at_ms).await {
-                        Ok(jpeg) => jpeg,
-                        Err(reason) => {
-                            failure.get_or_insert(reason);
-                            continue;
-                        }
-                    };
-                    let part = Part::Still {
-                        still: *still,
-                        jpeg_base64: STANDARD.encode(jpeg),
-                    };
-                    self.send_part(job, part).await?;
-                }
-                match failure {
-                    None => Ok(Outcome::StillsTaken),
-                    Some(reason) => Err(Stopped::Failed(reason)),
-                }
+                self.send_stills(job, &file, stills).await?;
+                Ok(Outcome::StillsTaken)
             }
             Work::Render {
                 source_id,
@@ -294,6 +280,18 @@ impl Worker {
                 let rendered = self.renderer.render(&file, short, folder.path()).await?;
                 self.upload(job, &rendered).await?;
                 Ok(Outcome::Rendered)
+            }
+            Work::Speak {
+                narration_id,
+                language,
+                brand,
+                lines,
+            } => {
+                let name = format!("{}-{narration_id}", std::process::id());
+                let folder = ScratchFolder::make(&self.scratch, &name)?;
+                let spoken = self.speaker.speak(lines, language, folder.path()).await?;
+                self.send_spoken(job, spoken, language, brand).await?;
+                Ok(Outcome::Spoken)
             }
         }
     }
@@ -340,6 +338,34 @@ impl Worker {
         Ok(())
     }
 
+    async fn send_stills(
+        &self,
+        job: &ClaimedJob,
+        file: &Path,
+        stills: &[StillAt],
+    ) -> Result<(), Stopped> {
+        // One moment without a picture keeps no other from having one.
+        let mut failure = None;
+        for still in stills {
+            let jpeg = match self.stills.take(file, still.at_ms).await {
+                Ok(jpeg) => jpeg,
+                Err(reason) => {
+                    failure.get_or_insert(reason);
+                    continue;
+                }
+            };
+            let part = Part::Still {
+                still: *still,
+                jpeg_base64: STANDARD.encode(jpeg),
+            };
+            self.send_part(job, part).await?;
+        }
+        match failure {
+            None => Ok(()),
+            Some(reason) => Err(Stopped::Failed(reason)),
+        }
+    }
+
     /// Sends a still frame every [`FRAME_EVERY_MS`] of a stretch. A moment
     /// that gives none is passed over, unless none does.
     async fn send_frames(
@@ -367,6 +393,40 @@ impl Worker {
             Some(reason) if !sent => Err(Stopped::Failed(reason)),
             _ => Ok(()),
         }
+    }
+
+    /// Sends a script that was read aloud, with the words heard in it.
+    async fn send_spoken(
+        &self,
+        job: &ClaimedJob,
+        spoken: Spoken,
+        language: &str,
+        brand: &str,
+    ) -> Result<(), Stopped> {
+        let sound = tokio::fs::read(&spoken.sound)
+            .await
+            .map_err(|error| kept_here("the guide voice cannot be read", &error))?;
+        if sound.len() > MAX_GUIDE_BYTES {
+            return Err(Stopped::Failed(
+                "The script takes too long to say. Shorten it.".to_owned(),
+            ));
+        }
+        let to_ms = spoken.lines.last().map_or(0, |line| line.to_ms);
+        let heard = transcribe::hear_stretch(
+            self.transcriber.as_ref(),
+            &spoken.sound,
+            Stretch { from_ms: 0, to_ms },
+            to_ms,
+            language,
+            brand,
+        )
+        .await?;
+        let part = Part::Spoken {
+            sound_base64: STANDARD.encode(sound),
+            lines: spoken.lines,
+            words: heard.words,
+        };
+        self.send_part(job, part).await
     }
 
     /// Sends a part of the job that is done. One the server does not accept

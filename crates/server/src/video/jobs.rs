@@ -9,7 +9,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::workers::CurrentWorker;
-use super::{readings, shorts, stills, transcripts};
+use super::{guides, readings, shorts, stills, transcripts};
 
 /// How many claims in a row may come to nothing before the job fails.
 pub const MAX_FRUITLESS_CLAIMS: i32 = 3;
@@ -89,7 +89,9 @@ pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJ
                        where organisation_id = $1
                          and (for_worker_id = $2
                               or for_worker_id is null
-                                 and $2 in (select id from equipped_workers))
+                                 and $2 in (select id from equipped_workers)
+                                 and (work->>'kind' <> 'speak'
+                                      or $2 in (select id from speaking_workers)))
                          and (status = 'waiting'
                               or status = 'claimed' and heard_at < $3)
                        order by created_at, id
@@ -109,7 +111,7 @@ pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJ
     let mut work = job.work.0;
     // Some of what there is to do is settled only now.
     match &mut work {
-        Work::CheckTools | Work::Render { .. } => {}
+        Work::CheckTools | Work::Render { .. } | Work::Speak { .. } => {}
         Work::Transcribe {
             source_id,
             from_ms,
@@ -156,52 +158,9 @@ pub async fn report(
     let work = held(&mut tx, worker, claim_id).await?;
     match report {
         Report::Working => heard(&mut tx, claim_id, false).await?,
-        Report::Part {
-            part:
-                Part::Said {
-                    from_ms,
-                    to_ms,
-                    language,
-                    words,
-                },
-        } => {
-            let kept = match work {
-                Work::Transcribe { source_id, .. } => {
-                    transcripts::keep_stretch(&mut tx, source_id, from_ms, to_ms, language, &words)
-                        .await?
-                }
-                Work::ReadClip { clip_id, .. } => {
-                    readings::keep_stretch(&mut tx, clip_id, from_ms, to_ms, language, &words)
-                        .await?
-                }
-                _ => return Err(ReportError::NotThisJob),
-            };
-            if !kept {
-                return Err(ReportError::InvalidPart);
-            }
-            heard(&mut tx, claim_id, true).await?;
-        }
-        Report::Part {
-            part: Part::Still { still, jpeg_base64 },
-        } => {
-            let Work::Stills { source_id, .. } = work else {
-                return Err(ReportError::NotThisJob);
-            };
-            if !stills::keep(&mut tx, source_id, still, &jpeg_base64).await? {
-                return Err(ReportError::InvalidPart);
-            }
-            heard(&mut tx, claim_id, true).await?;
-        }
-        Report::Part {
-            part: Part::Frame { at_ms, jpeg_base64 },
-        } => {
-            let Work::ReadClip { clip_id, .. } = work else {
-                return Err(ReportError::NotThisJob);
-            };
-            if !readings::keep_frame(&mut tx, clip_id, at_ms, &jpeg_base64).await? {
-                return Err(ReportError::InvalidPart);
-            }
-            heard(&mut tx, claim_id, false).await?;
+        Report::Part { part } => {
+            let progress = take_part(&mut tx, work, part).await?;
+            heard(&mut tx, claim_id, progress).await?;
         }
         Report::Done { outcome } => {
             match (&work, &outcome) {
@@ -214,6 +173,11 @@ pub async fn report(
                 }
                 (Work::Transcribe { source_id, .. }, Outcome::Transcribed) => {
                     transcripts::finish(&mut tx, *source_id).await?;
+                }
+                (Work::Speak { narration_id, .. }, Outcome::Spoken) => {
+                    if !guides::is_kept(&mut tx, *narration_id).await? {
+                        return Err(ReportError::InvalidPart);
+                    }
                 }
                 (Work::ReadClip { clip_id, .. }, Outcome::ClipRead) => {
                     readings::finish(&mut tx, *clip_id).await?;
@@ -232,6 +196,73 @@ pub async fn report(
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// Keeps a part of the claimed job's work. Returns whether the job is
+/// nearer its end for good, so its fruitless claims are counted anew.
+async fn take_part(db: &mut PgConnection, work: Work, part: Part) -> Result<bool, ReportError> {
+    let progress = match part {
+        Part::Said {
+            from_ms,
+            to_ms,
+            language,
+            words,
+        } => {
+            let kept = match work {
+                Work::Transcribe { source_id, .. } => {
+                    transcripts::keep_stretch(db, source_id, from_ms, to_ms, language, &words)
+                        .await?
+                }
+                Work::ReadClip { clip_id, .. } => {
+                    readings::keep_stretch(db, clip_id, from_ms, to_ms, language, &words).await?
+                }
+                _ => return Err(ReportError::NotThisJob),
+            };
+            if !kept {
+                return Err(ReportError::InvalidPart);
+            }
+            true
+        }
+        Part::Still { still, jpeg_base64 } => {
+            let Work::Stills { source_id, .. } = work else {
+                return Err(ReportError::NotThisJob);
+            };
+            if !stills::keep(db, source_id, still, &jpeg_base64).await? {
+                return Err(ReportError::InvalidPart);
+            }
+            true
+        }
+        Part::Frame { at_ms, jpeg_base64 } => {
+            let Work::ReadClip { clip_id, .. } = work else {
+                return Err(ReportError::NotThisJob);
+            };
+            if !readings::keep_frame(db, clip_id, at_ms, &jpeg_base64).await? {
+                return Err(ReportError::InvalidPart);
+            }
+            false
+        }
+        Part::Spoken {
+            sound_base64,
+            lines,
+            words,
+        } => {
+            let Work::Speak {
+                narration_id,
+                language,
+                lines: script,
+                ..
+            } = work
+            else {
+                return Err(ReportError::NotThisJob);
+            };
+            let told = (lines.as_slice(), words.as_slice());
+            if !guides::keep(db, narration_id, &language, &script, &sound_base64, told).await? {
+                return Err(ReportError::InvalidPart);
+            }
+            true
+        }
+    };
+    Ok(progress)
 }
 
 /// The render the claimed job is about. The job stays locked as long as the

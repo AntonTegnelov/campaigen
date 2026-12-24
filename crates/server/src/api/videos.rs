@@ -1,6 +1,6 @@
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
@@ -10,13 +10,14 @@ use serde::Deserialize;
 use tokio_util::io::StreamReader;
 use uuid::Uuid;
 
-use super::{AtQuery, ItemPath, JsonBody, MemberOf, asked_part, jpeg, mp4};
+use super::{AtQuery, ItemPath, JsonBody, MemberOf, asked_part, jpeg, mp4, played};
 use crate::app::AppState;
 use crate::auth::CurrentSession;
 use crate::error::AppError;
-use crate::storage::Part;
+use crate::storage::{Object, Part};
 use crate::video::corrections::{self, LineCorrection};
 use crate::video::cuts::{self, CutBoard, CutDecision, CutInput, CutsError};
+use crate::video::guides::{self, GuideInput};
 use crate::video::jobs;
 use crate::video::narrations::{self, Narration, NarrationInput};
 use crate::video::readings;
@@ -49,6 +50,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/narrations/{id}",
             put(update_narration).delete(delete_narration),
+        )
+        .route(
+            "/narrations/{id}/guide",
+            get(guide_sound).post(ask_for_guide),
         )
         .route("/video-cuts/{id}", put(update_cut))
         .route("/video-cuts/{id}/lines", get(lines_of_cut))
@@ -250,6 +255,34 @@ async fn delete_narration(
     Ok(Json(
         narrations::of_source(&state.db, organisation_id, source_id).await?,
     ))
+}
+
+/// Has a narration's script read aloud, and answers with the video's
+/// narrations.
+async fn ask_for_guide(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<GuideInput>,
+) -> Result<Json<Vec<Narration>>, AppError> {
+    let source_id = guides::ask(&state.db, organisation_id, id, &input.language).await?;
+    Ok(Json(
+        narrations::of_source(&state.db, organisation_id, source_id).await?,
+    ))
+}
+
+/// The script read aloud. It changes with the script, so no browser keeps
+/// it.
+async fn guide_sound(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let part = asked_part(&headers);
+    let sound = guides::sound(&state.db, organisation_id, id).await?;
+    let fresh = [(header::CACHE_CONTROL, "no-store")];
+    Ok((fresh, played("audio/mp4", Object::of(sound, part), part)).into_response())
 }
 
 async fn cut_board(

@@ -8,7 +8,7 @@ use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
 
-use tokio::io::AsyncRead;
+use tokio::io::{AsyncRead, AsyncReadExt};
 
 #[derive(Debug, thiserror::Error)]
 #[error("object store: {0}")]
@@ -52,6 +52,23 @@ pub struct Object {
     pub from: u64,
     pub length: u64,
     pub body: Pin<Box<dyn AsyncRead + Send>>,
+}
+
+impl Object {
+    /// A part of `bytes`, which are kept elsewhere than in the store.
+    #[must_use]
+    pub fn of(bytes: Vec<u8>, part: Part) -> Self {
+        let size_bytes = bytes.len() as u64;
+        let (from, length) = part.within(size_bytes);
+        let mut body = std::io::Cursor::new(bytes);
+        body.set_position(from);
+        Self {
+            size_bytes,
+            from,
+            length,
+            body: Box::pin(body.take(length)),
+        }
+    }
 }
 
 pub trait ObjectStore: Send + Sync {

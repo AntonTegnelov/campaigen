@@ -76,6 +76,16 @@ pub enum Work {
         brand: String,
         from_ms: u64,
     },
+    /// Read a script aloud and tell when its words are said, in one
+    /// [`Part::Spoken`].
+    Speak {
+        narration_id: Uuid,
+        /// A code such as `en`.
+        language: String,
+        /// As in [`Work::Transcribe`].
+        brand: String,
+        lines: Vec<String>,
+    },
 }
 
 /// Where the clip of a job to go through it is fetched, as an MP4 file.
@@ -152,6 +162,8 @@ pub enum Outcome {
     Rendered,
     /// Every part of a clip was sent.
     ClipRead,
+    /// The script that was read aloud was sent.
+    Spoken,
 }
 
 /// A part of a job that takes long.
@@ -170,6 +182,25 @@ pub enum Part {
     Still { still: StillAt, jpeg_base64: String },
     /// What a clip shows at a moment, as a JPEG of the same size at most.
     Frame { at_ms: u64, jpeg_base64: String },
+    /// A script read aloud.
+    Spoken {
+        /// An MP4 file of sound, of at most [`MAX_GUIDE_BYTES`].
+        sound_base64: String,
+        /// Where each line of the script is in it.
+        lines: Vec<SpokenLine>,
+        /// What a transcriber heard in it, in order.
+        words: Vec<Word>,
+    },
+}
+
+/// How large the sound of a script read aloud is at most.
+pub const MAX_GUIDE_BYTES: usize = 1_400_000;
+
+/// Where a line is said, in milliseconds from the start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpokenLine {
+    pub from_ms: u64,
+    pub to_ms: u64,
 }
 
 /// How many characters a [`Word`] has at most.
@@ -189,6 +220,9 @@ pub struct Tool {
     pub name: String,
     /// The first line it says about itself; none when it does not run.
     pub version: Option<String>,
+    /// Whether only some work takes it.
+    #[serde(default)]
+    pub optional: bool,
 }
 
 /// Where a [`NewSource`] is registered; answers with a

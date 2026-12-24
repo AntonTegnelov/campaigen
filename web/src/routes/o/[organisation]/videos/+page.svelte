@@ -214,8 +214,11 @@ CAMPAIGEN_WORKER_TOKEN={added.token}</pre>
 								>
 								{#if worker.check?.status === 'done'}
 									{#each worker.check.tools as tool (tool.name)}
-										<div class={tool.version === null ? 'error' : 'muted'}>
-											{tool.name}: {tool.version ?? 'not found on that computer'}
+										<div class={tool.version === null && !tool.optional ? 'error' : 'muted'}>
+											{tool.name}: {tool.version ??
+												(tool.optional
+													? 'not found on that computer; only narrations need it'
+													: 'not found on that computer')}
 										</div>
 									{/each}
 								{:else if worker.check?.status === 'failed'}

@@ -19,11 +19,12 @@ use campaigen_worker::library::Library;
 use campaigen_worker::media::content_hash;
 use campaigen_worker::server::{Server, ServerError};
 use campaigen_worker::shorts::{RenderFuture, Renderer};
+use campaigen_worker::speak::{Speaker, Spoken, SpokenFuture};
 use campaigen_worker::stills::{StillFuture, StillTaker};
 use campaigen_worker::tools::{InstalledTools, Tools};
 use campaigen_worker::transcribe::{Heard, HeardFuture, Stretch, Transcriber, WhisperCli};
 use campaigen_worker_api::{
-    CLAIM_PATH, ClaimedJob, Outcome, Part, Report, Short, StillAt, Tool, Word, Work,
+    CLAIM_PATH, ClaimedJob, Outcome, Part, Report, Short, SpokenLine, StillAt, Tool, Word, Work,
 };
 use uuid::Uuid;
 
@@ -109,6 +110,7 @@ async fn start(fake: Fake, tools: FakeTools) -> (Shared, Worker) {
         transcriber: Box::new(Counting),
         stills: Box::new(Timestamps),
         renderer: Box::new(Naming),
+        speaker: Box::new(MinuteALine),
         ffprobe: "ffprobe".into(),
         scratch: folder(),
     };
@@ -134,6 +136,30 @@ impl Renderer for Naming {
             let rendered = folder.join("rendered.mp4");
             std::fs::write(&rendered, format!("{} to {}", short.from_ms, short.to_ms)).unwrap();
             Ok(rendered)
+        })
+    }
+}
+
+/// Reads every line in a minute, and names the language in the sound.
+struct MinuteALine;
+
+impl Speaker for MinuteALine {
+    fn speak<'a>(
+        &'a self,
+        lines: &'a [String],
+        language: &'a str,
+        folder: &'a FilePath,
+    ) -> SpokenFuture<'a> {
+        Box::pin(async move {
+            let sound = folder.join("guide.m4a");
+            std::fs::write(&sound, format!("sound in {language}")).unwrap();
+            let lines = (0..lines.len() as u64)
+                .map(|minute| SpokenLine {
+                    from_ms: minute * 60_000,
+                    to_ms: minute * 60_000 + 59_000,
+                })
+                .collect();
+            Ok(Spoken { sound, lines })
         })
     }
 }
@@ -252,6 +278,7 @@ impl Tools for FakeTools {
             vec![Tool {
                 name: "ffmpeg".to_owned(),
                 version: None,
+                optional: false,
             }]
         })
     }
@@ -263,6 +290,7 @@ fn done() -> Report {
             tools: vec![Tool {
                 name: "ffmpeg".to_owned(),
                 version: None,
+                optional: false,
             }],
         },
     }
@@ -354,6 +382,8 @@ async fn programs_are_found_and_missing_ones_are_named_without_saying_where() {
         whisper: cargo.into(),
         model: Some("no-such-model-anywhere.bin".into()),
         voice_model: None,
+        sherpa: "no-such-program-anywhere".into(),
+        guide_voice: Some(folder()),
     };
 
     let found = tools.check().await;
@@ -366,7 +396,16 @@ async fn programs_are_found_and_missing_ones_are_named_without_saying_where() {
         Some("runs, but does not say which version it is")
     );
     let models: Vec<_> = found[3..].iter().map(|tool| tool.name.as_str()).collect();
-    assert_eq!(models, ["speech model", "voice model"]);
+    assert_eq!(
+        models,
+        ["speech model", "voice model", "sherpa-onnx", "guide voice"]
+    );
+    assert!(
+        found
+            .iter()
+            .map(|tool| tool.optional)
+            .eq([false, false, false, false, false, true, true])
+    );
     assert!(found[3..].iter().all(|tool| tool.version.is_none()));
 }
 
@@ -687,4 +726,39 @@ async fn a_clip_is_fetched_and_told_in_frames_and_words_also_without_sound() {
         assert_eq!(reports.last(), Some(&done));
         assert_eq!(std::fs::read_dir(&worker.scratch).unwrap().count(), 0);
     }
+}
+
+#[tokio::test]
+async fn a_script_is_read_aloud_and_sent_with_what_was_heard_of_it() {
+    let (fake, worker) = start(Fake::default(), READY).await;
+    fake.lock().unwrap().work = Some(Work::Speak {
+        narration_id: Uuid::new_v4(),
+        language: "en".to_owned(),
+        brand: "Aeriasong".to_owned(),
+        lines: vec!["One.".to_owned(), "Two.".to_owned()],
+    });
+
+    worker.work_once().await.unwrap();
+
+    let reports = fake.lock().unwrap().reports.clone();
+    let [
+        Report::Part {
+            part:
+                Part::Spoken {
+                    sound_base64,
+                    lines,
+                    words,
+                },
+        },
+        Report::Done { outcome },
+    ] = reports.as_slice()
+    else {
+        panic!("{reports:?}");
+    };
+    assert_eq!(STANDARD.decode(sound_base64).unwrap(), b"sound in en");
+    assert_eq!(lines.len(), 2);
+    let heard: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
+    assert_eq!(heard, ["0", "1"]);
+    assert_eq!(*outcome, Outcome::Spoken);
+    assert!(std::fs::read_dir(&worker.scratch).unwrap().next().is_none());
 }

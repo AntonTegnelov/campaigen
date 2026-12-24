@@ -134,7 +134,7 @@ struct Change {
 
 /// The words `wanted` with times from those `heard`, of which there is at
 /// least one.
-fn corrected(heard: &[Word], wanted: &[&str]) -> Vec<Word> {
+pub(super) fn corrected(heard: &[Word], wanted: &[&str]) -> Vec<Word> {
     changes(heard, wanted)
         .into_iter()
         .flat_map(|change| shared_time(&heard[change.heard], &wanted[change.wanted]))
