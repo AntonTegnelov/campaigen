@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select n.source_id, n.script, s.duration_ms\n         from narrations n join video_sources s on s.id = n.source_id\n         where n.organisation_id = $1 and n.id = $2\n         for no key update of n",
+  "query": "select source_id, script from narrations\n         where organisation_id = $1 and id = $2 for no key update",
   "describe": {
     "columns": [
       {
@@ -24,17 +24,6 @@
             "name": "script"
           }
         }
-      },
-      {
-        "ordinal": 2,
-        "name": "duration_ms",
-        "type_info": "Int8",
-        "origin": {
-          "Table": {
-            "table": "video_sources",
-            "name": "duration_ms"
-          }
-        }
       }
     ],
     "parameters": {
@@ -45,9 +34,8 @@
     },
     "nullable": [
       false,
-      false,
       false
     ]
   },
-  "hash": "f06de9c0597a6d19853b66161d719a29622c61414130c0f2469bc23c5abf1554"
+  "hash": "33a4c1e26e7f5ebc8ba788eee532fafe4a83718a4d1a35731670d2fc3c90ccac"
 }

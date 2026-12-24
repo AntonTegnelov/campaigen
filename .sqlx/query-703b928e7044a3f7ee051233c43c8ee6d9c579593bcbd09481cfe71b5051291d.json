@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select exists (select 1 from speaking_workers where organisation_id = $1) as \"voice!\",\n                  exists (select 1 from worker_jobs\n                          where narration_id = $2 and status in ('waiting', 'claimed'))\n                      as \"working!\"",
+  "query": "select exists (select 1 from speaking_workers where organisation_id = $1) as \"voice!\",\n                  exists (select 1 from worker_jobs\n                          where narration_id = $2 and work->>'kind' = 'speak'\n                            and status in ('waiting', 'claimed'))\n                      as \"working!\"",
   "describe": {
     "columns": [
       {
@@ -27,5 +27,5 @@
       null
     ]
   },
-  "hash": "7b6be52d0e19e36c6ec6ec87624e6fa158b206ca933c673921aa91a7c2c46712"
+  "hash": "703b928e7044a3f7ee051233c43c8ee6d9c579593bcbd09481cfe71b5051291d"
 }

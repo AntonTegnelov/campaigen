@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use campaigen_worker_api::{
     CLAIM_PATH, ClaimedJob, NewSource, RegisteredSource, Rejection, Report, SOURCES_PATH,
-    clip_path, report_path, short_path,
+    clip_path, report_path,
 };
 use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use reqwest::{RequestBuilder, Response, StatusCode};
@@ -106,20 +106,20 @@ impl Server {
         file.flush().await.map_err(unwritable)
     }
 
-    /// Uploads the short a claimed job rendered, of `size` bytes.
+    /// Uploads a video a claimed job rendered, of `size` bytes, to `path`.
     pub(crate) async fn upload(
         &self,
-        claim_id: Uuid,
-        short: File,
+        path: &str,
+        video: File,
         size: u64,
     ) -> Result<(), ServerError> {
         let request = self
             .http
-            .put(self.url(&short_path(claim_id)))
+            .put(self.url(path))
             .timeout(FILE_TIMEOUT)
             .header(CONTENT_TYPE, "video/mp4")
             .header(CONTENT_LENGTH, size)
-            .body(short);
+            .body(video);
         self.send(request).await?;
         Ok(())
     }

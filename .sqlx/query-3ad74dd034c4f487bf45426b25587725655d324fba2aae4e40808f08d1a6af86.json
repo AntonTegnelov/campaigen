@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select n.source_id, n.from_ms, n.to_ms, s.worker_id, s.content_hash\n         from narrations n join video_sources s on s.id = n.source_id\n         where n.organisation_id = $1 and n.id = $2\n         for no key update of n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "narrations",
+            "name": "source_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "from_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "narrations",
+            "name": "from_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "to_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "narrations",
+            "name": "to_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "worker_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "worker_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "content_hash",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "content_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "3ad74dd034c4f487bf45426b25587725655d324fba2aae4e40808f08d1a6af86"
+}

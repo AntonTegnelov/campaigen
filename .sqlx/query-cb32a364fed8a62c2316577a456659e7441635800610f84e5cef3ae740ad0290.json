@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select n.id, n.source_id from narration_takes t join narrations n on n.id = t.narration_id\n         where t.organisation_id = $1 and t.id = $2 for no key update of n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "narrations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "source_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "narrations",
+            "name": "source_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "cb32a364fed8a62c2316577a456659e7441635800610f84e5cef3ae740ad0290"
+}

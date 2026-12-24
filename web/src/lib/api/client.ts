@@ -914,6 +914,50 @@ export function guideSoundUrl(organisationId: string, narrationId: string): stri
 	return organisationPath(organisationId, `/narrations/${narrationId}/guide`);
 }
 
+/** Has the part a narration is spoken over made small, to record against. */
+export function askForPreview(organisationId: string, narrationId: string): Promise<Narration[]> {
+	return sendJson('POST', organisationPath(organisationId, `/narrations/${narrationId}/preview`));
+}
+
+/** Where a narration's preview is served. */
+export function previewUrl(organisationId: string, previewId: string): string {
+	return organisationPath(organisationId, `/narration-previews/${previewId}`);
+}
+
+/**
+ * Saves a recording of a narration whose video started `offsetMs` into it; returns the video's
+ * narrations.
+ */
+export async function addTake(
+	organisationId: string,
+	narrationId: string,
+	sound: Blob,
+	offsetMs: number
+): Promise<Narration[]> {
+	const path = `/narrations/${narrationId}/takes?offset_ms=${String(offsetMs)}`;
+	const response = await send(organisationPath(organisationId, path), {
+		method: 'POST',
+		headers: { 'content-type': sound.type },
+		body: sound
+	});
+	return (await response.json()) as Narration[];
+}
+
+/** Where a take is served. */
+export function takeUrl(organisationId: string, takeId: string): string {
+	return organisationPath(organisationId, `/narration-takes/${takeId}`);
+}
+
+/** Uses a take from now on; returns the video's narrations. */
+export function chooseTake(organisationId: string, takeId: string): Promise<Narration[]> {
+	return sendJson('PUT', organisationPath(organisationId, `/narration-takes/${takeId}/choice`));
+}
+
+/** Deletes a take; returns the video's narrations. */
+export function deleteTake(organisationId: string, takeId: string): Promise<Narration[]> {
+	return sendJson('DELETE', organisationPath(organisationId, `/narration-takes/${takeId}`));
+}
+
 /** Deletes a narration; returns the video's narrations. */
 export function deleteNarration(organisationId: string, narrationId: string): Promise<Narration[]> {
 	return sendJson('DELETE', organisationPath(organisationId, `/narrations/${narrationId}`));

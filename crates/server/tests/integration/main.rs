@@ -44,6 +44,7 @@ mod shorts;
 mod stills;
 mod suggestions;
 mod support;
+mod takes;
 mod tasks;
 mod timeline;
 mod transcripts;

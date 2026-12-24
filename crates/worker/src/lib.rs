@@ -18,8 +18,8 @@ use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use campaigen_worker_api::{
-    ClaimedJob, MAX_GUIDE_BYTES, MAX_SHORT_BYTES, NewSource, Outcome, Part, REPORT_PERIOD, Report,
-    StillAt, Work,
+    ClaimedJob, MAX_GUIDE_BYTES, MAX_PREVIEW_BYTES, MAX_SHORT_BYTES, NewSource, Outcome, Part,
+    REPORT_PERIOD, Report, StillAt, Work, preview_path, short_path,
 };
 use uuid::Uuid;
 
@@ -236,27 +236,8 @@ impl Worker {
                 brand,
                 from_ms,
             } => {
-                let name = format!("{}-{clip_id}", std::process::id());
-                let folder = ScratchFolder::make(&self.scratch, &name)?;
-                let file = folder.path().join("clip.mp4");
-                surely(async || self.server.fetch_clip(job.claim_id, &file).await)
-                    .await
-                    .map_err(Stopped::sending)?;
-                let media = media::probe(&self.ffprobe, &file)
-                    .await
-                    .map_err(|error| kept_here("the clip cannot be read", &error))?;
-                let mut listening = Listening {
-                    file,
-                    duration_ms: media.duration_ms,
-                    has_sound: media.has_sound,
-                    language: language.clone(),
-                    brand,
-                    from_ms: *from_ms,
-                };
-                while let Some(stretch) = listening.next_stretch() {
-                    self.send_frames(job, &listening.file, stretch).await?;
-                    self.hear(job, &mut listening, stretch).await?;
-                }
+                self.read_clip(job, *clip_id, (language, brand), *from_ms)
+                    .await?;
                 Ok(Outcome::ClipRead)
             }
             Work::Stills {
@@ -278,7 +259,27 @@ impl Worker {
                 let name = format!("{}-{render_id}", std::process::id());
                 let folder = ScratchFolder::make(&self.scratch, &name)?;
                 let rendered = self.renderer.render(&file, short, folder.path()).await?;
-                self.upload(job, &rendered).await?;
+                let to = (short_path(job.claim_id), MAX_SHORT_BYTES);
+                self.upload(&rendered, to).await?;
+                Ok(Outcome::Rendered)
+            }
+            Work::Preview {
+                source_id,
+                content_hash,
+                preview_id,
+                from_ms,
+                to_ms,
+            } => {
+                let file = self.video(*source_id, content_hash).await?;
+                let name = format!("{}-{preview_id}", std::process::id());
+                let folder = ScratchFolder::make(&self.scratch, &name)?;
+                let part = Stretch {
+                    from_ms: *from_ms,
+                    to_ms: *to_ms,
+                };
+                let small = self.renderer.preview(&file, part, folder.path()).await?;
+                let to = (preview_path(job.claim_id), MAX_PREVIEW_BYTES);
+                self.upload(&small, to).await?;
                 Ok(Outcome::Rendered)
             }
             Work::Speak {
@@ -335,6 +336,38 @@ impl Worker {
         };
         self.send_part(job, part).await?;
         listening.from_ms = stretch.to_ms;
+        Ok(())
+    }
+
+    /// Fetches a clip and sends what is said and shown in it.
+    async fn read_clip(
+        &self,
+        job: &ClaimedJob,
+        clip_id: Uuid,
+        (language, brand): (&str, &str),
+        from_ms: u64,
+    ) -> Result<(), Stopped> {
+        let name = format!("{}-{clip_id}", std::process::id());
+        let folder = ScratchFolder::make(&self.scratch, &name)?;
+        let file = folder.path().join("clip.mp4");
+        surely(async || self.server.fetch_clip(job.claim_id, &file).await)
+            .await
+            .map_err(Stopped::sending)?;
+        let media = media::probe(&self.ffprobe, &file)
+            .await
+            .map_err(|error| kept_here("the clip cannot be read", &error))?;
+        let mut listening = Listening {
+            file,
+            duration_ms: media.duration_ms,
+            has_sound: media.has_sound,
+            language: language.to_owned(),
+            brand,
+            from_ms,
+        };
+        while let Some(stretch) = listening.next_stretch() {
+            self.send_frames(job, &listening.file, stretch).await?;
+            self.hear(job, &mut listening, stretch).await?;
+        }
         Ok(())
     }
 
@@ -437,23 +470,23 @@ impl Worker {
             .map_err(Stopped::sending)
     }
 
-    /// Uploads the short the job rendered. One the server does not accept
-    /// fails the job.
-    async fn upload(&self, job: &ClaimedJob, short: &Path) -> Result<(), Stopped> {
+    /// Uploads the video a job rendered to a path that takes so many bytes.
+    /// One the server does not accept fails the job.
+    async fn upload(&self, video: &Path, (path, limit): (String, u64)) -> Result<(), Stopped> {
         let unreadable =
-            |error: std::io::Error| kept_here("the rendered short cannot be read", &error);
-        let size = tokio::fs::metadata(short).await.map_err(unreadable)?.len();
-        if size > MAX_SHORT_BYTES {
+            |error: std::io::Error| kept_here("the rendered video cannot be read", &error);
+        let size = tokio::fs::metadata(video).await.map_err(unreadable)?.len();
+        if size > limit {
             return Err(Stopped::Failed(format!(
-                "The rendered short is too large, at {} MB.",
+                "The rendered video is too large, at {} MB.",
                 size / 1_000_000
             )));
         }
         surely(async || {
-            let short = tokio::fs::File::open(short)
+            let video = tokio::fs::File::open(video)
                 .await
                 .map_err(|error| ServerError::Rejected(unreadable(error)))?;
-            self.server.upload(job.claim_id, short, size).await
+            self.server.upload(&path, video, size).await
         })
         .await
         .map_err(Stopped::sending)

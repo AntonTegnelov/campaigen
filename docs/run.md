@@ -36,7 +36,7 @@ You are done when the definition of done in docs/run.md holds. Then update the "
    - in `web`: `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm check`, `pnpm test`, `pnpm build`
 
    Each integration test makes its own database, which is slow when the container's disk is busy. A second Postgres with its data in `/dev/shm` and `fsync=off` runs all of them in seconds; point only the test program at it, so nothing is rebuilt:
-   `cargo test --locked --config 'target.x86_64-unknown-linux-gnu.runner=["env","DATABASE_URL=<its URL>"]'`. One file's tests: `cargo test --test integration clips::`. On such a disk the library tests are slow too, since they write the web app's types one small file at a time: with `TS_RS_EXPORT_DIR` set to a new folder in `/dev/shm` they write there, and the files that differ are copied to `web/src/lib/api/generated`.
+   `cargo test --locked --config 'target.x86_64-unknown-linux-gnu.runner=["env","DATABASE_URL=<its URL>"]'`. One file's tests: `cargo test --test integration clips::`. On such a disk the library tests are slow too, since they write the web app's types one small file at a time: with `TS_RS_EXPORT_DIR` set to a new folder in `/dev/shm` they write there, and the files that differ are copied to `web/src/lib/api/generated`. `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=0` keep the compiler from writing gigabytes no test needs; without them a build has stood still there for hours.
 
    A change to the web app is also looked at in a headless browser, not only type-checked.
 3. **Review:** run `claude-review <number>` once, decide each finding once (fix, issue, or decline), reply to each.
@@ -75,8 +75,7 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 Phase 9 of [plan.md](plan.md), video narration, split into pull-request-sized tasks. Take them from the top.
 
-1. **Recording against the guide.** The worker renders the part as a small silent video for the browser. The page plays it with the script over it, each word lit up at the time the guide voice says it and the guide itself silent, and records the member's microphone. A member keeps several takes, listens to each over the picture and chooses one.
-2. **The narrated video.** The worker lays the chosen take over the part, evens out its loudness, keeps the original sound low beneath it or leaves it out, adds subtitles timed by the take and written as the script has them, and frames it upright as shorts are or leaves it wide. A member watches it, and accepts it or has it made again with other choices.
+1. **The narrated video.** The worker lays the chosen take over the part, evens out its loudness, keeps the original sound low beneath it or leaves it out, adds subtitles timed by the take and written as the script has them, and frames it upright as shorts are or leaves it wide. A member watches it, and accepts it or has it made again with other choices.
 
 When the queue is empty, splitting the next phase of `plan.md` into tasks here is the next task, and the run continues.
 

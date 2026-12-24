@@ -76,6 +76,15 @@ pub enum Work {
         brand: String,
         from_ms: u64,
     },
+    /// Make a part of a video small and silent, and upload it to
+    /// [`preview_path`]. Ends as [`Outcome::Rendered`].
+    Preview {
+        source_id: Uuid,
+        content_hash: String,
+        preview_id: Uuid,
+        from_ms: u64,
+        to_ms: u64,
+    },
     /// Read a script aloud and tell when its words are said, in one
     /// [`Part::Spoken`].
     Speak {
@@ -114,6 +123,17 @@ pub struct Short {
 pub fn short_path(claim_id: Uuid) -> String {
     format!("/api/worker/v1/claims/{claim_id}/short")
 }
+
+/// Where a preview is uploaded as a short is to [`short_path`], of at most
+/// [`MAX_PREVIEW_BYTES`].
+#[must_use]
+pub fn preview_path(claim_id: Uuid) -> String {
+    format!("/api/worker/v1/claims/{claim_id}/preview")
+}
+
+/// How large a preview is at most: four minutes at the highest bit rate
+/// they are made with, and some room.
+pub const MAX_PREVIEW_BYTES: u64 = 60_000_000;
 
 /// How large a rendered short is at most: three minutes at the highest bit
 /// rate they are rendered with, and some room.
@@ -158,7 +178,7 @@ pub enum Outcome {
     Transcribed,
     /// Every still was sent.
     StillsTaken,
-    /// The short was uploaded.
+    /// The short or the preview was uploaded.
     Rendered,
     /// Every part of a clip was sent.
     ClipRead,

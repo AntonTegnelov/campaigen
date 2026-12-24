@@ -28,7 +28,7 @@ use campaigen_server::discovery::{NoStreamDirectory, StreamDirectory, sampling};
 use campaigen_server::storage::ObjectStore;
 use campaigen_server::storage::local::LocalDirectory;
 use campaigen_server::video::cuts::{self, CutFinder};
-use campaigen_server::video::shorts;
+use campaigen_server::video::uploads;
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -182,7 +182,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
     start_youtube_scanning(&db, &http, args.youtube_api_key.clone());
     let store: Arc<dyn ObjectStore> = Arc::new(LocalDirectory::new(args.object_dir.clone()));
     start_clipping(&db, &store, args.yt_dlp.clone());
-    let deleting = shorts::keep_deleting_dropped(db.clone(), Arc::clone(&store));
+    let deleting = uploads::keep_deleting_dropped(db.clone(), Arc::clone(&store));
     tokio::spawn(deleting);
     let ads = ad_platform(&db, &http, &args)?;
     let twitch: Arc<dyn TwitchProvider> = if let (Some(key), Some(id), Some(secret)) = (

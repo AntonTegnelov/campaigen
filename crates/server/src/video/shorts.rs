@@ -3,24 +3,20 @@
 //! member accepts it or asks for another.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
+use std::path::Path;
 
 use campaigen_worker_api::{MAX_SHORT_BYTES, Short, Word, Work};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncRead;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::jobs::{self, ReportError};
+use super::jobs;
+use super::uploads::{ReceiveError, delete_files, take_in_mp4};
 use super::workers::CurrentWorker;
 use crate::storage::{Object, ObjectStore, Part, StoreError};
-
-/// How often the files of shorts that belong to no cut are deleted.
-const DELETE_PERIOD: Duration = Duration::from_hours(1);
 
 /// How a short is framed.
 #[derive(Debug, Clone, Copy, Deserialize, TS)]
@@ -186,7 +182,7 @@ pub async fn ask(
 }
 
 /// A stored moment as the worker takes it.
-fn moment(ms: i64) -> u64 {
+pub(super) fn moment(ms: i64) -> u64 {
     u64::try_from(ms).expect("a check keeps moments from being negative")
 }
 
@@ -309,9 +305,7 @@ pub async fn receive(
 ) -> Result<(), ReceiveError> {
     // Asked first, so nothing is taken in from a worker without a claim.
     jobs::rendering(&mut *db.acquire().await?, worker, claim_id).await?;
-    tokio::fs::create_dir_all(scratch).await?;
-    let file = TemporaryFile(scratch.join(format!("{}.mp4", Uuid::new_v4())));
-    let size_bytes = write_upload(&file.0, upload).await?;
+    let upload = take_in_mp4(scratch, upload, MAX_SHORT_BYTES).await?;
     let mut tx = db.begin().await?;
     // The job stays locked until the file has its place in the database, so
     // a short that is dropped meanwhile is dropped with its file.
@@ -319,7 +313,7 @@ pub async fn receive(
     if is_finished(&mut tx, render_id).await? {
         return Ok(());
     }
-    store.put(&key(render_id), &file.0).await?;
+    store.put(&key(render_id), upload.path()).await?;
     sqlx::query!(
         "update short_renders set cut_id = null
          where size_bytes is not null
@@ -331,80 +325,12 @@ pub async fn receive(
     sqlx::query!(
         "update short_renders set size_bytes = $2 where id = $1",
         render_id,
-        size_bytes
+        upload.size_bytes
     )
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
     Ok(())
-}
-
-/// Writes an MP4 file of at most [`MAX_SHORT_BYTES`], and returns its size.
-async fn write_upload(path: &Path, upload: impl AsyncRead + Unpin) -> Result<i64, ReceiveError> {
-    let mut start = Vec::new();
-    let mut upload = upload.take(MAX_SHORT_BYTES + 1);
-    (&mut upload)
-        .take(8)
-        .read_to_end(&mut start)
-        .await
-        .map_err(ReceiveError::BrokenOff)?;
-    if start.get(4..8) != Some(b"ftyp") {
-        return Err(ReceiveError::NotAnMp4);
-    }
-    let mut file = tokio::fs::File::create(path).await?;
-    file.write_all(&start).await?;
-    let mut size = 8;
-    let mut piece = vec![0; 64 * 1024];
-    loop {
-        let read = upload
-            .read(&mut piece)
-            .await
-            .map_err(ReceiveError::BrokenOff)?;
-        if read == 0 {
-            break;
-        }
-        file.write_all(&piece[..read]).await?;
-        size += read as u64;
-    }
-    file.flush().await?;
-    if size > MAX_SHORT_BYTES {
-        return Err(ReceiveError::TooLarge);
-    }
-    Ok(i64::try_from(size).expect("it is within the limit"))
-}
-
-/// A file that is deleted when it is done with, also when the upload ends
-/// early.
-struct TemporaryFile(PathBuf);
-
-impl Drop for TemporaryFile {
-    fn drop(&mut self) {
-        match std::fs::remove_file(&self.0) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                tracing::warn!(file = %self.0.display(), %error, "an upload was left");
-            }
-            _ => {}
-        }
-    }
-}
-
-/// Why an upload was not taken in.
-#[derive(Debug, thiserror::Error)]
-pub enum ReceiveError {
-    #[error("the file is not an MP4 video")]
-    NotAnMp4,
-    #[error("the file is too large")]
-    TooLarge,
-    #[error("the file did not arrive whole: {0}")]
-    BrokenOff(std::io::Error),
-    #[error(transparent)]
-    Claim(#[from] ReportError),
-    #[error(transparent)]
-    Store(#[from] StoreError),
-    #[error("an upload could not be written: {0}")]
-    File(#[from] std::io::Error),
-    #[error(transparent)]
-    Database(#[from] sqlx::Error),
 }
 
 /// Whether the file of a render was uploaded.
@@ -481,36 +407,15 @@ pub async fn open(
 }
 
 /// Deletes the shorts that belong to no cut any more, and their files;
-/// returns how many. One whose file cannot be deleted stays for the next
-/// round.
+/// returns how many.
 pub async fn delete_dropped(db: &PgPool, store: &dyn ObjectStore) -> Result<usize, sqlx::Error> {
+    // Also those without a size: an upload may have been cut short.
     let dropped = sqlx::query_scalar!("select id from short_renders where cut_id is null")
         .fetch_all(db)
         .await?;
-    let mut deleted = 0;
-    for id in dropped {
-        // Also of one without a size: its upload may have been cut short.
-        if let Err(error) = store.delete(&key(id)).await {
-            tracing::warn!(short = %id, %error, "deleting a short's file failed");
-            continue;
-        }
-        sqlx::query!("delete from short_renders where id = $1", id)
-            .execute(db)
-            .await?;
-        deleted += 1;
-    }
-    Ok(deleted)
-}
-
-/// Deletes dropped shorts every hour.
-pub async fn keep_deleting_dropped(db: PgPool, store: Arc<dyn ObjectStore>) {
-    let mut rounds = tokio::time::interval(DELETE_PERIOD);
-    loop {
-        rounds.tick().await;
-        match delete_dropped(&db, store.as_ref()).await {
-            Ok(0) => {}
-            Ok(deleted) => tracing::info!(deleted, "dropped shorts were deleted"),
-            Err(error) => tracing::error!(%error, "deleting dropped shorts failed"),
-        }
-    }
+    let gone = delete_files(store, dropped.into_iter().map(|id| (id, key(id)))).await;
+    sqlx::query!("delete from short_renders where id = any($1)", &gone)
+        .execute(db)
+        .await?;
+    Ok(gone.len())
 }

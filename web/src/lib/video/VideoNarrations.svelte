@@ -1,16 +1,22 @@
 <script lang="ts">
 	import {
 		addNarration,
+		addTake,
 		askForGuide,
+		askForPreview,
+		chooseTake,
 		deleteNarration,
+		deleteTake,
 		getNarrations,
 		updateNarration
 	} from '#lib/api/client.ts';
 	import type { Narration } from '#lib/api/generated/Narration.ts';
 	import type { NarrationInput } from '#lib/api/generated/NarrationInput.ts';
+	import type { NarrationTake } from '#lib/api/generated/NarrationTake.ts';
 	import { clock } from './format.ts';
 	import NarrationForm from './NarrationForm.svelte';
 	import NarrationGuide from './NarrationGuide.svelte';
+	import NarrationRecorder from './NarrationRecorder.svelte';
 
 	interface Props {
 		organisationId: string;
@@ -77,10 +83,70 @@
 		}
 	}
 
+	/** Saves a take through the recorder, which keeps it if saving fails. */
+	async function saveTake(narration: Narration, sound: Blob, offsetMs: number) {
+		const shown = videoId;
+		const answer = await addTake(organisationId, narration.id, sound, offsetMs);
+		if (shown === videoId) {
+			narrations = answer;
+		}
+	}
+
+	function removeTake(take: NarrationTake) {
+		if (confirm('Delete this take? The recording is gone then.')) {
+			void attempt(() => deleteTake(organisationId, take.id));
+		}
+	}
+
 	function stopEditing() {
 		editing = null;
 	}
 </script>
+
+{#snippet recording(narration: Narration)}
+	{#if narration.preview?.kind === 'ready' && narration.guide?.kind === 'ready'}
+		<NarrationRecorder
+			{organisationId}
+			previewId={narration.preview.id}
+			partMs={narration.to_ms - narration.from_ms}
+			lines={narration.guide.lines}
+			takes={narration.takes}
+			{busy}
+			onrecorded={(sound: Blob, offsetMs: number) => saveTake(narration, sound, offsetMs)}
+			onchoose={(take: NarrationTake) => {
+				void attempt(() => chooseTake(organisationId, take.id));
+			}}
+			ondelete={removeTake}
+		/>
+	{:else}
+		{#if narration.takes.length > 0}
+			<p class="muted">
+				{narration.takes.length === 1
+					? 'One take is kept. It is'
+					: `${String(narration.takes.length)} takes are kept. They are`} shown once the guide voice and
+				the picture are there.
+			</p>
+		{/if}
+		{#if narration.preview?.kind === 'working'}
+			<p class="muted">The picture to record against is being made.</p>
+			{#if narration.guide?.kind !== 'working'}
+				<button type="button" disabled={busy} onclick={load}>Look again</button>
+			{/if}
+		{:else if narration.preview?.kind !== 'ready' && narration.guide?.kind === 'ready'}
+			{#if narration.preview}
+				<p class="error">The picture could not be made: {narration.preview.reason}</p>
+			{/if}
+			<button
+				type="button"
+				class="primary"
+				disabled={busy}
+				onclick={() => {
+					void attempt(() => askForPreview(organisationId, narration.id));
+				}}>Get ready to record</button
+			>
+		{/if}
+	{/if}
+{/snippet}
 
 <section>
 	<h2>Narrations</h2>
@@ -128,6 +194,7 @@
 							}}
 							onload={load}
 						/>
+						{@render recording(narration)}
 						<div class="actions">
 							<button
 								type="button"

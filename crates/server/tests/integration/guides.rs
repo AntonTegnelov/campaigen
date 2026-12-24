@@ -13,17 +13,17 @@ use sqlx::PgPool;
 const SOUND: &[u8] = b"\0\0\0\x18ftypM4A sound";
 
 /// A studio whose video has a narration of two lines over ten seconds.
-struct Narrated {
-    studio: Studio,
-    narration: String,
+pub struct Narrated {
+    pub studio: Studio,
+    pub narration: String,
 }
 
-fn script(text: &str) -> Value {
+pub fn script(text: &str) -> Value {
     json!({ "title": "A spell", "from_ms": 0, "to_ms": 10_000, "script": text })
 }
 
 impl Narrated {
-    async fn new(db: &PgPool) -> Self {
+    pub async fn new(db: &PgPool) -> Self {
         let studio = Studio::new(db).await;
         let path = format!("/video-sources/{}/narrations", studio.video);
         let added = studio
@@ -69,14 +69,14 @@ impl Narrated {
         self.studio.call("GET", &path, None).await.body[0]["guide"].clone()
     }
 
-    async fn claim(&self, token: &str) -> Response {
+    pub async fn claim(&self, token: &str) -> Response {
         self.studio
             .member
             .call_with_token(token, CLAIM_PATH, None)
             .await
     }
 
-    async fn report(&self, token: &str, claim: &Value, report: Value) -> StatusCode {
+    pub async fn report(&self, token: &str, claim: &Value, report: Value) -> StatusCode {
         let path = report_path(claim["claim_id"].as_str().unwrap().parse().unwrap());
         self.studio
             .member
