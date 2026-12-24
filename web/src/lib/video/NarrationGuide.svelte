@@ -33,14 +33,18 @@
 
 	async function play() {
 		error = null;
+		const started = new Audio(guideSoundUrl(organisationId, narration.id));
+		started.onended = stop;
+		audio = started;
 		try {
-			audio = new Audio(guideSoundUrl(organisationId, narration.id));
-			audio.onended = stop;
-			await audio.play();
+			await started.play();
 			follow();
 		} catch (cause) {
-			stop();
-			error = cause instanceof Error ? cause.message : String(cause);
+			// Stopping it before it plays is no failure.
+			if (audio === started) {
+				stop();
+				error = cause instanceof Error ? cause.message : String(cause);
+			}
 		}
 	}
 
@@ -60,6 +64,9 @@
 			? `${clock(-guide.spare_ms)} longer than the part`
 			: `which leaves ${clock(guide.spare_ms)}`}.
 	</p>
+	{#if guide.failure}
+		<p class="error">Reading it again failed, so this is the one from before: {guide.failure}</p>
+	{/if}
 	<SpokenScript lines={guide.lines} {atMs} />
 	{#if audio}
 		<button type="button" onclick={stop}>Stop</button>

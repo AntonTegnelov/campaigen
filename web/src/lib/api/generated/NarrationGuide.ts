@@ -10,4 +10,8 @@ spoken_ms: number,
  * How much of the narration's part is left over then; negative
  * when it is too short.
  */
-spare_ms: number, lines: Array<GuideLine>, };
+spare_ms: number, lines: Array<GuideLine>, 
+/**
+ * Why reading it once more failed, when that was tried last.
+ */
+failure: string | null, };

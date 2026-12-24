@@ -18,6 +18,9 @@ use super::transcripts::Language;
 /// read: it is far too long for any part.
 const MAX_SPOKEN_MS: i64 = 300_000;
 
+/// How many words are heard in a guide at most.
+const MAX_HEARD: usize = 5_000;
+
 /// A word of a script, in milliseconds from the start of the guide.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -58,6 +61,8 @@ pub enum NarrationGuide {
         #[ts(type = "number")]
         spare_ms: i64,
         lines: Vec<GuideLine>,
+        /// Why reading it once more failed, when that was tried last.
+        failure: Option<String>,
     },
 }
 
@@ -162,8 +167,7 @@ pub(super) fn state(
 ) -> Option<NarrationGuide> {
     match (job, failure, guide) {
         (Some("waiting" | "claimed"), _, _) => Some(NarrationGuide::Working),
-        (_, Some(reason), _) => Some(NarrationGuide::Stopped { reason }),
-        (_, None, Some((language, lines))) => {
+        (_, failure, Some((language, lines))) => {
             let spoken_ms = lines.last().map_or(0, |line| {
                 i64::try_from(line.to_ms).expect("a guide is minutes long")
             });
@@ -172,8 +176,10 @@ pub(super) fn state(
                 spoken_ms,
                 spare_ms: part_ms - spoken_ms,
                 lines,
+                failure,
             })
         }
+        (_, Some(reason), None) => Some(NarrationGuide::Stopped { reason }),
         (_, None, None) => None,
     }
 }
@@ -231,7 +237,8 @@ pub(super) async fn keep(
 
 /// The words of each line of the script with their times, from where the
 /// lines were spoken and what was heard in them. None when the lines do not
-/// follow on each other, or are not as many.
+/// follow on each other, or are not as many, or when a word ends before it
+/// starts or there are more than anybody says in that time.
 fn timed(script: &[String], spoken: &[SpokenLine], heard: &[Word]) -> Option<Vec<GuideLine>> {
     let in_order = spoken.iter().all(|line| line.from_ms < line.to_ms)
         && spoken
@@ -240,7 +247,9 @@ fn timed(script: &[String], spoken: &[SpokenLine], heard: &[Word]) -> Option<Vec
         && spoken
             .last()
             .is_some_and(|line| line.to_ms <= 2 * MAX_SPOKEN_MS.unsigned_abs());
-    if !in_order || script.len() != spoken.len() {
+    let can_be_heard =
+        heard.len() <= MAX_HEARD && heard.iter().all(|word| word.from_ms <= word.to_ms);
+    if !in_order || !can_be_heard || script.len() != spoken.len() {
         return None;
     }
     Some(
@@ -401,5 +410,14 @@ mod tests {
         ] {
             assert_eq!(timed(&script(), &spoken, &[]), None, "{spoken:?}");
         }
+    }
+
+    #[test]
+    fn words_nobody_can_have_heard_are_refused() {
+        let backwards = [word("We", 700, 300)];
+        let too_many = vec![word("We", 0, 1); MAX_HEARD + 1];
+
+        assert_eq!(timed(&script(), &SPOKEN, &backwards), None);
+        assert_eq!(timed(&script(), &SPOKEN, &too_many), None);
     }
 }

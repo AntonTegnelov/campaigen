@@ -170,6 +170,29 @@ async fn only_a_script_that_changed_has_to_be_read_again(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_guide_there_is_stays_when_reading_it_again_fails(db: PgPool) {
+    let narrated = Narrated::new(&db).await;
+    let token = narrated.worker(Some("supertonic")).await;
+    narrated.ask("en").await;
+    let claim = narrated.claim(&token).await.body;
+    narrated
+        .report(&token, &claim, spoken(SOUND, &both_lines()))
+        .await;
+    narrated.report(&token, &claim, done()).await;
+
+    narrated.ask("sv").await;
+    let again = narrated.claim(&token).await.body;
+    let failed = json!({ "kind": "failed", "reason": "no voice" });
+    narrated.report(&token, &again, failed).await;
+
+    let guide = narrated.guide().await;
+    assert_eq!(
+        (&guide["kind"], &guide["language"], &guide["failure"]),
+        (&json!("ready"), &json!("en"), &json!("no voice"))
+    );
+}
+
+#[sqlx::test]
 async fn a_reading_of_a_script_that_changed_meanwhile_is_not_taken(db: PgPool) {
     let narrated = Narrated::new(&db).await;
     let token = narrated.worker(Some("supertonic")).await;
