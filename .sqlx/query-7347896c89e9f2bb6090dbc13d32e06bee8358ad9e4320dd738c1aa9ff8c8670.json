@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.contract_id,\n                  exists (select 1 from workers w where w.organisation_id = $1) as \"worker!\",\n                  exists (select 1 from worker_jobs j\n                          where j.clip_id = c.id and j.status in ('waiting', 'claimed'))\n                      as \"working!\"\n           from evidence_clips c join deliverables d on d.id = c.deliverable_id\n           where c.organisation_id = $1 and c.id = $2 and c.status = 'kept'\n           for update of c",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "contract_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "deliverables",
+            "name": "contract_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "worker!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "working!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "7347896c89e9f2bb6090dbc13d32e06bee8358ad9e4320dd738c1aa9ff8c8670"
+}

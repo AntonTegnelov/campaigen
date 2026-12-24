@@ -13,6 +13,7 @@ use crate::clips::{self, EvidenceClip};
 use crate::contracts::{self, Contract, ContractBoard, ContractInput, DeliverableInput};
 use crate::error::AppError;
 use crate::verification::{self, ContractStreams};
+use crate::video::readings;
 
 /// Routes relative to `/api/v1/organisations/{organisation_id}`. Every
 /// change answers with the refreshed contract board.
@@ -27,6 +28,7 @@ pub fn router() -> Router<AppState> {
         .route("/contracts/{id}/streams", get(streams_of_contract))
         .route("/contracts/{id}/clips", get(clips_of_contract))
         .route("/clips/{id}", get(clip_video))
+        .route("/clips/{id}/reading", post(read_clip))
         .route("/deliverables/{id}/confirm", post(confirm_proposal))
         .route(
             "/deliverables/{id}",
@@ -76,6 +78,18 @@ async fn clips_of_contract(
 ) -> Result<Json<Vec<EvidenceClip>>, AppError> {
     Ok(Json(
         clips::of_contract(&state.db, organisation_id, id).await?,
+    ))
+}
+
+/// Has a worker go through a clip, and answers with its contract's clips.
+async fn read_clip(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Vec<EvidenceClip>>, AppError> {
+    let contract_id = readings::ask(&state.db, organisation_id, id).await?;
+    Ok(Json(
+        clips::of_contract(&state.db, organisation_id, contract_id).await?,
     ))
 }
 

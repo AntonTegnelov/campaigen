@@ -22,7 +22,7 @@ use sqlx::PgPool;
 
 /// Writes what it was asked into the clip, or fails while `failing`.
 #[derive(Default)]
-struct FakeClipper {
+pub struct FakeClipper {
     asks: Mutex<Vec<(String, u32, u32)>>,
     failing: Mutex<bool>,
 }
@@ -55,18 +55,18 @@ impl VodClipper for FakeClipper {
 
 /// A contract with Yara whose deliverable of 120 minutes was confirmed as
 /// delivered by stream `b1`, live for an hour.
-struct Confirmed {
-    deal: Deal,
-    twitch: FakeDirectory,
-    store_dir: PathBuf,
-    contract: String,
-    deliverable: String,
+pub struct Confirmed {
+    pub deal: Deal,
+    pub twitch: FakeDirectory,
+    pub store_dir: PathBuf,
+    pub contract: String,
+    pub deliverable: String,
 }
 
 impl Confirmed {
     /// With the past broadcast of `b1` found while it is live when
     /// `with_archive`.
-    async fn new(db: &PgPool, with_archive: bool) -> Self {
+    pub async fn new(db: &PgPool, with_archive: bool) -> Self {
         let store_dir = scratch_dir();
         let deal = Deal::with_providers(
             db,
@@ -103,7 +103,7 @@ impl Confirmed {
         }
     }
 
-    async fn clips(&self) -> Vec<Value> {
+    pub async fn clips(&self) -> Vec<Value> {
         self.deal
             .call("GET", &format!("/contracts/{}/clips", self.contract), None)
             .await
@@ -112,7 +112,7 @@ impl Confirmed {
             .clone()
     }
 
-    async fn clip_round(&self, db: &PgPool, clipper: &FakeClipper) -> ClipRound {
+    pub async fn clip_round(&self, db: &PgPool, clipper: &FakeClipper) -> ClipRound {
         clip_round(
             db,
             clipper,

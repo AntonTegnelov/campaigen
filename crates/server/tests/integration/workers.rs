@@ -324,6 +324,7 @@ async fn the_worker_program_does_the_servers_job(db: PgPool) {
         renderer: Box::new(FfmpegRenderer {
             ffmpeg: "ffmpeg".into(),
         }),
+        ffprobe: "ffprobe".into(),
         scratch: folder,
     };
 

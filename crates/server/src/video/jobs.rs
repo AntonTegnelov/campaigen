@@ -9,7 +9,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::workers::CurrentWorker;
-use super::{shorts, stills, transcripts};
+use super::{readings, shorts, stills, transcripts};
 
 /// How many claims in a row may come to nothing before the job fails.
 pub const MAX_FRUITLESS_CLAIMS: i32 = 3;
@@ -119,6 +119,17 @@ pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJ
             *language = standing.language;
             *brand = standing.brand;
         }
+        Work::ReadClip {
+            clip_id,
+            language,
+            brand,
+            from_ms,
+        } => {
+            let standing = readings::standing(&mut tx, *clip_id).await?;
+            *from_ms = standing.done_ms;
+            *language = standing.language;
+            *brand = standing.brand;
+        }
         Work::Stills {
             source_id, stills, ..
         } => *stills = stills::missing(&mut tx, *source_id).await?,
@@ -151,12 +162,18 @@ pub async fn report(
                     words,
                 },
         } => {
-            let Work::Transcribe { source_id, .. } = work else {
-                return Err(ReportError::NotThisJob);
+            let kept = match work {
+                Work::Transcribe { source_id, .. } => {
+                    transcripts::keep_stretch(&mut tx, source_id, from_ms, to_ms, language, &words)
+                        .await?
+                }
+                Work::ReadClip { clip_id, .. } => {
+                    readings::keep_stretch(&mut tx, clip_id, from_ms, to_ms, language, &words)
+                        .await?
+                }
+                _ => return Err(ReportError::NotThisJob),
             };
-            if !transcripts::keep_stretch(&mut tx, source_id, from_ms, to_ms, language, &words)
-                .await?
-            {
+            if !kept {
                 return Err(ReportError::InvalidPart);
             }
             heard(&mut tx, claim_id, true).await?;
@@ -172,6 +189,17 @@ pub async fn report(
             }
             heard(&mut tx, claim_id, true).await?;
         }
+        Report::Part {
+            part: Part::Frame { at_ms, jpeg_base64 },
+        } => {
+            let Work::ReadClip { clip_id, .. } = work else {
+                return Err(ReportError::NotThisJob);
+            };
+            if !readings::keep_frame(&mut tx, clip_id, at_ms, &jpeg_base64).await? {
+                return Err(ReportError::InvalidPart);
+            }
+            heard(&mut tx, claim_id, false).await?;
+        }
         Report::Done { outcome } => {
             match (&work, &outcome) {
                 (Work::CheckTools, Outcome::Tools { .. })
@@ -183,6 +211,9 @@ pub async fn report(
                 }
                 (Work::Transcribe { source_id, .. }, Outcome::Transcribed) => {
                     transcripts::finish(&mut tx, *source_id).await?;
+                }
+                (Work::ReadClip { clip_id, .. }, Outcome::ClipRead) => {
+                    readings::finish(&mut tx, *clip_id).await?;
                 }
                 _ => return Err(ReportError::NotThisJob),
             }
@@ -209,6 +240,18 @@ pub(super) async fn rendering(
 ) -> Result<Uuid, ReportError> {
     match held(db, worker, claim_id).await? {
         Work::Render { render_id, .. } => Ok(render_id),
+        _ => Err(ReportError::NotThisJob),
+    }
+}
+
+/// The clip the claimed job is to go through.
+pub(super) async fn reading(
+    db: &mut PgConnection,
+    worker: CurrentWorker,
+    claim_id: Uuid,
+) -> Result<Uuid, ReportError> {
+    match held(db, worker, claim_id).await? {
+        Work::ReadClip { clip_id, .. } => Ok(clip_id),
         _ => Err(ReportError::NotThisJob),
     }
 }

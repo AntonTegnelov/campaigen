@@ -121,6 +121,7 @@ async fn run(cli: Cli) -> Result<(), CliError> {
                 renderer: Box::new(FfmpegRenderer {
                     ffmpeg: cli.ffmpeg.clone(),
                 }),
+                ffprobe: cli.ffprobe.clone(),
                 scratch: folder.join("scratch"),
                 transcriber: Box::new(WhisperCli {
                     ffmpeg: cli.ffmpeg.clone(),

@@ -18,6 +18,8 @@ use uuid::Uuid;
 use crate::contracts::ContractsError;
 use crate::discovery::sampling::VOD_DAYS;
 use crate::storage::{Object, ObjectStore, Part, StoreError};
+use crate::video::readings;
+use crate::video::transcripts::TranscriptState;
 
 /// A stretch of a stream, in seconds into its broadcast.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +67,8 @@ pub struct EvidenceClip {
     pub from_seconds: u32,
     pub to_seconds: u32,
     pub state: ClipState,
+    /// How far a worker went through it, once a member asked for that.
+    pub reading: Option<TranscriptState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -154,9 +158,15 @@ pub async fn of_contract(
     }
     let rows = sqlx::query!(
         r#"select c.id, c.deliverable_id as "deliverable_id!", c.stream_id, c.from_seconds,
-                  c.to_seconds, c.status, c.size_bytes, c.failure
+                  c.to_seconds, c.status, c.size_bytes, c.failure,
+                  r.finished_at is not null as "read!", r.clip_id as "reading?",
+                  j.failure as "reading_failure?"
            from evidence_clips c
            join deliverables d on d.id = c.deliverable_id
+           left join clip_readings r on r.clip_id = c.id
+           left join lateral (select failure from worker_jobs
+                              where clip_id = c.id
+                              order by created_at desc limit 1) j on true
            where c.organisation_id = $1 and d.contract_id = $2
            order by c.deliverable_id, c.created_at, c.from_seconds, c.stream_id"#,
         organisation_id,
@@ -168,6 +178,9 @@ pub async fn of_contract(
     Ok(rows
         .into_iter()
         .map(|row| EvidenceClip {
+            reading: row
+                .reading
+                .map(|_| readings::state(row.read, row.reading_failure)),
             id: row.id,
             deliverable_id: row.deliverable_id,
             stream_id: row.stream_id,

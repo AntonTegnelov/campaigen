@@ -30,6 +30,12 @@ pub struct Language(String);
 #[error("a language is a code of two or three letters, or auto")]
 pub struct InvalidLanguage;
 
+impl Language {
+    pub(super) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 impl TryFrom<String> for Language {
     type Error = InvalidLanguage;
 
@@ -234,32 +240,19 @@ pub(super) async fn keep_stretch(
     if to_ms <= done {
         return Ok(true);
     }
-    let in_order = words
-        .windows(2)
-        .all(|pair| pair[0].from_ms <= pair[1].from_ms);
-    let within = words.iter().all(|word| {
-        from_ms <= word.from_ms
-            && word.from_ms <= word.to_ms
-            && word.to_ms <= to_ms
-            && !word.text.trim().is_empty()
-            && !word.text.contains('\0')
-            && word.text.chars().count() <= MAX_WORD_CHARS
-    });
-    let (Ok(end), true) = (i64::try_from(to_ms), from_ms == done && in_order && within) else {
+    let Some(lines) = lines_of_stretch(done, from_ms, to_ms, words) else {
         return Ok(false);
     };
-    for (position, line) in lines(words).into_iter().enumerate() {
-        let text: Vec<&str> = line.iter().map(|word| word.text.trim()).collect();
-        let time = |ms: u64| i64::try_from(ms).expect("it is within the stretch");
+    for line in lines {
         sqlx::query!(
             "insert into transcript_lines (source_id, from_ms, position, to_ms, text, words)
              values ($1, $2, $3, $4, $5, $6)",
             source_id,
-            time(line[0].from_ms),
-            i32::try_from(position).expect("a stretch has few lines"),
-            time(line.iter().map(|word| word.to_ms).max().unwrap_or_default()),
-            text.join(" "),
-            Json(line) as _
+            line.from_ms,
+            line.position,
+            line.to_ms,
+            line.text,
+            Json(line.words) as _
         )
         .execute(&mut *db)
         .await?;
@@ -271,12 +264,58 @@ pub(super) async fn keep_stretch(
                              else language end
          where source_id = $1",
         source_id,
-        end,
+        i64::try_from(to_ms).expect("the lines of the stretch were checked"),
         language.map(|language| language.0)
     )
     .execute(db)
     .await?;
     Ok(true)
+}
+
+/// A line of a stretch, as it is kept.
+pub(super) struct SaidLine<'a> {
+    pub from_ms: i64,
+    pub position: i32,
+    pub to_ms: i64,
+    pub text: String,
+    pub words: &'a [Word],
+}
+
+/// The lines of what is said from `from_ms` to `to_ms`; none when the
+/// stretch does not follow on what is `done`, or its words are not speech
+/// in it.
+pub(super) fn lines_of_stretch(
+    done: u64,
+    from_ms: u64,
+    to_ms: u64,
+    words: &[Word],
+) -> Option<Vec<SaidLine<'_>>> {
+    let in_order = words
+        .windows(2)
+        .all(|pair| pair[0].from_ms <= pair[1].from_ms);
+    let within = words.iter().all(|word| {
+        from_ms <= word.from_ms
+            && word.from_ms <= word.to_ms
+            && word.to_ms <= to_ms
+            && !word.text.trim().is_empty()
+            && !word.text.contains('\0')
+            && word.text.chars().count() <= MAX_WORD_CHARS
+    });
+    if from_ms != done || !in_order || !within || i64::try_from(to_ms).is_err() {
+        return None;
+    }
+    let time = |ms: u64| i64::try_from(ms).expect("it is within the stretch");
+    let kept = lines(words).into_iter().zip(0..).map(|(line, position)| {
+        let text: Vec<&str> = line.iter().map(|word| word.text.trim()).collect();
+        SaidLine {
+            from_ms: time(line[0].from_ms),
+            position,
+            to_ms: time(line.iter().map(|word| word.to_ms).max().unwrap_or_default()),
+            text: text.join(" "),
+            words: line,
+        }
+    });
+    Some(kept.collect())
 }
 
 /// Marks the transcript as whole.

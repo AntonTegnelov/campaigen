@@ -75,6 +75,14 @@ pub(super) async fn missing(
         .collect())
 }
 
+/// The picture in `jpeg_base64`, if it is a JPEG and not too large.
+pub(super) fn small_jpeg(jpeg_base64: &str) -> Option<Vec<u8>> {
+    STANDARD
+        .decode(jpeg_base64)
+        .ok()
+        .filter(|jpeg| jpeg.len() <= MAX_STILL_BYTES && jpeg.starts_with(&JPEG_START))
+}
+
 /// Keeps a still of one of the video's cuts, unless the cut's middle has
 /// moved since. Returns whether it is a small JPEG.
 pub(super) async fn keep(
@@ -83,11 +91,7 @@ pub(super) async fn keep(
     still: StillAt,
     jpeg_base64: &str,
 ) -> Result<bool, sqlx::Error> {
-    let jpeg = STANDARD
-        .decode(jpeg_base64)
-        .ok()
-        .filter(|jpeg| jpeg.len() <= MAX_STILL_BYTES && jpeg.starts_with(&JPEG_START));
-    let (Some(jpeg), Ok(at_ms)) = (jpeg, i64::try_from(still.at_ms)) else {
+    let (Some(jpeg), Ok(at_ms)) = (small_jpeg(jpeg_base64), i64::try_from(still.at_ms)) else {
         return Ok(false);
     };
     sqlx::query!(

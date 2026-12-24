@@ -14,9 +14,11 @@ use super::{ItemPath, JsonBody, MemberOf, asked_part, mp4};
 use crate::app::AppState;
 use crate::auth::CurrentSession;
 use crate::error::AppError;
+use crate::storage::Part;
 use crate::video::corrections::{self, LineCorrection};
 use crate::video::cuts::{self, CutBoard, CutDecision, CutInput, CutsError};
 use crate::video::jobs;
+use crate::video::readings;
 use crate::video::shorts::{self, ShortAcceptance, ShortInput};
 use crate::video::sources::{self, VideoSource};
 use crate::video::stills;
@@ -55,6 +57,7 @@ pub fn worker_router() -> Router<AppState> {
         .route(SOURCES_PATH, post(register_source))
         .route("/api/worker/v1/claims/{claim_id}", post(report))
         .route("/api/worker/v1/claims/{claim_id}/short", put(receive_short))
+        .route("/api/worker/v1/claims/{claim_id}/clip", get(fetch_clip))
 }
 
 async fn list_workers(
@@ -121,6 +124,15 @@ async fn receive_short(
     let store = state.store.as_ref();
     shorts::receive(&state.db, store, &scratch, worker, claim_id, upload).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn fetch_clip(
+    State(state): State<AppState>,
+    worker: CurrentWorker,
+    Path(claim_id): Path<Uuid>,
+) -> Result<Response, AppError> {
+    let clip = readings::fetch(&state.db, state.store.as_ref(), worker, claim_id).await?;
+    Ok(mp4(clip, Part::Whole))
 }
 
 async fn list_sources(

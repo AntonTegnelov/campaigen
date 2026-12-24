@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select object_key as \"key!\" from evidence_clips where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "key!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "evidence_clips",
+            "name": "object_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "9fc6cf0a3328471b06594c3826ee914383aae71b83ab14f27cbe6fd22954fbeb"
+}
