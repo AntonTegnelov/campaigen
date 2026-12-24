@@ -29,6 +29,7 @@ mod inbox;
 mod mail;
 mod mail_connection;
 mod money;
+mod narrations;
 mod outbound;
 mod phases_groups;
 mod planning;

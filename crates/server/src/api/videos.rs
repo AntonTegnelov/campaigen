@@ -18,6 +18,7 @@ use crate::storage::Part;
 use crate::video::corrections::{self, LineCorrection};
 use crate::video::cuts::{self, CutBoard, CutDecision, CutInput, CutsError};
 use crate::video::jobs;
+use crate::video::narrations::{self, Narration, NarrationInput};
 use crate::video::readings;
 use crate::video::shorts::{self, ShortAcceptance, ShortInput};
 use crate::video::sources::{self, VideoSource};
@@ -26,7 +27,8 @@ use crate::video::transcripts::{self, TranscriptInput, TranscriptLine, Transcrip
 use crate::video::workers::{self, AddedWorker, CurrentWorker, WorkerInput, WorkerSummary};
 
 /// Routes relative to `/api/v1/organisations/{organisation_id}`. Every
-/// change answers with the refreshed workers, videos or cuts of the video.
+/// change answers with the refreshed workers, videos, or cuts or narrations of
+/// the video.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/workers", get(list_workers).post(add_worker))
@@ -40,6 +42,14 @@ pub fn router() -> Router<AppState> {
         )
         .route("/video-sources/{id}/cuts", get(cut_board).post(search_cuts))
         .route("/video-sources/{id}/transcript/line", put(correct_line))
+        .route(
+            "/video-sources/{id}/narrations",
+            get(narrations_of_source).post(add_narration),
+        )
+        .route(
+            "/narrations/{id}",
+            put(update_narration).delete(delete_narration),
+        )
         .route("/video-cuts/{id}", put(update_cut))
         .route("/video-cuts/{id}/lines", get(lines_of_cut))
         .route("/video-cuts/{id}/decision", put(decide_cut))
@@ -193,6 +203,52 @@ async fn read_transcript(
             query.search.trim(),
         )
         .await?,
+    ))
+}
+
+async fn narrations_of_source(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Vec<Narration>>, AppError> {
+    Ok(Json(
+        narrations::of_source(&state.db, organisation_id, id).await?,
+    ))
+}
+
+async fn add_narration(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<NarrationInput>,
+) -> Result<(StatusCode, Json<Vec<Narration>>), AppError> {
+    narrations::add(&state.db, organisation_id, id, &input).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(narrations::of_source(&state.db, organisation_id, id).await?),
+    ))
+}
+
+async fn update_narration(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<NarrationInput>,
+) -> Result<Json<Vec<Narration>>, AppError> {
+    let source_id = narrations::update(&state.db, organisation_id, id, &input).await?;
+    Ok(Json(
+        narrations::of_source(&state.db, organisation_id, source_id).await?,
+    ))
+}
+
+async fn delete_narration(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Vec<Narration>>, AppError> {
+    let source_id = narrations::delete(&state.db, organisation_id, id).await?;
+    Ok(Json(
+        narrations::of_source(&state.db, organisation_id, source_id).await?,
     ))
 }
 

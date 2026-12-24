@@ -32,6 +32,8 @@ import type { Suggestions } from './generated/Suggestions';
 import type { YouTubeSuggestions } from './generated/YouTubeSuggestions';
 import type { TwitchCategory } from './generated/TwitchCategory';
 import type { GroupInput } from './generated/GroupInput';
+import type { Narration } from './generated/Narration';
+import type { NarrationInput } from './generated/NarrationInput';
 import type { LedgerEntryInput } from './generated/LedgerEntryInput';
 import type { TaskBoard } from './generated/TaskBoard';
 import type { TaskInput } from './generated/TaskInput';
@@ -864,6 +866,38 @@ export function decideCut(
 		organisationPath(organisationId, `/video-cuts/${cutId}/decision`),
 		decision
 	);
+}
+
+/** The narrations of a video, in the order they were added. */
+export function getNarrations(organisationId: string, videoId: string): Promise<Narration[]> {
+	return sendJson('GET', organisationPath(organisationId, `/video-sources/${videoId}/narrations`));
+}
+
+/** Adds a narration to a video; returns the video's narrations. */
+export function addNarration(
+	organisationId: string,
+	videoId: string,
+	input: NarrationInput
+): Promise<Narration[]> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/video-sources/${videoId}/narrations`),
+		input
+	);
+}
+
+/** Changes a narration; returns the video's narrations. */
+export function updateNarration(
+	organisationId: string,
+	narrationId: string,
+	input: NarrationInput
+): Promise<Narration[]> {
+	return sendJson('PUT', organisationPath(organisationId, `/narrations/${narrationId}`), input);
+}
+
+/** Deletes a narration; returns the video's narrations. */
+export function deleteNarration(organisationId: string, narrationId: string): Promise<Narration[]> {
+	return sendJson('DELETE', organisationPath(organisationId, `/narrations/${narrationId}`));
 }
 
 /** Where a cut's still frame is served; the moment lets a browser keep it. */

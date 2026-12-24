@@ -6,6 +6,7 @@
 	import { session } from '#lib/session.svelte.ts';
 	import { clock, describeTranscript, languageName, languages } from '#lib/video/format.ts';
 	import VideoCuts from '#lib/video/VideoCuts.svelte';
+	import VideoNarrations from '#lib/video/VideoNarrations.svelte';
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();
@@ -142,6 +143,11 @@
 				oncorrected={showCorrected}
 			/>
 		{/if}
+		<VideoNarrations
+			organisationId={organisation.id}
+			videoId={video.id}
+			durationMs={video.duration_ms}
+		/>
 		<section>
 			<h2>What is said</h2>
 			{#if video.transcript}
