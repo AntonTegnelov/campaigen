@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select v.source_id from stories y join story_videos v on v.story_id = y.id\n         where y.organisation_id = $1 and y.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "story_videos",
+            "name": "source_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cf9f6e9af2bf5273cf0f923456c3a1ea37486a072d1020e79725299d7bcafac9"
+}

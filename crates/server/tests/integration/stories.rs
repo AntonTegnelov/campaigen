@@ -6,7 +6,7 @@ use crate::support::{Member, Response};
 use axum::http::StatusCode;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use campaigen_worker_api::{CLAIM_PATH, report_path};
+use campaigen_worker_api::{CLAIM_PATH, SOURCES_PATH, report_path};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -85,7 +85,13 @@ async fn the_videos_of_a_story_are_looked_at_and_then_it_is_ready(db: PgPool) {
     let token = worker(&db, &footage.studio, "Editing machine").await;
 
     let added = footage.add(footage.story()).await;
-    let first = footage.claim(&token).await.body;
+    // Which is first does not matter; the short one has more frames.
+    let mut claims = [
+        footage.claim(&token).await.body,
+        footage.claim(&token).await.body,
+    ];
+    claims.sort_by_key(|claim| claim["work"]["every_ms"].as_u64());
+    let [first, second] = claims;
     let mut kept = Vec::new();
     for at_ms in [0, 2_000, 4_000, 6_000, 8_000] {
         kept.push(footage.report(&token, &first, frame(at_ms)).await);
@@ -94,7 +100,6 @@ async fn the_videos_of_a_story_are_looked_at_and_then_it_is_ready(db: PgPool) {
     let past = footage.report(&token, &first, frame(10_000)).await;
     footage.report(&token, &first, looked()).await;
     let half = footage.stories().await;
-    let second = footage.claim(&token).await.body;
     footage.report(&token, &second, frame(0)).await;
     footage.report(&token, &second, looked()).await;
 
@@ -204,4 +209,44 @@ async fn another_organisation_reaches_no_story_and_uses_no_video_of_it(db: PgPoo
     assert_eq!(listed.body, json!([]));
     assert_eq!(taken.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(answers, [StatusCode::NOT_FOUND; 2]);
+}
+
+#[sqlx::test]
+async fn a_video_whose_computer_went_away_waits_until_one_adds_it_again(db: PgPool) {
+    let footage = Footage::new(&db).await;
+    sqlx::query("update video_sources set has_sound = true where id = $1")
+        .bind(footage.short)
+        .execute(&db)
+        .await
+        .unwrap();
+    worker(&db, &footage.studio, "Old laptop").await;
+    let mut story = footage.story();
+    story["video_ids"] = json!([footage.short]);
+    footage.add(story).await;
+    let workers = footage.studio.call("GET", "/workers", None).await.body;
+    let path = format!("/workers/{}", workers[0]["id"].as_str().unwrap());
+    footage.studio.call("DELETE", &path, None).await;
+    let gone = footage.stories().await[0]["videos"][0].clone();
+
+    let input = json!({ "name": "Editing machine" });
+    let added = footage.studio.call("POST", "/workers", Some(input)).await;
+    let token = added.body["token"].as_str().unwrap();
+    let source = json!({
+        "brand": "Aeriasong", "name": "Spell", "content_hash": "cd".repeat(32),
+        "duration_ms": 9_000, "width": 1920, "height": 1080,
+        "frame_rate": { "numerator": 25, "denominator": 1 }, "has_sound": true
+    });
+    footage
+        .studio
+        .member
+        .call_with_token(token, SOURCES_PATH, Some(source))
+        .await;
+    let back = footage.stories().await[0]["videos"][0].clone();
+
+    assert_eq!(
+        (&gone["look"], &gone["transcript"]),
+        (&Value::Null, &Value::Null)
+    );
+    let working = json!({ "kind": "working" });
+    assert_eq!((&back["look"], &back["transcript"]), (&working, &working));
 }

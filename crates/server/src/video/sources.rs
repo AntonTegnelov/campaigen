@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::transcripts::{TranscriptState, TranscriptSummary};
 use super::workers::CurrentWorker;
-use super::{looks, stills};
+use super::{stills, stories};
 use crate::text::Name;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -179,7 +179,8 @@ pub async fn register(
     )
     .execute(&mut *tx)
     .await?;
-    // Stills and frames may have waited for a worker that has the video.
+    // Stills and what a story needs may have waited for a worker that has
+    // the video.
     stills::ask(&mut tx, worker.organisation_id, id).await?;
     let in_story = sqlx::query_scalar!(
         r#"select exists (select 1 from story_videos where source_id = $1) as "in_story!""#,
@@ -188,7 +189,7 @@ pub async fn register(
     .fetch_one(&mut *tx)
     .await?;
     if in_story {
-        looks::ask(&mut tx, worker.organisation_id, id).await?;
+        stories::prepare_video(&mut tx, worker.organisation_id, id).await?;
     }
     tx.commit().await?;
     Ok(id)

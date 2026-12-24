@@ -10,8 +10,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::looks;
-use super::readings;
-use super::transcripts::{self, Language, TranscriptState, TranscriptsError};
+use super::transcripts::{self, TranscriptState};
 use crate::text::{Body, Name};
 
 /// How long a story can be.
@@ -34,7 +33,8 @@ pub struct StoryVideo {
     /// How far taking its frames has come; null when that waits for a
     /// computer that has it.
     pub look: Option<TranscriptState>,
-    /// How far its transcript has come; null when nobody asked for one.
+    /// How far its transcript has come; null when it has no sound or waits
+    /// for a computer too.
     pub transcript: Option<TranscriptState>,
 }
 
@@ -112,19 +112,18 @@ pub async fn list(db: &PgPool, organisation_id: Uuid) -> Result<Vec<Story>, sqlx
 async fn videos_of(db: &PgPool, story_id: Uuid) -> Result<Vec<StoryVideo>, sqlx::Error> {
     let rows = sqlx::query!(
         r#"select s.id, s.name, s.duration_ms, s.has_sound, w.name as "worker?",
-                  l.source_id as "look?", l.finished_at is not null as "looked!",
-                  lj.failure as "look_failure?", t.source_id as "transcript?",
-                  t.finished_at is not null as "transcribed!",
-                  tj.failure as "transcript_failure?"
+                  l.finished_at is not null as "looked!", lj.status as "look_job?",
+                  lj.failure as "look_failure?", t.finished_at is not null as "transcribed!",
+                  tj.status as "transcript_job?", tj.failure as "transcript_failure?"
            from story_videos v
            join video_sources s on s.id = v.source_id
            left join workers w on w.id = s.worker_id
            left join source_looks l on l.source_id = s.id
            left join transcripts t on t.source_id = s.id
-           left join lateral (select failure from worker_jobs
+           left join lateral (select status, failure from worker_jobs
                               where source_id = s.id and work->>'kind' = 'look'
                               order by created_at desc limit 1) lj on true
-           left join lateral (select failure from worker_jobs
+           left join lateral (select status, failure from worker_jobs
                               where source_id = s.id and work->>'kind' = 'transcribe'
                               order by created_at desc limit 1) tj on true
            where v.story_id = $1
@@ -135,20 +134,45 @@ async fn videos_of(db: &PgPool, story_id: Uuid) -> Result<Vec<StoryVideo>, sqlx:
     .await?;
     Ok(rows
         .into_iter()
-        .map(|row| StoryVideo {
-            id: row.id,
-            name: row.name,
-            duration_ms: row.duration_ms,
-            has_sound: row.has_sound,
-            worker: row.worker,
-            look: row
-                .look
-                .map(|_| readings::state(row.looked, row.look_failure)),
-            transcript: row
-                .transcript
-                .map(|_| readings::state(row.transcribed, row.transcript_failure)),
+        .map(|row| {
+            let has_worker = row.worker.is_some();
+            let state = |done, job: Option<String>, failure| {
+                progress(done, job.as_deref(), failure, has_worker)
+            };
+            StoryVideo {
+                id: row.id,
+                name: row.name,
+                duration_ms: row.duration_ms,
+                has_sound: row.has_sound,
+                worker: row.worker,
+                look: state(row.looked, row.look_job, row.look_failure),
+                transcript: row
+                    .has_sound
+                    .then(|| state(row.transcribed, row.transcript_job, row.transcript_failure))
+                    .flatten(),
+            }
         })
         .collect())
+}
+
+/// How far going through a video has come, by the last job for it. None
+/// while no computer has the video.
+fn progress(
+    done: bool,
+    job: Option<&str>,
+    failure: Option<String>,
+    has_worker: bool,
+) -> Option<TranscriptState> {
+    match (job, failure) {
+        _ if done => Some(TranscriptState::Finished),
+        _ if !has_worker => None,
+        (Some("waiting" | "claimed"), _) => Some(TranscriptState::Working),
+        (_, Some(reason)) => Some(TranscriptState::Stopped { reason }),
+        // A worker's jobs go with it.
+        (_, None) => Some(TranscriptState::Stopped {
+            reason: "The worker that was on it was removed.".to_owned(),
+        }),
+    }
 }
 
 /// Adds a story and has its videos looked at and transcribed; returns it.
@@ -170,8 +194,8 @@ pub async fn add(
     .fetch_one(&mut *tx)
     .await?;
     set_videos(&mut tx, id, &input.video_ids).await?;
+    prepare_videos(&mut tx, organisation_id, input.video_ids.clone()).await?;
     tx.commit().await?;
-    prepare(db, organisation_id, id).await?;
     Ok(id)
 }
 
@@ -198,8 +222,9 @@ pub async fn update(
         return Err(StoriesError::NotFound);
     }
     set_videos(&mut tx, id, &input.video_ids).await?;
+    prepare_videos(&mut tx, organisation_id, input.video_ids.clone()).await?;
     tx.commit().await?;
-    prepare(db, organisation_id, id).await
+    Ok(())
 }
 
 pub async fn delete(db: &PgPool, organisation_id: Uuid, id: Uuid) -> Result<(), StoriesError> {
@@ -262,40 +287,53 @@ async fn set_videos(
 /// Has the workers look at and transcribe what was not yet of the story's
 /// videos, also after that failed. A video no computer has waits.
 pub async fn prepare(db: &PgPool, organisation_id: Uuid, id: Uuid) -> Result<(), StoriesError> {
-    let videos = sqlx::query!(
-        r#"select v.source_id, s.has_sound and t.finished_at is null as "unheard!"
-           from stories y
-           join story_videos v on v.story_id = y.id
-           join video_sources s on s.id = v.source_id
-           left join transcripts t on t.source_id = s.id
-           where y.organisation_id = $1 and y.id = $2
-           order by v.position"#,
+    let mut tx = db.begin().await?;
+    let videos = sqlx::query_scalar!(
+        "select v.source_id from stories y join story_videos v on v.story_id = y.id
+         where y.organisation_id = $1 and y.id = $2",
         organisation_id,
         id
     )
-    .fetch_all(db)
+    .fetch_all(&mut *tx)
     .await?;
     if videos.is_empty() {
         return Err(StoriesError::NotFound);
     }
-    for video in videos {
-        let mut tx = db.begin().await?;
-        looks::ask(&mut tx, organisation_id, video.source_id).await?;
-        tx.commit().await?;
-        if video.unheard {
-            let language = Language::unknown();
-            match transcripts::start(db, organisation_id, video.source_id, &language).await {
-                // Forgotten meanwhile, or done or waited for already.
-                Ok(())
-                | Err(
-                    TranscriptsError::AlreadyWorking
-                    | TranscriptsError::NoWorker
-                    | TranscriptsError::NoSound
-                    | TranscriptsError::NotFound,
-                ) => {}
-                Err(TranscriptsError::Database(error)) => return Err(error.into()),
-            }
-        }
+    prepare_videos(&mut tx, organisation_id, videos).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn prepare_videos(
+    db: &mut PgConnection,
+    organisation_id: Uuid,
+    mut video_ids: Vec<Uuid>,
+) -> Result<(), sqlx::Error> {
+    // In one order for every story, since each is locked.
+    video_ids.sort_unstable();
+    for id in video_ids {
+        prepare_video(db, organisation_id, id).await?;
+    }
+    Ok(())
+}
+
+/// Has the worker that has a video look at it and transcribe it, unless that
+/// was done.
+pub(super) async fn prepare_video(
+    db: &mut PgConnection,
+    organisation_id: Uuid,
+    source_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    let there = sqlx::query_scalar!(
+        "select id from video_sources where id = $1 for update",
+        source_id
+    )
+    .fetch_optional(&mut *db)
+    .await?;
+    // It may have been forgotten meanwhile.
+    if there.is_some() {
+        looks::ask(db, organisation_id, source_id).await?;
+        transcripts::start_missing(db, organisation_id, source_id).await?;
     }
     Ok(())
 }

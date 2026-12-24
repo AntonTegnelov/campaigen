@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select worker_id, content_hash, duration_ms from video_sources\n         where id = $1 for no key update",
+  "query": "select s.worker_id as \"worker_id!\", s.content_hash, s.duration_ms\n           from video_sources s left join transcripts t on t.source_id = s.id\n           where s.id = $1 and s.has_sound and s.worker_id is not null\n             and t.finished_at is null\n             and not exists (select 1 from worker_jobs\n                             where source_id = s.id and work->>'kind' = 'transcribe'\n                               and status in ('waiting', 'claimed'))",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "worker_id",
+        "name": "worker_id!",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -48,5 +48,5 @@
       false
     ]
   },
-  "hash": "2a964da234257c84b621ac5a533f96d16ca59f9fec1253f83e58b6ccc4535034"
+  "hash": "ec7496684e0ba88089e7e4690347b64be236602f4e89bb6d65d62202bf08726d"
 }

@@ -965,3 +965,35 @@ async fn a_video_is_looked_at_every_so_often_from_where_it_was_left() {
         })
     );
 }
+
+#[tokio::test]
+async fn looking_ends_well_where_the_picture_ends_before_the_sound() {
+    let (fake, worker) = start(Fake::default(), READY).await;
+    let (_, work) = registered(&worker, "en", 0);
+    let Work::Transcribe {
+        source_id,
+        content_hash,
+        ..
+    } = work
+    else {
+        unreachable!("it is work to transcribe");
+    };
+    // The fake gives no picture after an hour.
+    fake.lock().unwrap().work = Some(Work::Look {
+        source_id,
+        content_hash,
+        duration_ms: 3_610_000,
+        every_ms: 4_000,
+        from_ms: 3_604_000,
+    });
+
+    worker.work_once().await.unwrap();
+
+    let reports = fake.lock().unwrap().reports.clone();
+    assert_eq!(
+        reports,
+        [Report::Done {
+            outcome: Outcome::Looked
+        }]
+    );
+}

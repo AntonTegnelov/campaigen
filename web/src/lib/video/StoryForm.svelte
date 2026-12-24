@@ -23,13 +23,14 @@
 	let title = $state(start?.title ?? '');
 	let account = $state(start?.account ?? '');
 	let seconds = $state((start?.length_ms ?? 60_000) / 1000);
-	/** In the order they were ticked. */
-	let chosen: string[] = $state(start?.videos.map((video) => video.id) ?? []);
+	/** In the order they were ticked, also those that were forgotten since. */
+	let ticked: string[] = $state(start?.videos.map((video) => video.id) ?? []);
+	const chosen = $derived(ticked.filter((id) => videos.some((video) => video.id === id)));
 	let error: string | null = $state(null);
 	let saving = $state(false);
 
-	function tick(id: string, ticked: boolean) {
-		chosen = ticked ? [...chosen, id] : chosen.filter((other) => other !== id);
+	function tick(id: string, on: boolean) {
+		ticked = on ? [...chosen, id] : chosen.filter((other) => other !== id);
 	}
 
 	async function onsubmit(event: SubmitEvent) {

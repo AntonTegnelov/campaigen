@@ -494,8 +494,9 @@ impl Worker {
         }
     }
 
-    /// Sends a still frame of every so many milliseconds of a stretch. A moment
-    /// that gives none is passed over, unless none does.
+    /// Sends a still frame of every so many milliseconds of a stretch. A
+    /// moment that gives none is passed over as long as the file can still
+    /// be read, since the sound may go on longer than the picture.
     async fn send_frames(
         &self,
         job: &ClaimedJob,
@@ -503,8 +504,6 @@ impl Worker {
         stretch: Stretch,
         every_ms: u64,
     ) -> Result<(), Stopped> {
-        let mut sent = false;
-        let mut failure = None;
         let mut at_ms = stretch.from_ms;
         while at_ms < stretch.to_ms {
             match self.stills.take(file, at_ms).await {
@@ -512,16 +511,15 @@ impl Worker {
                     let jpeg_base64 = STANDARD.encode(jpeg);
                     self.send_part(job, Part::Frame { at_ms, jpeg_base64 })
                         .await?;
-                    sent = true;
                 }
-                Err(reason) => failure = Some(reason),
+                Err(reason) if self.stills.take(file, 0).await.is_err() => {
+                    return Err(Stopped::Failed(reason));
+                }
+                Err(_) => {}
             }
             at_ms += every_ms;
         }
-        match failure {
-            Some(reason) if !sent => Err(Stopped::Failed(reason)),
-            _ => Ok(()),
-        }
+        Ok(())
     }
 
     /// Sends a script that was read aloud, with the words heard in it.

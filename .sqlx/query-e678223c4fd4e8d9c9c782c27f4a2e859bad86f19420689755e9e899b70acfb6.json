@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select s.id, s.name, s.duration_ms, s.has_sound, w.name as \"worker?\",\n                  l.source_id as \"look?\", l.finished_at is not null as \"looked!\",\n                  lj.failure as \"look_failure?\", t.source_id as \"transcript?\",\n                  t.finished_at is not null as \"transcribed!\",\n                  tj.failure as \"transcript_failure?\"\n           from story_videos v\n           join video_sources s on s.id = v.source_id\n           left join workers w on w.id = s.worker_id\n           left join source_looks l on l.source_id = s.id\n           left join transcripts t on t.source_id = s.id\n           left join lateral (select failure from worker_jobs\n                              where source_id = s.id and work->>'kind' = 'look'\n                              order by created_at desc limit 1) lj on true\n           left join lateral (select failure from worker_jobs\n                              where source_id = s.id and work->>'kind' = 'transcribe'\n                              order by created_at desc limit 1) tj on true\n           where v.story_id = $1\n           order by v.position",
+  "query": "select s.id, s.name, s.duration_ms, s.has_sound, w.name as \"worker?\",\n                  l.finished_at is not null as \"looked!\", lj.status as \"look_job?\",\n                  lj.failure as \"look_failure?\", t.finished_at is not null as \"transcribed!\",\n                  tj.status as \"transcript_job?\", tj.failure as \"transcript_failure?\"\n           from story_videos v\n           join video_sources s on s.id = v.source_id\n           left join workers w on w.id = s.worker_id\n           left join source_looks l on l.source_id = s.id\n           left join transcripts t on t.source_id = s.id\n           left join lateral (select status, failure from worker_jobs\n                              where source_id = s.id and work->>'kind' = 'look'\n                              order by created_at desc limit 1) lj on true\n           left join lateral (select status, failure from worker_jobs\n                              where source_id = s.id and work->>'kind' = 'transcribe'\n                              order by created_at desc limit 1) tj on true\n           where v.story_id = $1\n           order by v.position",
   "describe": {
     "columns": [
       {
@@ -60,20 +60,20 @@
       },
       {
         "ordinal": 5,
-        "name": "look?",
-        "type_info": "Uuid",
-        "origin": {
-          "Table": {
-            "table": "source_looks",
-            "name": "source_id"
-          }
-        }
-      },
-      {
-        "ordinal": 6,
         "name": "looked!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "look_job?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worker_jobs",
+            "name": "status"
+          }
+        }
       },
       {
         "ordinal": 7,
@@ -88,20 +88,20 @@
       },
       {
         "ordinal": 8,
-        "name": "transcript?",
-        "type_info": "Uuid",
-        "origin": {
-          "Table": {
-            "table": "transcripts",
-            "name": "source_id"
-          }
-        }
-      },
-      {
-        "ordinal": 9,
         "name": "transcribed!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "transcript_job?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worker_jobs",
+            "name": "status"
+          }
+        }
       },
       {
         "ordinal": 10,
@@ -126,13 +126,13 @@
       false,
       false,
       false,
-      false,
       null,
+      false,
       true,
-      false,
       null,
+      false,
       true
     ]
   },
-  "hash": "c63153436973190fe342d089d0bd05dc1e3a8f11a94289205711284078790da2"
+  "hash": "e678223c4fd4e8d9c9c782c27f4a2e859bad86f19420689755e9e899b70acfb6"
 }

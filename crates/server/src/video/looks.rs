@@ -21,7 +21,7 @@ fn every_ms(duration_ms: i64) -> i64 {
 
 /// Has the worker that has the video take its frames, or those that lack,
 /// unless they are there or it is asked already. Without a worker they wait
-/// until one adds the video again.
+/// until one adds the video again. The video has to be locked.
 pub(super) async fn ask(
     db: &mut PgConnection,
     organisation_id: Uuid,
@@ -29,7 +29,7 @@ pub(super) async fn ask(
 ) -> Result<(), sqlx::Error> {
     let source = sqlx::query!(
         "select worker_id, content_hash, duration_ms from video_sources
-         where id = $1 for no key update",
+         where id = $1",
         source_id
     )
     .fetch_one(&mut *db)

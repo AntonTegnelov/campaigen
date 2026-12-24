@@ -15,6 +15,7 @@ worker: string | null,
  */
 look: TranscriptState | null, 
 /**
- * How far its transcript has come; null when nobody asked for one.
+ * How far its transcript has come; null when it has no sound or waits
+ * for a computer too.
  */
 transcript: TranscriptState | null, };
