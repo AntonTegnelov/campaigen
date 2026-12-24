@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -39,7 +40,7 @@ const MAX_WHY_CHARS: usize = 1000;
 const CHECK_PERIOD: Duration = Duration::from_secs(5);
 
 /// What a clip is checked against.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Agreement {
     /// The game or other brand the contract is for.
     pub brand: String,
@@ -252,7 +253,8 @@ pub enum ChecksError {
 }
 
 /// Has a kept clip checked; returns its contract. A check that stopped goes
-/// on from where it was, and one that finished starts over.
+/// on from where it was, with the terms it began with, and one that finished
+/// starts over.
 pub async fn ask(db: &PgPool, organisation_id: Uuid, clip_id: Uuid) -> Result<Uuid, ChecksError> {
     let resumed = sqlx::query_scalar!(
         "update clip_checks k set status = 'waiting', failure = null, asked_at = now()
@@ -540,8 +542,9 @@ pub async fn work_on_checks(
 
 async fn next_waiting(db: &PgPool) -> Result<Option<WaitingCheck>, sqlx::Error> {
     let waiting = sqlx::query!(
-        "select k.clip_id, k.done_ms, k.skipped_ms, r.done_ms as duration_ms, b.name as brand,
-                o.terms, d.description
+        r#"select k.clip_id, k.done_ms, k.skipped_ms, r.done_ms as duration_ms, b.name as brand,
+                o.terms, d.description,
+                k.agreement as "agreement: Json<Agreement>"
          from clip_checks k
          join clip_readings r on r.clip_id = k.clip_id
          join evidence_clips c on c.id = k.clip_id
@@ -551,7 +554,7 @@ async fn next_waiting(db: &PgPool) -> Result<Option<WaitingCheck>, sqlx::Error> 
          join campaigns p on p.id = g.campaign_id
          join brands b on b.id = p.brand_id
          where k.status = 'waiting'
-         order by k.asked_at limit 1"
+         order by k.asked_at limit 1"#
     )
     .fetch_optional(db)
     .await?;
@@ -560,11 +563,14 @@ async fn next_waiting(db: &PgPool) -> Result<Option<WaitingCheck>, sqlx::Error> 
         done_ms: row.done_ms,
         skipped_ms: row.skipped_ms,
         duration_ms: row.duration_ms,
-        agreement: Agreement {
-            brand: row.brand,
-            terms: row.terms,
-            deliverable: row.description,
-        },
+        agreement: row.agreement.map_or(
+            Agreement {
+                brand: row.brand,
+                terms: row.terms,
+                deliverable: row.description,
+            },
+            |Json(agreement)| agreement,
+        ),
     }))
 }
 
@@ -620,12 +626,13 @@ async fn look_at_window(
     // Only while the check stands where it was read, so a window looked at
     // twice at once counts once.
     let moved = sqlx::query!(
-        "update clip_checks set done_ms = $3, skipped_ms = skipped_ms + $4
+        "update clip_checks set done_ms = $3, skipped_ms = skipped_ms + $4, agreement = $5
          where clip_id = $1 and status = 'waiting' and done_ms = $2",
         check.clip_id,
         check.done_ms,
         until,
-        skipped_ms
+        skipped_ms,
+        Json(&check.agreement) as _
     )
     .execute(&mut *tx)
     .await?;
@@ -672,8 +679,12 @@ async fn conclude(
         .await
     {
         Ok(concluded) => concluded,
-        Err(error) => {
+        Err(error @ AgentError::Unavailable(_)) => {
             stop(db, check.clip_id, &error).await?;
+            return Ok(0);
+        }
+        Err(error) => {
+            stop_to_start_over(db, check.clip_id, &error).await?;
             return Ok(0);
         }
     };
@@ -684,7 +695,7 @@ async fn conclude(
         .collect();
     let Some(findings) = usable else {
         let error = AgentError::Unusable("a term or its reason cannot be kept".to_owned());
-        stop(db, check.clip_id, &error).await?;
+        stop_to_start_over(db, check.clip_id, &error).await?;
         return Ok(0);
     };
     let mut tx = db.begin().await?;
@@ -741,6 +752,32 @@ async fn stop(db: &PgPool, clip_id: Uuid, error: &AgentError) -> Result<(), sqlx
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// Stops a check whose conclusion the same observations would fail again:
+/// asked for once more, it looks at the clip from its start.
+async fn stop_to_start_over(
+    db: &PgPool,
+    clip_id: Uuid,
+    error: &AgentError,
+) -> Result<(), sqlx::Error> {
+    tracing::warn!(clip = %clip_id, %error, "concluding the check of a clip failed");
+    let mut tx = db.begin().await?;
+    let stopped = sqlx::query!(
+        "update clip_checks
+         set status = 'stopped', failure = $2, done_ms = 0, skipped_ms = 0, agreement = null
+         where clip_id = $1 and status = 'waiting'",
+        clip_id,
+        error.to_string()
+    )
+    .execute(&mut *tx)
+    .await?;
+    if stopped.rows_affected() == 1 {
+        sqlx::query!("delete from clip_observations where clip_id = $1", clip_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await
 }
 
 /// A conclusion as it is kept.

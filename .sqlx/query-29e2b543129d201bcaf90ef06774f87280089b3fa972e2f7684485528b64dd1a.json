@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select k.clip_id, k.done_ms, k.skipped_ms, r.done_ms as duration_ms, b.name as brand,\n                o.terms, d.description\n         from clip_checks k\n         join clip_readings r on r.clip_id = k.clip_id\n         join evidence_clips c on c.id = k.clip_id\n         join deliverables d on d.id = c.deliverable_id\n         join contracts o on o.id = d.contract_id\n         join campaign_groups g on g.id = o.group_id\n         join campaigns p on p.id = g.campaign_id\n         join brands b on b.id = p.brand_id\n         where k.status = 'waiting'\n         order by k.asked_at limit 1",
+  "query": "select k.clip_id, k.done_ms, k.skipped_ms, r.done_ms as duration_ms, b.name as brand,\n                o.terms, d.description,\n                k.agreement as \"agreement: Json<Agreement>\"\n         from clip_checks k\n         join clip_readings r on r.clip_id = k.clip_id\n         join evidence_clips c on c.id = k.clip_id\n         join deliverables d on d.id = c.deliverable_id\n         join contracts o on o.id = d.contract_id\n         join campaign_groups g on g.id = o.group_id\n         join campaigns p on p.id = g.campaign_id\n         join brands b on b.id = p.brand_id\n         where k.status = 'waiting'\n         order by k.asked_at limit 1",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,17 @@
             "name": "description"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "agreement: Json<Agreement>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "clip_checks",
+            "name": "agreement"
+          }
+        }
       }
     ],
     "parameters": {
@@ -91,8 +102,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "7b68db010533d1d9df9747d3d5abaff9b3a0372d9a3c2f52f75138db25fdf915"
+  "hash": "29e2b543129d201bcaf90ef06774f87280089b3fa972e2f7684485528b64dd1a"
 }

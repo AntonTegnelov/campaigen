@@ -24,6 +24,8 @@ pub struct FakeReviewer {
     conclusions: Mutex<Vec<Result<Vec<Conclusion>, AgentError>>>,
     /// Each window: its ends in minutes, its lines and its frames.
     windows: Mutex<Vec<(i64, i64, usize, usize)>>,
+    /// The terms each window was looked at for.
+    terms: Mutex<Vec<String>>,
     /// What each conclusion was asked from: how much was observed, and how
     /// much was skipped.
     concluded: Mutex<Vec<(usize, i64)>>,
@@ -45,6 +47,7 @@ impl ClipReviewer for FakeReviewer {
         window: ClipWindow<'a>,
     ) -> ReviewFuture<'a, Observation> {
         assert_eq!(agreement.deliverable, "Two hours of Aeriasong");
+        self.terms.lock().unwrap().push(agreement.terms.clone());
         self.windows.lock().unwrap().push((
             window.from_ms / MINUTE,
             window.to_ms / MINUTE,
@@ -295,6 +298,54 @@ async fn a_check_that_stopped_goes_on_where_it_was_without_a_worker(db: PgPool) 
         .collect();
     assert_eq!(windows, [0, 10, 10]);
     assert_eq!(*reviewer.concluded.lock().unwrap(), [(1, 0)]);
+}
+
+async fn change_terms(db: &PgPool, terms: &str) {
+    sqlx::query("update contracts set terms = $1")
+        .bind(terms)
+        .execute(db)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test]
+async fn every_window_is_looked_at_for_the_terms_the_check_began_with(db: PgPool) {
+    let kept = watched(&db).await;
+    let reviewer = FakeReviewer::default();
+    *reviewer.observations.lock().unwrap() = vec![
+        Ok(Vec::new()),
+        Err(AgentError::Unavailable("overloaded".to_owned())),
+    ];
+    change_terms(&db, "Shows the store page.").await;
+    work_on_checks(&db, &reviewer).await.unwrap();
+
+    change_terms(&db, "Says the release date.").await;
+    kept.ask().await;
+    work_on_checks(&db, &reviewer).await.unwrap();
+
+    assert_eq!(
+        *reviewer.terms.lock().unwrap(),
+        ["Shows the store page."; 3]
+    );
+}
+
+#[sqlx::test]
+async fn a_check_the_model_would_not_conclude_starts_over(db: PgPool) {
+    let kept = watched(&db).await;
+    let reviewer = FakeReviewer::default();
+    *reviewer.observations.lock().unwrap() = vec![Ok(vec![observation(1_000, "The store page.")])];
+    *reviewer.conclusions.lock().unwrap() = vec![Err(AgentError::Refused)];
+    work_on_checks(&db, &reviewer).await.unwrap();
+    let stopped = kept.check().await["state"]["kind"].clone();
+    change_terms(&db, "Says the release date.").await;
+
+    kept.ask().await;
+    work_on_checks(&db, &reviewer).await.unwrap();
+
+    assert_eq!(stopped, "stopped");
+    assert_eq!(reviewer.windows.lock().unwrap().len(), 4);
+    assert_eq!(reviewer.terms.lock().unwrap()[2], "Says the release date.");
+    assert_eq!(*reviewer.concluded.lock().unwrap(), [(1, 0), (0, 0)]);
 }
 
 #[sqlx::test]

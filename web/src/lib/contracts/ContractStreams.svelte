@@ -20,11 +20,13 @@
 		contractId: string;
 		/** The contract's deliverables, which its clips are of. */
 		deliverables: Deliverable[];
+		/** The deliverable whose form is open, which holds its evidence as it was. */
+		editing: string | null;
 		/** Told when a deliverable's evidence grew. */
 		onevidence: () => void;
 	}
 
-	let { organisationId, contractId, deliverables, onevidence }: Props = $props();
+	let { organisationId, contractId, deliverables, editing, onevidence }: Props = $props();
 
 	let found: ContractStreams | null = $state(null);
 	let clips: EvidenceClip[] = $state([]);
@@ -65,6 +67,10 @@
 	}
 
 	async function decide(clip: EvidenceClip, finding: ClipFinding, status: FindingChoice) {
+		if (status === 'confirmed' && clip.deliverable_id === editing) {
+			refused = { clipId: clip.id, reason: 'Save or close the form of its deliverable first.' };
+			return;
+		}
 		const decided = await attempt(clip.id, () =>
 			decideFinding(organisationId, finding.id, { status })
 		);

@@ -262,6 +262,7 @@
 							organisationId={params.organisation}
 							contractId={contract.id}
 							deliverables={contract.deliverables}
+							editing={editing?.kind === 'deliverable' ? editing.id : null}
 							onevidence={() => {
 								requests.refresh();
 							}}

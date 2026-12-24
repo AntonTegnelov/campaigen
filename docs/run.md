@@ -73,9 +73,12 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 ## Queue
 
-Phases up to 8 of [plan.md](plan.md) are worked through.
+Phase 9 of [plan.md](plan.md), video narration, split into pull-request-sized tasks. Take them from the top.
 
-1. **Phase 9, video narration, split into tasks** the size of a pull request here, from what `plan.md` says of it.
+1. **Narration scripts.** On a registered video's page a member adds a narration: a title, the part of the video it is spoken over (up to four minutes), and the script, one line per thought. The page says at once how long the words take at an ordinary pace against the length of the part. A narration can be changed and deleted.
+2. **The guide voice.** A worker reads the script aloud behind a `Speaker` trait, whose implementation runs `sherpa-onnx-offline-tts` with a voice on that computer, line by line, and has `whisper.cpp` tell when each word of the script is said. The sound and the times are uploaded. The page plays the voice, marks the word being said, and says whether the script fits the part and which lines are longest. Changing the script makes the voice out of date. The program and the voice are optional in the worker's tool check: a computer without them does all other work.
+3. **Recording against the guide.** The worker renders the part as a small silent video for the browser. The page plays it with the script over it, each word lit up at the time the guide voice says it and the guide itself silent, and records the member's microphone. A member keeps several takes, listens to each over the picture and chooses one.
+4. **The narrated video.** The worker lays the chosen take over the part, evens out its loudness, keeps the original sound low beneath it or leaves it out, adds subtitles timed by the take and written as the script has them, and frames it upright as shorts are or leaves it wide. A member watches it, and accepts it or has it made again with other choices.
 
 When the queue is empty, splitting the next phase of `plan.md` into tasks here is the next task, and the run continues.
 

@@ -8,8 +8,13 @@ create table clip_checks (
     done_ms bigint not null default 0 check (done_ms >= 0),
     -- How much of the clip the model declined to look at.
     skipped_ms bigint not null default 0 check (skipped_ms >= 0),
+    -- What the clip was compared with so far, so that a change of the terms
+    -- meanwhile does not count for a part only. Null until a window was
+    -- looked at.
+    agreement jsonb,
     asked_at timestamptz not null default now(),
-    check ((status = 'stopped') = (failure is not null))
+    check ((status = 'stopped') = (failure is not null)),
+    check (done_ms = 0 or agreement is not null)
 );
 
 create index clip_checks_waiting on clip_checks (asked_at) where status = 'waiting';
