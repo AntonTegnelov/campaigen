@@ -11,8 +11,8 @@ use campaigen_worker_api::preview_path;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-const MP4: &[u8] = b"\0\0\0\x18ftypisom, the rest of it";
-const WEBM: &[u8] = b"\x1a\x45\xdf\xa3 recorded";
+pub const MP4: &[u8] = b"\0\0\0\x18ftypisom, the rest of it";
+pub const WEBM: &[u8] = b"\x1a\x45\xdf\xa3 recorded";
 
 impl Narrated {
     async fn ask_for_preview(&self) -> Response {
@@ -29,17 +29,17 @@ impl Narrated {
             .status
     }
 
-    async fn stored(&self) -> Value {
+    pub async fn stored(&self) -> Value {
         let path = format!("/video-sources/{}/narrations", self.studio.video);
         self.studio.call("GET", &path, None).await.body[0].clone()
     }
 
-    async fn change(&self, input: Value) -> Response {
+    pub async fn change(&self, input: Value) -> Response {
         let path = format!("/narrations/{}", self.narration);
         self.studio.call("PUT", &path, Some(input)).await
     }
 
-    async fn record(&self, offset_ms: i32, file: &[u8]) -> Response {
+    pub async fn record(&self, offset_ms: i32, file: &[u8]) -> Response {
         self.record_of("We made Aeriasong.\nIt is out now.", offset_ms, file)
             .await
     }
@@ -53,7 +53,7 @@ impl Narrated {
         self.studio.member.submit(&path, &fields).await
     }
 
-    fn store(&self) -> LocalDirectory {
+    pub fn store(&self) -> LocalDirectory {
         LocalDirectory::new(self.studio.store_dir.clone())
     }
 
@@ -63,7 +63,7 @@ impl Narrated {
     }
 
     /// A worker that has the video and nothing else to do.
-    async fn worker_with_video(&self, db: &PgPool) -> String {
+    pub async fn worker_with_video(&self, db: &PgPool) -> String {
         let token = worker(db, &self.studio, "Editing machine").await;
         sqlx::query("delete from worker_jobs")
             .execute(db)

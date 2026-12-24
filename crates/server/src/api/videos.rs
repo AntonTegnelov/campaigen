@@ -22,6 +22,7 @@ use crate::video::corrections::{self, LineCorrection};
 use crate::video::cuts::{self, CutBoard, CutDecision, CutInput, CutsError};
 use crate::video::guides::{self, GuideInput};
 use crate::video::jobs;
+use crate::video::narrated::{self, NarratedInput};
 use crate::video::narrations::{self, Narration, NarrationInput};
 use crate::video::previews;
 use crate::video::readings;
@@ -61,6 +62,8 @@ pub fn router() -> Router<AppState> {
             put(update_narration).delete(delete_narration),
         )
         .route("/narrations/{id}/preview", post(ask_for_preview))
+        .route("/narrations/{id}/video", post(narrate))
+        .route("/narrated-videos/{id}/acceptance", put(accept_narrated))
         .route("/narration-previews/{id}", get(preview_video))
         .route(
             "/narrations/{id}/takes",
@@ -93,6 +96,7 @@ pub fn worker_router() -> Router<AppState> {
             "/api/worker/v1/claims/{claim_id}/preview",
             put(receive_preview),
         )
+        .route("/api/worker/v1/claims/{claim_id}/take", get(fetch_take))
         .route("/api/worker/v1/claims/{claim_id}/clip", get(fetch_clip))
 }
 
@@ -176,6 +180,15 @@ async fn receive_preview(
 /// Where uploads wait until all of them has arrived.
 fn uploads_dir() -> PathBuf {
     std::env::temp_dir().join("campaigen-uploads")
+}
+
+async fn fetch_take(
+    State(state): State<AppState>,
+    worker: CurrentWorker,
+    Path(claim_id): Path<Uuid>,
+) -> Result<Response, AppError> {
+    let take = takes::fetch(&state.db, state.store.as_ref(), worker, claim_id).await?;
+    Ok(played("application/octet-stream", take, Part::Whole))
 }
 
 async fn fetch_clip(
@@ -329,6 +342,34 @@ async fn ask_for_preview(
     Path(ItemPath { id }): Path<ItemPath>,
 ) -> Result<Json<Vec<Narration>>, AppError> {
     let source_id = previews::ask(&state.db, organisation_id, id).await?;
+    Ok(Json(
+        narrations::of_source(&state.db, organisation_id, source_id).await?,
+    ))
+}
+
+/// Has a narration's take laid over its video, and answers with the video's
+/// narrations.
+async fn narrate(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<NarratedInput>,
+) -> Result<Json<Vec<Narration>>, AppError> {
+    let source_id = narrated::ask(&state.db, organisation_id, id, input).await?;
+    Ok(Json(
+        narrations::of_source(&state.db, organisation_id, source_id).await?,
+    ))
+}
+
+async fn accept_narrated(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    session: CurrentSession,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(acceptance): JsonBody<ShortAcceptance>,
+) -> Result<Json<Vec<Narration>>, AppError> {
+    let source_id =
+        shorts::accept(&state.db, organisation_id, id, session.user_id, acceptance).await?;
     Ok(Json(
         narrations::of_source(&state.db, organisation_id, source_id).await?,
     ))

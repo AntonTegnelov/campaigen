@@ -18,13 +18,14 @@ use campaigen_worker::Worker;
 use campaigen_worker::library::Library;
 use campaigen_worker::media::content_hash;
 use campaigen_worker::server::{Server, ServerError};
-use campaigen_worker::shorts::{RenderFuture, Renderer};
+use campaigen_worker::shorts::{RenderFuture, Renderer, SpokenOver, Voice, VoiceFuture};
 use campaigen_worker::speak::{Speaker, Spoken, SpokenFuture};
 use campaigen_worker::stills::{StillFuture, StillTaker};
 use campaigen_worker::tools::{InstalledTools, Tools};
 use campaigen_worker::transcribe::{Heard, HeardFuture, Stretch, Transcriber, WhisperCli};
 use campaigen_worker_api::{
-    CLAIM_PATH, ClaimedJob, Outcome, Part, Report, Short, SpokenLine, StillAt, Tool, Word, Work,
+    CLAIM_PATH, ClaimedJob, Framing, Narrated, Outcome, Part, Report, Short, SpokenLine, StillAt,
+    Tool, Word, Work,
 };
 use uuid::Uuid;
 
@@ -94,6 +95,7 @@ async fn start(fake: Fake, tools: FakeTools) -> (Shared, Worker) {
         .route("/api/worker/v1/claims/{claim_id}/short", put(upload))
         .route("/api/worker/v1/claims/{claim_id}/preview", put(upload))
         .route("/api/worker/v1/claims/{claim_id}/clip", get(clip))
+        .route("/api/worker/v1/claims/{claim_id}/take", get(clip))
         .with_state(Arc::clone(&shared));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -136,6 +138,43 @@ impl Renderer for Naming {
         Box::pin(async move {
             let rendered = folder.join("rendered.mp4");
             std::fs::write(&rendered, format!("{} to {}", short.from_ms, short.to_ms)).unwrap();
+            Ok(rendered)
+        })
+    }
+
+    fn voice<'a>(
+        &'a self,
+        take: &'a FilePath,
+        offset_ms: u64,
+        folder: &'a FilePath,
+    ) -> VoiceFuture<'a> {
+        Box::pin(async move {
+            let sound = folder.join("voice.wav");
+            let recorded = std::fs::read_to_string(take).unwrap();
+            std::fs::write(&sound, format!("{recorded} from {offset_ms}")).unwrap();
+            Ok(Voice {
+                sound,
+                duration_ms: if recorded == "silence" { 0 } else { 150_000 },
+            })
+        })
+    }
+
+    fn narrate<'a>(
+        &'a self,
+        _file: &'a FilePath,
+        spoken: &'a SpokenOver,
+        folder: &'a FilePath,
+    ) -> RenderFuture<'a> {
+        Box::pin(async move {
+            let rendered = folder.join("rendered.mp4");
+            let voice = std::fs::read_to_string(&spoken.voice).unwrap();
+            let words: Vec<String> = spoken
+                .words
+                .iter()
+                .map(|word| format!("{}@{}", word.text, word.from_ms))
+                .collect();
+            let told = format!("{voice}: {} for {}", words.join(" "), spoken.duration_ms);
+            std::fs::write(&rendered, told).unwrap();
             Ok(rendered)
         })
     }
@@ -806,5 +845,82 @@ async fn a_preview_is_made_of_its_part_and_uploaded() {
         [Report::Done {
             outcome: Outcome::Rendered
         }]
+    );
+}
+
+/// Work to lay a take over the first minute of a registered video.
+fn narrate_work(worker: &Worker) -> Work {
+    let (_, work) = registered(worker, "en", 0);
+    let Work::Transcribe {
+        source_id,
+        content_hash,
+        ..
+    } = work
+    else {
+        unreachable!("it is work to transcribe");
+    };
+    Work::Narrate {
+        source_id,
+        content_hash,
+        render_id: Uuid::new_v4(),
+        take_id: Uuid::new_v4(),
+        narrated: Narrated {
+            from_ms: 0,
+            to_ms: 60_000,
+            framing: Framing::Wide,
+            original_sound: false,
+            offset_ms: 120,
+            script: "Zero 1\nTwo".to_owned(),
+            language: "en".to_owned(),
+            brand: "Aeriasong".to_owned(),
+        },
+    }
+}
+
+#[tokio::test]
+async fn a_take_is_laid_over_its_part_and_lasts_until_the_last_word() {
+    let fake = Fake {
+        clip: b"the take".to_vec(),
+        ..Fake::default()
+    };
+    let (fake, worker) = start(fake, READY).await;
+    let work = narrate_work(&worker);
+    fake.lock().unwrap().work = Some(work);
+
+    worker.work_once().await.unwrap();
+
+    let fake = fake.lock().unwrap();
+    let told = String::from_utf8(fake.shorts[0].clone()).unwrap();
+    // Heard are "0", "1" and "2", a minute apart.
+    assert_eq!(
+        told,
+        "the take from 120: Zero@0 1@60000 Two@120000 for 121200"
+    );
+    assert_eq!(
+        fake.reports,
+        [Report::Done {
+            outcome: Outcome::Rendered
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_take_nobody_is_heard_in_makes_no_video() {
+    let fake = Fake {
+        clip: b"silence".to_vec(),
+        ..Fake::default()
+    };
+    let (fake, worker) = start(fake, READY).await;
+    let work = narrate_work(&worker);
+    fake.lock().unwrap().work = Some(work);
+
+    worker.work_once().await.unwrap();
+
+    let fake = fake.lock().unwrap();
+    assert_eq!(fake.shorts, [] as [Vec<u8>; 0]);
+    assert!(
+        matches!(&fake.reports[..], [Report::Failed { reason }] if reason.starts_with("Nobody")),
+        "{:?}",
+        fake.reports
     );
 }

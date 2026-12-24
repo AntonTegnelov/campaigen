@@ -5,37 +5,67 @@ use std::fmt::Write as _;
 
 use campaigen_worker_api::Word;
 
-/// How long a caption is at most, unless a word alone is longer. More would
-/// not fit on one line of an upright picture.
-const LINE_CHARS: usize = 20;
+/// What a picture with subtitles is shaped like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Shape {
+    /// 1080 by 1920.
+    Upright,
+    /// 1920 by 1080.
+    Wide,
+}
 
-/// How large the letters are, on a picture 1920 high.
-const FONT_SIZE: usize = 80;
+impl Shape {
+    /// How long a caption is at most, unless a word alone is longer. More
+    /// would not fit on one line.
+    fn line_chars(self) -> usize {
+        match self {
+            Self::Upright => 20,
+            Self::Wide => 42,
+        }
+    }
+
+    /// How large the letters are.
+    fn font_size(self) -> usize {
+        match self {
+            Self::Upright => 80,
+            Self::Wide => 64,
+        }
+    }
+
+    /// What the styles are measured against, and how captions look: white
+    /// with a black edge. On an upright picture they are below the middle
+    /// and above where the platforms put a video's title and buttons.
+    fn header(self) -> String {
+        let (width, height, above) = match self {
+            Self::Upright => (1080, 1920, 480),
+            Self::Wide => (1920, 1080, 80),
+        };
+        let size = self.font_size();
+        format!(
+            "\
+[Script Info]
+ScriptType: v4.00+
+PlayResX: {width}
+PlayResY: {height}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Said,Arial,{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,6,0,2,60,60,{above},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"
+        )
+    }
+}
 
 /// A pause this long ends a caption.
 const PAUSE_MS: u64 = 700;
 
 /// How long a caption stays after its last word, when no other follows.
 const LINGER_MS: u64 = 400;
-
-/// What the styles are measured against, and how captions look: white with a
-/// black edge, below the middle and above where the platforms put a video's
-/// title and buttons.
-const HEADER: &str = "\
-[Script Info]
-ScriptType: v4.00+
-PlayResX: 1080
-PlayResY: 1920
-WrapStyle: 0
-ScaledBorderAndShadow: yes
-
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Said,Arial,80,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,6,0,2,60,60,480,1
-
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-";
 
 /// Words shown together, in milliseconds from the start of the short.
 #[derive(Debug, PartialEq, Eq)]
@@ -47,17 +77,20 @@ struct Caption {
 
 /// The subtitles of the part of a video from `from_ms` to `to_ms`, in which
 /// `words` are said in order; none when nothing is said.
-pub(crate) fn ass(words: &[Word], from_ms: u64, to_ms: u64) -> Option<String> {
-    let captions = captions(words, from_ms, to_ms);
+pub(crate) fn ass(words: &[Word], from_ms: u64, to_ms: u64, shape: Shape) -> Option<String> {
+    let captions = captions(words, from_ms, to_ms, shape.line_chars());
     if captions.is_empty() {
         return None;
     }
-    let mut file = HEADER.to_owned();
+    let mut file = shape.header();
     for caption in captions {
         let letters = caption.text.chars().count();
         // A long word is made smaller, so it fits on the line too.
-        let size = if letters > LINE_CHARS {
-            format!("{{\\fs{}}}", FONT_SIZE * LINE_CHARS / letters)
+        let size = if letters > shape.line_chars() {
+            format!(
+                "{{\\fs{}}}",
+                shape.font_size() * shape.line_chars() / letters
+            )
         } else {
             String::new()
         };
@@ -76,7 +109,7 @@ pub(crate) fn ass(words: &[Word], from_ms: u64, to_ms: u64) -> Option<String> {
 /// The words in captions of a line at most. A sentence's end and a pause
 /// end a caption, which stays until the next one or a little after its last
 /// word.
-fn captions(words: &[Word], from_ms: u64, to_ms: u64) -> Vec<Caption> {
+fn captions(words: &[Word], from_ms: u64, to_ms: u64, line_chars: usize) -> Vec<Caption> {
     let mut captions: Vec<Caption> = Vec::new();
     for word in words {
         let starts = word.from_ms.saturating_sub(from_ms);
@@ -84,7 +117,7 @@ fn captions(words: &[Word], from_ms: u64, to_ms: u64) -> Vec<Caption> {
         if let Some(last) = captions.last_mut()
             && starts < last.to_ms + PAUSE_MS
             && !last.text.ends_with(['.', '?', '!', '…'])
-            && last.text.chars().count() + 1 + word.text.chars().count() <= LINE_CHARS
+            && last.text.chars().count() + 1 + word.text.chars().count() <= line_chars
         {
             last.text.push(' ');
             last.text.push_str(&word.text);
@@ -146,7 +179,7 @@ mod tests {
     }
 
     fn shown(words: &[(u64, &str)]) -> Vec<(u64, u64, String)> {
-        captions(&said(words), 10_000, 20_000)
+        captions(&said(words), 10_000, 20_000, 20)
             .into_iter()
             .map(|caption| (caption.from_ms, caption.to_ms, caption.text))
             .collect()
@@ -184,7 +217,13 @@ mod tests {
 
     #[test]
     fn what_is_said_is_never_read_as_formatting() {
-        let file = ass(&said(&[(10_000, "{\\b0}one\nDialogue:")]), 10_000, 20_000).unwrap();
+        let file = ass(
+            &said(&[(10_000, "{\\b0}one\nDialogue:")]),
+            10_000,
+            20_000,
+            Shape::Upright,
+        )
+        .unwrap();
 
         let last = file.lines().last().unwrap();
         assert_eq!(

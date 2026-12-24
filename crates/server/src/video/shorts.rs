@@ -34,12 +34,16 @@ pub struct ShortAcceptance {
     pub accepted: bool,
 }
 
-/// The finished short of a cut.
+/// The finished short of a cut, or the narrated video of a narration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct VideoShort {
     pub id: Uuid,
     pub crop_at: Option<i32>,
+    /// Whether it is wide in place of upright.
+    pub wide: bool,
+    /// Whether the video's own sound is heard beneath a narration.
+    pub original_sound: bool,
     #[ts(type = "number")]
     pub size_bytes: i64,
     pub accepted: bool,
@@ -51,14 +55,16 @@ pub struct VideoShort {
 #[ts(export)]
 pub struct ShortRender {
     pub crop_at: Option<i32>,
+    pub wide: bool,
+    pub original_sound: bool,
     /// Why rendering it failed; null while the worker renders it, or will
     /// when it runs.
     pub failure: Option<String>,
 }
 
-/// What a cut was and is rendered as.
+/// What a cut or a narration was and is rendered as.
 #[derive(Debug, Default)]
-pub(super) struct CutShorts {
+pub(super) struct Renders {
     pub finished: Option<VideoShort>,
     pub unfinished: Option<ShortRender>,
 }
@@ -78,6 +84,8 @@ pub enum ShortsError {
     NoTranscript,
     #[error("no computer has the video; add it again with campaigen-worker add")]
     NoWorker,
+    #[error("record a take first")]
+    NoTake,
     /// Only an approved cut is rendered.
     #[error("the cut is not approved")]
     NotApproved,
@@ -126,28 +134,7 @@ pub async fn ask(
         return Err(ShortsError::NoTranscript);
     }
     let worker_id = cut.worker_id.ok_or(ShortsError::NoWorker)?;
-    let others = sqlx::query!(
-        r#"select r.accepted_at is not null as "accepted!",
-                  exists (select 1 from worker_jobs j
-                          where j.work->>'kind' = 'render' and j.work->>'render_id' = r.id::text
-                            and j.status in ('waiting', 'claimed')) as "working!"
-           from short_renders r where r.cut_id = $1 for update"#,
-        cut_id
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    if others.iter().any(|other| other.accepted) {
-        return Err(ShortsError::Accepted);
-    }
-    if others.iter().any(|other| other.working) {
-        return Err(ShortsError::AlreadyWorking);
-    }
-    sqlx::query!(
-        "update short_renders set cut_id = null where cut_id = $1 and size_bytes is null",
-        cut_id
-    )
-    .execute(&mut *tx)
-    .await?;
+    make_room(&mut tx, Owner::Cut(cut_id)).await?;
     let render_id = sqlx::query_scalar!(
         "insert into short_renders (organisation_id, cut_id, crop_at) values ($1, $2, $3)
          returning id",
@@ -181,6 +168,48 @@ pub async fn ask(
     Ok(cut.source_id)
 }
 
+/// What a render is of.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Owner {
+    Cut(Uuid),
+    Narration(Uuid),
+}
+
+impl Owner {
+    /// The cut or the narration.
+    fn ids(self) -> (Option<Uuid>, Option<Uuid>) {
+        match self {
+            Self::Cut(id) => (Some(id), None),
+            Self::Narration(id) => (None, Some(id)),
+        }
+    }
+}
+
+/// Drops what failed to render before, for another to be rendered. Not
+/// while one is, or when one was accepted.
+pub(super) async fn make_room(db: &mut PgConnection, owner: Owner) -> Result<(), ShortsError> {
+    let (cut_id, narration_id) = owner.ids();
+    let others = sqlx::query!(
+        r#"select r.accepted_at is not null as "accepted!",
+                  exists (select 1 from worker_jobs j
+                          where j.work->>'kind' in ('render', 'narrate') and j.work->>'render_id' = r.id::text
+                            and j.status in ('waiting', 'claimed')) as "working!"
+           from short_renders r where r.cut_id = $1 or r.narration_id = $2 for update"#,
+        cut_id,
+        narration_id
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    if others.iter().any(|other| other.accepted) {
+        return Err(ShortsError::Accepted);
+    }
+    if others.iter().any(|other| other.working) {
+        return Err(ShortsError::AlreadyWorking);
+    }
+    drop_unfinished(db, owner).await?;
+    Ok(())
+}
+
 /// A stored moment as the worker takes it.
 pub(super) fn moment(ms: i64) -> u64 {
     u64::try_from(ms).expect("a check keeps moments from being negative")
@@ -209,36 +238,42 @@ async fn said_in(
     Ok(words.into_iter().map(|word| word.0).collect())
 }
 
-/// The shorts of a video's cuts, by cut.
+/// What a video's cuts and narrations are rendered as, by cut and narration.
 pub(super) async fn of_source(
     db: &PgPool,
     source_id: Uuid,
-) -> Result<HashMap<Uuid, CutShorts>, sqlx::Error> {
+) -> Result<HashMap<Uuid, Renders>, sqlx::Error> {
     let rows = sqlx::query!(
-        r#"select c.id as cut_id, r.id, r.crop_at, r.size_bytes,
-                  r.accepted_at is not null as "accepted!", j.id as "job?", j.failure
-           from video_cuts c
-           join short_renders r on r.cut_id = c.id
+        r#"select coalesce(r.cut_id, r.narration_id) as "owner_id!", r.id, r.crop_at, r.wide,
+                  r.original_sound, r.size_bytes, r.accepted_at is not null as "accepted!",
+                  j.id as "job?", j.failure as "failure?"
+           from short_renders r
+           left join video_cuts c on c.id = r.cut_id
+           left join narrations n on n.id = r.narration_id
            left join worker_jobs j
-             on j.work->>'kind' = 'render' and j.work->>'render_id' = r.id::text
-           where c.source_id = $1"#,
+             on j.work->>'kind' in ('render', 'narrate') and j.work->>'render_id' = r.id::text
+           where c.source_id = $1 or n.source_id = $1"#,
         source_id
     )
     .fetch_all(db)
     .await?;
-    let mut shorts: HashMap<Uuid, CutShorts> = HashMap::new();
+    let mut shorts: HashMap<Uuid, Renders> = HashMap::new();
     for row in rows {
-        let of_cut = shorts.entry(row.cut_id).or_default();
+        let of_cut = shorts.entry(row.owner_id).or_default();
         if let Some(size_bytes) = row.size_bytes {
             of_cut.finished = Some(VideoShort {
                 id: row.id,
                 crop_at: row.crop_at,
+                wide: row.wide,
+                original_sound: row.original_sound,
                 size_bytes,
                 accepted: row.accepted,
             });
         } else {
             of_cut.unfinished = Some(ShortRender {
                 crop_at: row.crop_at,
+                wide: row.wide,
+                original_sound: row.original_sound,
                 failure: match row.job {
                     Some(_) => row.failure,
                     // A worker's jobs go with it.
@@ -254,7 +289,7 @@ pub(super) async fn of_source(
 /// from a worker that renders one. Returns false, having changed something
 /// that must not be kept, when its short was accepted.
 pub(super) async fn drop_for_cut(db: &mut PgConnection, cut_id: Uuid) -> Result<bool, sqlx::Error> {
-    drop_unfinished(db, cut_id).await?;
+    drop_unfinished(db, Owner::Cut(cut_id)).await?;
     sqlx::query!(
         "update short_renders set cut_id = null where cut_id = $1 and accepted_at is null",
         cut_id
@@ -270,21 +305,27 @@ pub(super) async fn drop_for_cut(db: &mut PgConnection, cut_id: Uuid) -> Result<
     Ok(!accepted)
 }
 
-/// Takes the short that is not finished away from its cut, and its job from
-/// the worker. The job goes first: a worker that uploads locks it first too.
-async fn drop_unfinished(db: &mut PgConnection, cut_id: Uuid) -> Result<(), sqlx::Error> {
+/// Takes the render that is not finished away from what it is of, and its
+/// job from the worker. The job goes first: a worker that uploads locks it
+/// first too.
+async fn drop_unfinished(db: &mut PgConnection, owner: Owner) -> Result<(), sqlx::Error> {
+    let (cut_id, narration_id) = owner.ids();
     sqlx::query!(
         "delete from worker_jobs
-         where work->>'kind' = 'render'
+         where work->>'kind' in ('render', 'narrate')
            and work->>'render_id' in (select id::text from short_renders
-                                      where cut_id = $1 and size_bytes is null)",
-        cut_id
+                                      where (cut_id = $1 or narration_id = $2)
+                                        and size_bytes is null)",
+        cut_id,
+        narration_id
     )
     .execute(&mut *db)
     .await?;
     sqlx::query!(
-        "update short_renders set cut_id = null where cut_id = $1 and size_bytes is null",
-        cut_id
+        "update short_renders set cut_id = null, narration_id = null
+         where (cut_id = $1 or narration_id = $2) and size_bytes is null",
+        cut_id,
+        narration_id
     )
     .execute(db)
     .await?;
@@ -315,9 +356,10 @@ pub async fn receive(
     }
     store.put(&key(render_id), upload.path()).await?;
     sqlx::query!(
-        "update short_renders set cut_id = null
-         where size_bytes is not null
-           and cut_id = (select cut_id from short_renders where id = $1)",
+        "update short_renders old set cut_id = null, narration_id = null
+         from short_renders new
+         where new.id = $1 and old.size_bytes is not null
+           and (old.cut_id = new.cut_id or old.narration_id = new.narration_id)",
         render_id
     )
     .execute(&mut *tx)
@@ -357,30 +399,47 @@ pub async fn accept(
     acceptance: ShortAcceptance,
 ) -> Result<Uuid, ShortsError> {
     let mut tx = db.begin().await?;
-    let cut_id = sqlx::query_scalar!(
-        r#"select cut_id as "cut_id!" from short_renders
-           where organisation_id = $1 and id = $2 and cut_id is not null"#,
+    let render = sqlx::query!(
+        "select cut_id, narration_id from short_renders
+         where organisation_id = $1 and id = $2 and size_bytes is not null",
         organisation_id,
         id
     )
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(ShortsError::NotFound)?;
+    let owner = render
+        .cut_id
+        .map(Owner::Cut)
+        .or(render.narration_id.map(Owner::Narration))
+        .ok_or(ShortsError::NotFound)?;
     if acceptance.accepted {
-        drop_unfinished(&mut tx, cut_id).await?;
+        drop_unfinished(&mut tx, owner).await?;
     }
-    let source_id = sqlx::query_scalar!(
-        "update short_renders r
+    // Locked only now, after the job of the other one, as a worker that
+    // uploads does. That one may have taken this one's place meanwhile.
+    let changed = sqlx::query!(
+        "update short_renders
          set accepted_by = $2, accepted_at = case when $2::uuid is null then null else now() end
-         from video_cuts c
-         where r.id = $1 and r.size_bytes is not null and c.id = r.cut_id
-         returning c.source_id",
+         where id = $1 and num_nonnulls(cut_id, narration_id) = 1",
         id,
         acceptance.accepted.then_some(user_id)
     )
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(ShortsError::NotFound)?;
+    .execute(&mut *tx)
+    .await?;
+    if changed.rows_affected() == 0 {
+        return Err(ShortsError::NotFound);
+    }
+    let source_id = sqlx::query_scalar!(
+        r#"select coalesce(c.source_id, n.source_id) as "source_id!"
+           from short_renders r
+           left join video_cuts c on c.id = r.cut_id
+           left join narrations n on n.id = r.narration_id
+           where r.id = $1"#,
+        id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(source_id)
 }
@@ -395,7 +454,7 @@ pub async fn open(
 ) -> Result<Object, ShortsError> {
     let id = sqlx::query_scalar!(
         "select id from short_renders
-         where organisation_id = $1 and id = $2 and cut_id is not null
+         where organisation_id = $1 and id = $2 and num_nonnulls(cut_id, narration_id) = 1
            and size_bytes is not null",
         organisation_id,
         id
@@ -410,9 +469,11 @@ pub async fn open(
 /// returns how many.
 pub async fn delete_dropped(db: &PgPool, store: &dyn ObjectStore) -> Result<usize, sqlx::Error> {
     // Also those without a size: an upload may have been cut short.
-    let dropped = sqlx::query_scalar!("select id from short_renders where cut_id is null")
-        .fetch_all(db)
-        .await?;
+    let dropped = sqlx::query_scalar!(
+        "select id from short_renders where num_nonnulls(cut_id, narration_id) = 0"
+    )
+    .fetch_all(db)
+    .await?;
     let gone = delete_files(store, dropped.into_iter().map(|id| (id, key(id)))).await;
     sqlx::query!("delete from short_renders where id = any($1)", &gone)
         .execute(db)

@@ -2,6 +2,8 @@
 //! member's machine, claims one job at a time, says that it still works on
 //! it, and ends it as done or failed.
 
+pub mod alignment;
+
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -76,6 +78,15 @@ pub enum Work {
         brand: String,
         from_ms: u64,
     },
+    /// Lay a take of a narration, fetched from [`take_path`], over its part
+    /// of a video and upload it as a short. Ends as [`Outcome::Rendered`].
+    Narrate {
+        source_id: Uuid,
+        content_hash: String,
+        render_id: Uuid,
+        take_id: Uuid,
+        narrated: Narrated,
+    },
     /// Make a part of a video small and silent, and upload it to
     /// [`preview_path`]. Ends as [`Outcome::Rendered`].
     Preview {
@@ -102,6 +113,46 @@ pub enum Work {
 #[must_use]
 pub fn clip_path(claim_id: Uuid) -> String {
     format!("/api/worker/v1/claims/{claim_id}/clip")
+}
+
+/// Where the take of a job to narrate is fetched, as the browser recorded
+/// it. Answers as [`report_path`] does when the claim is lost.
+#[must_use]
+pub fn take_path(claim_id: Uuid) -> String {
+    format!("/api/worker/v1/claims/{claim_id}/take")
+}
+
+/// How a picture is framed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Framing {
+    /// Upright, all of it over a blurred copy of itself.
+    Whole,
+    /// Upright, only a part of it.
+    Cropped {
+        /// As [`Short::crop_at`].
+        at: u16,
+    },
+    /// 16 to 9.
+    Wide,
+}
+
+/// A part of a video with a person's voice over it, and what they say as
+/// subtitles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Narrated {
+    pub from_ms: u64,
+    pub to_ms: u64,
+    pub framing: Framing,
+    /// Whether the video's own sound is heard low beneath the voice.
+    pub original_sound: bool,
+    /// How far into the take the part starts.
+    pub offset_ms: u64,
+    /// The lines that were read.
+    pub script: String,
+    /// As in [`Work::Transcribe`], and so is `brand`.
+    pub language: String,
+    pub brand: String,
 }
 
 /// A part of a video as an upright video with subtitles.

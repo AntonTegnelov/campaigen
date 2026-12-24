@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use campaigen_worker_api::{
     CLAIM_PATH, ClaimedJob, NewSource, RegisteredSource, Rejection, Report, SOURCES_PATH,
-    clip_path, report_path,
+    report_path,
 };
 use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use reqwest::{RequestBuilder, Response, StatusCode};
@@ -85,18 +85,18 @@ impl Server {
         Ok(())
     }
 
-    /// Fetches the clip a claimed job is to go through, into `file`.
-    pub(crate) async fn fetch_clip(&self, claim_id: Uuid, file: &Path) -> Result<(), ServerError> {
-        let request = self
-            .http
-            .get(self.url(&clip_path(claim_id)))
-            .timeout(FILE_TIMEOUT);
-        let mut clip = self.send(request).await?;
+    /// Fetches what a claimed job works on from `path` into `file`.
+    pub(crate) async fn fetch(&self, path: &str, file: &Path) -> Result<(), ServerError> {
+        let request = self.http.get(self.url(path)).timeout(FILE_TIMEOUT);
+        let mut fetched = self.send(request).await?;
         let unwritable = |error: std::io::Error| {
-            ServerError::Rejected(kept_here("the clip could not be written", &error))
+            ServerError::Rejected(kept_here(
+                "what the server sent could not be written",
+                &error,
+            ))
         };
         let mut file = File::create(file).await.map_err(unwritable)?;
-        while let Some(piece) = clip
+        while let Some(piece) = fetched
             .chunk()
             .await
             .map_err(|error| ServerError::Unreachable(error.to_string()))?

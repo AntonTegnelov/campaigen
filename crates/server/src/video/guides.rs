@@ -3,6 +3,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use campaigen_worker_api::alignment::corrected;
 use campaigen_worker_api::{MAX_GUIDE_BYTES, SpokenLine, Word, Work};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
@@ -10,7 +11,6 @@ use sqlx::{PgConnection, PgPool};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::corrections::corrected;
 use super::narrations;
 use super::transcripts::Language;
 

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id from short_renders where cut_id is null",
+  "query": "select id from short_renders where num_nonnulls(cut_id, narration_id) = 0",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "f466e1a5d5d60fc24a5a3354f51eb5fd7a9c7b5d29b976757dfcfece9d838645"
+  "hash": "b2b25a6ec8be8c3266205b37133c902b72f23768b8797b2b37deea87e5746130"
 }

@@ -17,9 +17,10 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use campaigen_worker_api::alignment::corrected;
 use campaigen_worker_api::{
-    ClaimedJob, MAX_GUIDE_BYTES, MAX_PREVIEW_BYTES, MAX_SHORT_BYTES, NewSource, Outcome, Part,
-    REPORT_PERIOD, Report, StillAt, Work, preview_path, short_path,
+    ClaimedJob, MAX_GUIDE_BYTES, MAX_PREVIEW_BYTES, MAX_SHORT_BYTES, Narrated, NewSource, Outcome,
+    Part, REPORT_PERIOD, Report, StillAt, Work, clip_path, preview_path, short_path, take_path,
 };
 use uuid::Uuid;
 
@@ -27,7 +28,7 @@ use library::{Library, LibraryError};
 use media::MediaError;
 use programs::{ScratchFolder, kept_here};
 use server::{Server, ServerError};
-use shorts::Renderer;
+use shorts::{Renderer, SpokenOver};
 use speak::{Speaker, Spoken};
 use stills::StillTaker;
 use tools::Tools;
@@ -43,6 +44,9 @@ const REPORT_ATTEMPTS: u32 = 6;
 
 /// How far apart the still frames of a clip are.
 const FRAME_EVERY_MS: u64 = 10_000;
+
+/// How long a narrated video goes on after the last word.
+const AFTER_SPEECH_MS: u64 = 700;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AddError {
@@ -256,11 +260,21 @@ impl Worker {
                 short,
             } => {
                 let file = self.video(*source_id, content_hash).await?;
-                let name = format!("{}-{render_id}", std::process::id());
-                let folder = ScratchFolder::make(&self.scratch, &name)?;
+                let folder = self.folder(*render_id)?;
                 let rendered = self.renderer.render(&file, short, folder.path()).await?;
                 let to = (short_path(job.claim_id), MAX_SHORT_BYTES);
                 self.upload(&rendered, to).await?;
+                Ok(Outcome::Rendered)
+            }
+            Work::Narrate {
+                source_id,
+                content_hash,
+                render_id,
+                narrated,
+                ..
+            } => {
+                let file = self.video(*source_id, content_hash).await?;
+                self.narrate(job, *render_id, &file, narrated).await?;
                 Ok(Outcome::Rendered)
             }
             Work::Preview {
@@ -271,8 +285,7 @@ impl Worker {
                 to_ms,
             } => {
                 let file = self.video(*source_id, content_hash).await?;
-                let name = format!("{}-{preview_id}", std::process::id());
-                let folder = ScratchFolder::make(&self.scratch, &name)?;
+                let folder = self.folder(*preview_id)?;
                 let part = Stretch {
                     from_ms: *from_ms,
                     to_ms: *to_ms,
@@ -288,8 +301,7 @@ impl Worker {
                 brand,
                 lines,
             } => {
-                let name = format!("{}-{narration_id}", std::process::id());
-                let folder = ScratchFolder::make(&self.scratch, &name)?;
+                let folder = self.folder(*narration_id)?;
                 let spoken = self.speaker.speak(lines, language, folder.path()).await?;
                 self.send_spoken(job, spoken, language, brand).await?;
                 Ok(Outcome::Spoken)
@@ -347,10 +359,10 @@ impl Worker {
         (language, brand): (&str, &str),
         from_ms: u64,
     ) -> Result<(), Stopped> {
-        let name = format!("{}-{clip_id}", std::process::id());
-        let folder = ScratchFolder::make(&self.scratch, &name)?;
+        let folder = self.folder(clip_id)?;
         let file = folder.path().join("clip.mp4");
-        surely(async || self.server.fetch_clip(job.claim_id, &file).await)
+        let path = clip_path(job.claim_id);
+        surely(async || self.server.fetch(&path, &file).await)
             .await
             .map_err(Stopped::sending)?;
         let media = media::probe(&self.ffprobe, &file)
@@ -369,6 +381,62 @@ impl Worker {
             self.hear(job, &mut listening, stretch).await?;
         }
         Ok(())
+    }
+
+    /// Fetches a take, lays it over its part of a video and uploads that.
+    async fn narrate(
+        &self,
+        job: &ClaimedJob,
+        render_id: Uuid,
+        file: &Path,
+        narrated: &Narrated,
+    ) -> Result<(), Stopped> {
+        let folder = self.folder(render_id)?;
+        let folder = folder.path();
+        let take = folder.join("take");
+        let path = take_path(job.claim_id);
+        surely(async || self.server.fetch(&path, &take).await)
+            .await
+            .map_err(Stopped::sending)?;
+        let voice = self
+            .renderer
+            .voice(&take, narrated.offset_ms, folder)
+            .await?;
+        let all = Stretch {
+            from_ms: 0,
+            to_ms: voice.duration_ms,
+        };
+        let heard = transcribe::hear_stretch(
+            self.transcriber.as_ref(),
+            &voice.sound,
+            all,
+            voice.duration_ms,
+            &narrated.language,
+            &narrated.brand,
+        )
+        .await?;
+        let Some(last) = heard.words.last() else {
+            return Err(Stopped::Failed(
+                "Nobody is heard in the take. Listen to it, and record another.".to_owned(),
+            ));
+        };
+        let spoken_until = last.to_ms + AFTER_SPEECH_MS;
+        let script: Vec<&str> = narrated.script.split_whitespace().collect();
+        let part = Stretch {
+            from_ms: narrated.from_ms,
+            to_ms: narrated.to_ms,
+        };
+        let spoken = SpokenOver {
+            part,
+            framing: narrated.framing,
+            original_sound: narrated.original_sound,
+            voice: voice.sound,
+            words: corrected(&heard.words, &script),
+            duration_ms: spoken_until.max(part.to_ms - part.from_ms),
+        };
+        let rendered = self.renderer.narrate(file, &spoken, folder).await?;
+        let to = (short_path(job.claim_id), MAX_SHORT_BYTES);
+        self.upload(&rendered, to).await
     }
 
     async fn send_stills(
@@ -490,6 +558,11 @@ impl Worker {
         })
         .await
         .map_err(Stopped::sending)
+    }
+
+    /// A folder for what is made for the clip, narration or render `id`.
+    fn folder(&self, id: Uuid) -> Result<ScratchFolder, String> {
+        ScratchFolder::make(&self.scratch, &format!("{}-{id}", std::process::id()))
     }
 
     /// Where the video is, once it is certain to be the one registered.

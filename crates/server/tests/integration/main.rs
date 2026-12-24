@@ -30,6 +30,7 @@ mod inbox;
 mod mail;
 mod mail_connection;
 mod money;
+mod narrated;
 mod narrations;
 mod outbound;
 mod phases_groups;

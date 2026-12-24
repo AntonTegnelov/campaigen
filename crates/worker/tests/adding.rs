@@ -12,11 +12,12 @@ use axum::{Json, Router};
 use campaigen_worker::library::Library;
 use campaigen_worker::media::{self, MediaError};
 use campaigen_worker::server::{Server, ServerError};
-use campaigen_worker::shorts::{FfmpegRenderer, Renderer};
+use campaigen_worker::shorts::{FfmpegRenderer, Renderer, SpokenOver};
 use campaigen_worker::stills::{FfmpegStills, StillTaker};
+use campaigen_worker::transcribe::Stretch;
 use campaigen_worker::{AddError, add};
 use campaigen_worker_api::{
-    FrameRate, NewSource, RegisteredSource, Rejection, SOURCES_PATH, Short, Word,
+    FrameRate, Framing, NewSource, RegisteredSource, Rejection, SOURCES_PATH, Short, Word,
 };
 use uuid::Uuid;
 
@@ -369,4 +370,145 @@ async fn a_short_is_upright_framed_as_asked_and_subtitled_while_words_are_said()
         .unwrap();
     let across = shades(&whole, "3", "1080:20:0:950");
     assert!(across[10] < 60 && across[1070] > 130);
+}
+
+#[tokio::test]
+async fn a_narrated_video_is_wide_or_upright_and_holds_its_last_picture_for_the_voice() {
+    let computer = Computer::new().await;
+    let video = computer.folder.join("grey.mp4");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "color=0x606060:size=640x360:rate=10:duration=4",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=duration=4",
+        video.to_str().unwrap(),
+    ]);
+    // As a browser records: half a second before the part, then the voice.
+    let take = computer.folder.join("take.webm");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=300:duration=3.5",
+        "-c:a",
+        "libopus",
+        take.to_str().unwrap(),
+    ]);
+    let renderer = FfmpegRenderer {
+        ffmpeg: "ffmpeg".into(),
+    };
+
+    let voice = renderer.voice(&take, 500, &computer.folder).await.unwrap();
+    let mut spoken = SpokenOver {
+        part: Stretch {
+            from_ms: 1_000,
+            to_ms: 3_000,
+        },
+        framing: Framing::Wide,
+        original_sound: true,
+        voice: voice.sound,
+        words: vec![Word {
+            text: "Hello".to_owned(),
+            from_ms: 500,
+            to_ms: 3_000,
+        }],
+        duration_ms: 3_700,
+    };
+    let wide = renderer
+        .narrate(&video, &spoken, &computer.folder)
+        .await
+        .unwrap();
+    let probed = media::probe(Path::new("ffprobe"), &wide).await.unwrap();
+    // After the part's two seconds, with the subtitle and without.
+    let lightest = |at: &str| *shades(&wide, at, "1920:120:0:880").iter().max().unwrap();
+
+    assert!(voice.duration_ms.abs_diff(3_000) < 100);
+    assert_eq!((probed.width, probed.height), (1920, 1080));
+    assert!(probed.duration_ms.abs_diff(3_700) < 150, "{probed:?}");
+    assert!(probed.has_sound);
+    assert!(lightest("2.5") > 230);
+    assert!((80..120).contains(&lightest("3.5")));
+
+    spoken.framing = Framing::Whole;
+    spoken.original_sound = false;
+    let upright = renderer
+        .narrate(&video, &spoken, &computer.folder)
+        .await
+        .unwrap();
+    let probed = media::probe(Path::new("ffprobe"), &upright).await.unwrap();
+    assert_eq!((probed.width, probed.height), (1080, 1920));
+}
+
+/// How loud a channel of a video is at most in half a second from `at`.
+fn loudest(video: &Path, at: &str, channel: &str) -> u16 {
+    let read = Command::new("ffmpeg")
+        .args(["-v", "error", "-ss", at, "-t", "0.5", "-i"])
+        .arg(video)
+        .args(["-af", &format!("pan=mono|c0={channel}")])
+        .args(["-f", "s16le", "pipe:1"])
+        .output()
+        .unwrap();
+    assert!(read.status.success() && !read.stdout.is_empty());
+    read.stdout
+        .as_chunks()
+        .0
+        .iter()
+        .map(|sample| i16::from_le_bytes(*sample).unsigned_abs())
+        .max()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_original_sound_keeps_its_place_and_its_sides_beneath_the_voice() {
+    let computer = Computer::new().await;
+    let video = computer.folder.join("late.mp4");
+    // On the left only, from the second second on.
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "color=0x606060:size=640x360:rate=10:duration=4",
+        "-itsoffset",
+        "2",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=duration=2,pan=stereo|c0=4*c0|c1=0*c0",
+        video.to_str().unwrap(),
+    ]);
+    let voice = computer.folder.join("silent.wav");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=sample_rate=48000:channel_layout=mono:duration=4",
+        voice.to_str().unwrap(),
+    ]);
+    let renderer = FfmpegRenderer {
+        ffmpeg: "ffmpeg".into(),
+    };
+    let spoken = SpokenOver {
+        part: Stretch {
+            from_ms: 0,
+            to_ms: 4_000,
+        },
+        framing: Framing::Wide,
+        original_sound: true,
+        voice,
+        words: Vec::new(),
+        duration_ms: 4_000,
+    };
+
+    let narrated = renderer
+        .narrate(&video, &spoken, &computer.folder)
+        .await
+        .unwrap();
+
+    assert!(loudest(&narrated, "1", "c0") < 100);
+    assert!(loudest(&narrated, "3", "c0") > 500);
+    assert!(loudest(&narrated, "3", "c1") < 100);
 }
