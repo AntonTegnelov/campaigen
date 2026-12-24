@@ -1,5 +1,7 @@
 name: CI
 
+# These jobs run on our own machine, without root: system packages (a C
+# toolchain, ffmpeg, Postgres) are installed there beforehand.
 on:
   push:
     branches: [develop, main]
@@ -14,43 +16,42 @@ concurrency:
 
 jobs:
   server:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: campaigen
-          POSTGRES_PASSWORD: campaigen
-          POSTGRES_DB: campaigen
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    runs-on: [self-hosted, home]
+    # The first build has no cache, and the machine's disk is shared.
+    timeout-minutes: 60
     env:
-      DATABASE_URL: postgres://campaigen:campaigen@localhost/campaigen
       RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      # The worker's tests read real videos, which ffmpeg makes.
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
+        with:
+          # The runner keeps its home folder; without this, the action
+          # deletes the rustup that mise put there.
+          cache-bin: "false"
       - run: cargo fmt --all --check
-      - run: sqlx migrate run --source crates/server/migrations
-      - run: cargo clippy --locked --all-targets
       # The tests regenerate the API types; starting from an empty folder
       # also catches files of types that no longer exist.
       - run: rm -rf web/src/lib/api/generated
-      - run: cargo test --locked
+      # pg_virtualenv starts a Postgres for this one command, reachable only
+      # from the machine itself, on a free port, and deletes it afterwards.
+      - name: Migrations, clippy, tests and query cache
+        run: |
+          pg_virtualenv -t sh -euc '
+            export DATABASE_URL="postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE"
+            set -x
+            sqlx migrate run --source crates/server/migrations
+            cargo clippy --locked --all-targets
+            cargo test --locked
+            cargo sqlx prepare --workspace -- --locked --all-targets
+          '
       - name: Generated API types are committed and current
         run: test -z "$(git status --porcelain -- web/src/lib/api/generated)"
       - name: Query cache is committed and current
-        run: |
-          cargo sqlx prepare --workspace -- --locked --all-targets
-          test -z "$(git status --porcelain -- .sqlx)"
+        run: test -z "$(git status --porcelain -- .sqlx)"
 
   web:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, home]
     timeout-minutes: 15
     defaults:
       run:

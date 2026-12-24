@@ -229,7 +229,7 @@ Each phase ends deployed and in use.
 
 - Stack: Rust server and video worker, SvelteKit web app as a PWA.
 - Hosting: Fly.io, Neon Postgres, Cloudflare R2.
-- No license file: the code is all rights reserved.
+- No license file: the code is all rights reserved for now. It may be open sourced later.
 - The campaign date is set inside Campaigen when known; development does not depend on it, so the phases keep the order above.
 
 ## Open decisions
