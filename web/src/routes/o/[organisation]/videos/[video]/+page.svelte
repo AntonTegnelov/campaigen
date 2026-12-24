@@ -134,10 +134,11 @@
 				? `on ${video.worker}`
 				: 'on a computer whose worker was removed'}
 		</p>
+		<!-- The id from the address: video.id changes with every load, which would close open forms. -->
 		{#if video.transcript?.state.kind === 'finished'}
 			<VideoCuts
 				organisationId={organisation.id}
-				videoId={video.id}
+				videoId={params.video}
 				durationMs={video.duration_ms}
 				wide={video.width * 16 > video.height * 9}
 				oncorrected={showCorrected}
@@ -145,7 +146,7 @@
 		{/if}
 		<VideoNarrations
 			organisationId={organisation.id}
-			videoId={video.id}
+			videoId={params.video}
 			durationMs={video.duration_ms}
 		/>
 		<section>
