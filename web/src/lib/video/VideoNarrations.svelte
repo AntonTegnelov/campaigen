@@ -8,7 +8,8 @@
 		deleteNarration,
 		deleteTake,
 		getNarrations,
-		updateNarration
+		updateNarration,
+		type RecordedTake
 	} from '#lib/api/client.ts';
 	import type { Narration } from '#lib/api/generated/Narration.ts';
 	import type { NarrationInput } from '#lib/api/generated/NarrationInput.ts';
@@ -31,6 +32,8 @@
 	/** The narration whose form is open, or 'new'. */
 	let editing: string | null = $state(null);
 	let busy = $state(false);
+	/** The narration with a recording that is not saved yet, which has to stay on the page. */
+	let holding: string | null = $state(null);
 	let error: string | null = $state(null);
 
 	/** Shows what `action` answers, or its error, unless another video is shown by then. */
@@ -84,9 +87,9 @@
 	}
 
 	/** Saves a take through the recorder, which keeps it if saving fails. */
-	async function saveTake(narration: Narration, sound: Blob, offsetMs: number) {
+	async function saveTake(narration: Narration, take: RecordedTake) {
 		const shown = videoId;
-		const answer = await addTake(organisationId, narration.id, sound, offsetMs);
+		const answer = await addTake(organisationId, narration.id, take);
 		if (shown === videoId) {
 			narrations = answer;
 		}
@@ -112,7 +115,10 @@
 			lines={narration.guide.lines}
 			takes={narration.takes}
 			{busy}
-			onrecorded={(sound: Blob, offsetMs: number) => saveTake(narration, sound, offsetMs)}
+			onrecorded={(take: RecordedTake) => saveTake(narration, take)}
+			onhold={(holds: boolean) => {
+				holding = holds ? narration.id : null;
+			}}
 			onchoose={(take: NarrationTake) => {
 				void attempt(() => chooseTake(organisationId, take.id));
 			}}
@@ -188,7 +194,7 @@
 						<NarrationGuide
 							{organisationId}
 							{narration}
-							{busy}
+							busy={busy || holding === narration.id}
 							onask={(language: string) => {
 								void attempt(() => askForGuide(organisationId, narration.id, { language }));
 							}}
@@ -198,14 +204,14 @@
 						<div class="actions">
 							<button
 								type="button"
-								disabled={busy}
+								disabled={busy || holding === narration.id}
 								onclick={() => {
 									editing = narration.id;
 								}}>Edit</button
 							>
 							<button
 								type="button"
-								disabled={busy}
+								disabled={busy || holding === narration.id}
 								onclick={() => {
 									remove(narration);
 								}}>Delete</button

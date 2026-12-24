@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::narrations;
 use super::uploads::{Format, ReceiveError, delete_files, take_in};
 use crate::storage::{Object, ObjectStore, Part, StoreError};
+use crate::text::Body;
 
 /// How large a take is at most: five minutes at any rate a browser records
 /// speech with, and much room.
@@ -44,6 +45,8 @@ pub enum TakesError {
     NotFound,
     #[error("the video starts at most ten seconds into a take")]
     InvalidOffset,
+    #[error("a take is sent with its script and then its sound")]
+    Incomplete,
     #[error(transparent)]
     Receive(#[from] ReceiveError),
     #[error(transparent)]
@@ -56,9 +59,14 @@ fn key(id: Uuid) -> String {
     format!("takes/{id}")
 }
 
-/// A script as it is said, whatever blank lines it is written with.
+/// A script as it is said, whatever spaces and blank lines it is written
+/// with.
 fn as_said(script: &str) -> String {
-    narrations::lines(script).collect::<Vec<_>>().join("\n")
+    let words = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+    narrations::lines(script)
+        .map(words)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The takes of a narration with the script it has now, latest first.
@@ -93,50 +101,75 @@ pub(super) async fn of_narration(
         .collect())
 }
 
-/// Keeps a take of a narration that `user_id` recorded, whose video started
-/// `offset_ms` into it; returns the narration's video. The first take is
-/// used until another is chosen.
+/// What a browser says about a take it recorded.
+#[derive(Debug, Clone)]
+pub struct NewTake {
+    /// How far into it the video started.
+    pub offset_ms: i32,
+    /// The lines that were shown to be said.
+    pub script: Body,
+}
+
+/// Keeps a take of a narration that `user_id` recorded; returns the
+/// narration's video. The first take is used until another is chosen.
 pub async fn add(
     db: &PgPool,
     store: &dyn ObjectStore,
     scratch: &Path,
     (organisation_id, narration_id, user_id): (Uuid, Uuid, Uuid),
-    offset_ms: i32,
+    take: &NewTake,
     upload: impl AsyncRead + Unpin,
 ) -> Result<Uuid, TakesError> {
-    if !(0..=MAX_OFFSET_MS).contains(&offset_ms) {
+    if !(0..=MAX_OFFSET_MS).contains(&take.offset_ms) {
         return Err(TakesError::InvalidOffset);
     }
     // Asked first, so nothing is taken in for a narration there is not.
-    source_of(db, organisation_id, narration_id).await?;
-    let upload = take_in(scratch, upload, MAX_TAKE_BYTES).await?;
-    let mut tx = db.begin().await?;
-    let narration = sqlx::query!(
-        "select source_id, script from narrations
-         where organisation_id = $1 and id = $2 for no key update",
+    let source_id = sqlx::query_scalar!(
+        "select source_id from narrations where organisation_id = $1 and id = $2",
         organisation_id,
         narration_id
     )
-    .fetch_optional(&mut *tx)
+    .fetch_optional(db)
     .await?
     .ok_or(TakesError::NotFound)?;
+    let upload = take_in(scratch, upload, MAX_TAKE_BYTES).await?;
+    // There before its file is, so a file that is not followed by the rest
+    // is found and deleted.
     let id = sqlx::query_scalar!(
         "insert into narration_takes
-             (organisation_id, narration_id, offset_ms, format, size_bytes, script, recorded_by)
-         values ($1, $2, $3, $4, $5, $6, $7) returning id",
+             (organisation_id, offset_ms, format, size_bytes, script, recorded_by)
+         values ($1, $2, $3, $4, $5, $6) returning id",
         organisation_id,
-        narration_id,
-        offset_ms,
+        take.offset_ms,
         match upload.format {
             Format::Mp4 => "mp4",
             Format::WebM => "webm",
         },
         upload.size_bytes,
-        as_said(&narration.script),
+        as_said(take.script.as_str()),
         user_id
     )
-    .fetch_one(&mut *tx)
+    .fetch_one(db)
     .await?;
+    store.put(&key(id), upload.path()).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query!(
+        "select id from narrations where id = $1 for no key update",
+        narration_id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(TakesError::NotFound)?;
+    let kept = sqlx::query!(
+        "update narration_takes set narration_id = $2 where id = $1",
+        id,
+        narration_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    if kept.rows_affected() == 0 {
+        return Err(TakesError::NotFound);
+    }
     sqlx::query!(
         "update narrations set take_id = $2 where id = $1 and take_id is null",
         narration_id,
@@ -144,24 +177,8 @@ pub async fn add(
     )
     .execute(&mut *tx)
     .await?;
-    store.put(&key(id), upload.path()).await?;
     tx.commit().await?;
-    Ok(narration.source_id)
-}
-
-async fn source_of(
-    db: &PgPool,
-    organisation_id: Uuid,
-    narration_id: Uuid,
-) -> Result<Uuid, TakesError> {
-    sqlx::query_scalar!(
-        "select source_id from narrations where organisation_id = $1 and id = $2",
-        organisation_id,
-        narration_id
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(TakesError::NotFound)
+    Ok(source_id)
 }
 
 /// Uses a take from now on; returns the narration's video.

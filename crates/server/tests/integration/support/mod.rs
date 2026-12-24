@@ -308,15 +308,24 @@ impl Member {
         answer(self.app.router.clone().oneshot(request).await.unwrap()).await
     }
 
-    /// Posts a file as a browser does what it recorded.
-    pub async fn upload(&self, uri: &str, file: &[u8]) -> Response {
+    /// Posts a form of fields as a browser sends them.
+    pub async fn submit(&self, uri: &str, fields: &[(&str, &[u8])]) -> Response {
+        let mut form = Vec::new();
+        for (name, value) in fields {
+            form.extend_from_slice(b"--edge\r\nContent-Disposition: form-data; name=\"");
+            form.extend_from_slice(name.as_bytes());
+            form.extend_from_slice(b"\"\r\n\r\n");
+            form.extend_from_slice(value);
+            form.extend_from_slice(b"\r\n");
+        }
+        form.extend_from_slice(b"--edge--\r\n");
         let request = Request::post(uri)
             .header(
                 header::COOKIE,
                 format!("campaigen_session={}", self.session),
             )
-            .header(header::CONTENT_TYPE, "audio/webm")
-            .body(Body::from(file.to_vec()))
+            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=edge")
+            .body(Body::from(form))
             .unwrap();
         answer(self.app.router.clone().oneshot(request).await.unwrap()).await
     }

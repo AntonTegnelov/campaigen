@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 anthropic = { version = "0.3.0", default-features = false, features = ["rustls"] }
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["multipart"] }
 axum-extra = { version = "0.12.6", features = ["cookie"] }
 base64 = "0.23.1"
 campaigen-worker-api = { path = "../worker-api" }

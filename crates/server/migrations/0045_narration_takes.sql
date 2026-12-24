@@ -18,8 +18,8 @@ create index worker_jobs_preview on worker_jobs ((work->>'preview_id'))
     where work->>'kind' = 'preview';
 
 -- A person saying a narration, as their browser recorded it. Its file is in
--- the object store; a deleted one belongs to no narration until its file is
--- deleted too.
+-- the object store; one that is being saved or was deleted belongs to no
+-- narration, and is deleted with its file.
 create table narration_takes (
     id uuid primary key default gen_random_uuid(),
     organisation_id uuid not null references organisations on delete cascade,

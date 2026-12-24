@@ -40,11 +40,17 @@ impl Narrated {
     }
 
     async fn record(&self, offset_ms: i32, file: &[u8]) -> Response {
+        self.record_of("We made Aeriasong.\nIt is out now.", offset_ms, file)
+            .await
+    }
+
+    async fn record_of(&self, script: &str, offset_ms: i32, file: &[u8]) -> Response {
         let path = format!(
             "{}/narrations/{}/takes?offset_ms={offset_ms}",
             self.studio.parabel, self.narration
         );
-        self.studio.member.upload(&path, file).await
+        let fields: [(&str, &[u8]); 2] = [("script", script.as_bytes()), ("sound", file)];
+        self.studio.member.submit(&path, &fields).await
     }
 
     fn store(&self) -> LocalDirectory {
@@ -161,12 +167,35 @@ async fn a_take_of_a_script_that_changed_says_so(db: PgPool) {
     narrated.record(0, WEBM).await;
 
     let spaced = narrated
-        .change(script("We made Aeriasong.\n\nIt is out now."))
+        .change(script("We  made Aeriasong.\n\nIt is out now."))
         .await;
     let changed = narrated.change(script("We made a game.")).await;
 
     assert_eq!(spaced.body[0]["takes"][0]["outdated"], false);
     assert_eq!(changed.body[0]["takes"][0]["outdated"], true);
+}
+
+#[sqlx::test]
+async fn a_take_is_of_the_script_it_was_read_from_even_if_that_changed_meanwhile(db: PgPool) {
+    let narrated = Narrated::new(&db).await;
+    narrated.change(script("We made a game.")).await;
+
+    let late = narrated.record(0, WEBM).await;
+    let now = narrated.record_of("We made a game.", 0, WEBM).await;
+
+    assert_eq!(late.body[0]["takes"][0]["outdated"], true);
+    assert_eq!(now.body[0]["takes"][0]["outdated"], false);
+}
+
+#[sqlx::test]
+async fn a_take_of_two_megabytes_and_more_is_kept(db: PgPool) {
+    let narrated = Narrated::new(&db).await;
+    let mut long = WEBM.to_vec();
+    long.resize(5_000_000, 7);
+
+    let kept = narrated.record(0, &long).await;
+
+    assert_eq!(kept.status, StatusCode::CREATED, "{}", kept.body);
 }
 
 #[sqlx::test]
@@ -196,7 +225,14 @@ async fn what_no_browser_recorded_is_refused(db: PgPool) {
     let empty = narrated.record(0, b"").await;
     let late = narrated.record(10_001, WEBM).await;
 
-    for refused in [page, empty, late] {
+    let path = format!(
+        "{}/narrations/{}/takes?offset_ms=0",
+        narrated.studio.parabel, narrated.narration
+    );
+    let unsaid = narrated.studio.member.submit(&path, &[("sound", WEBM)]);
+    let unsaid = unsaid.await;
+
+    for refused in [page, empty, late, unsaid] {
         assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
     }
     assert_eq!(narrated.files("takes"), 0);
@@ -212,7 +248,10 @@ async fn another_organisation_reaches_no_take_or_preview(db: PgPool) {
     let one = format!("{norclin}/narration-takes/{}", id(&take));
 
     let recorded = stranger
-        .upload(&format!("{narration}/takes?offset_ms=0"), WEBM)
+        .submit(
+            &format!("{narration}/takes?offset_ms=0"),
+            &[("script", b"Mine."), ("sound", WEBM)],
+        )
         .await;
     let mut answers = vec![recorded];
     for (method, path) in [

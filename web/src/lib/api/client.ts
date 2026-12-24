@@ -924,21 +924,27 @@ export function previewUrl(organisationId: string, previewId: string): string {
 	return organisationPath(organisationId, `/narration-previews/${previewId}`);
 }
 
-/**
- * Saves a recording of a narration whose video started `offsetMs` into it; returns the video's
- * narrations.
- */
+export interface RecordedTake {
+	sound: Blob;
+	/** How far into the sound the video started. */
+	offsetMs: number;
+	/** The lines that were shown to be said. */
+	script: string;
+}
+
+/** Saves a recording of a narration; returns the video's narrations. */
 export async function addTake(
 	organisationId: string,
 	narrationId: string,
-	sound: Blob,
-	offsetMs: number
+	take: RecordedTake
 ): Promise<Narration[]> {
-	const path = `/narrations/${narrationId}/takes?offset_ms=${String(offsetMs)}`;
+	const form = new FormData();
+	form.append('script', take.script);
+	form.append('sound', take.sound);
+	const path = `/narrations/${narrationId}/takes?offset_ms=${String(take.offsetMs)}`;
 	const response = await send(organisationPath(organisationId, path), {
 		method: 'POST',
-		headers: { 'content-type': sound.type },
-		body: sound
+		body: form
 	});
 	return (await response.json()) as Narration[];
 }

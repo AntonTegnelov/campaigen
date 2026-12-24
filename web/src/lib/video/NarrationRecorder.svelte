@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { previewUrl, takeUrl } from '#lib/api/client.ts';
+	import { previewUrl, takeUrl, type RecordedTake } from '#lib/api/client.ts';
 	import type { GuideLine } from '#lib/api/generated/GuideLine.ts';
 	import type { NarrationTake } from '#lib/api/generated/NarrationTake.ts';
 	import { formatDateTime } from '#lib/contacts.ts';
@@ -14,8 +14,10 @@
 		lines: GuideLine[];
 		takes: NarrationTake[];
 		busy: boolean;
-		/** Saves a recording whose video started so far into it; fails when it is not saved. */
-		onrecorded: (sound: Blob, offsetMs: number) => Promise<void>;
+		/** Saves a recording; fails when it is not saved. */
+		onrecorded: (take: RecordedTake) => Promise<void>;
+		/** Told whether there is a recording that would be lost with this component. */
+		onhold: (holds: boolean) => void;
 		onchoose: (take: NarrationTake) => void;
 		ondelete: (take: NarrationTake) => void;
 	}
@@ -28,6 +30,7 @@
 		takes,
 		busy,
 		onrecorded,
+		onhold,
 		onchoose,
 		ondelete
 	}: Props = $props();
@@ -37,14 +40,15 @@
 
 	type Doing =
 		| { kind: 'nothing' }
-		| { kind: 'counting'; left: number }
+		/** Down to the start; from null while the picture is loaded. */
+		| { kind: 'counting'; left: number | null }
 		| { kind: 'recording' }
 		| { kind: 'saving' }
 		| { kind: 'playing'; takeId: string };
 
 	let doing: Doing = $state({ kind: 'nothing' });
 	/** A recording that could not be saved yet. */
-	let unsaved: { sound: Blob; offsetMs: number } | null = $state(null);
+	let unsaved: RecordedTake | null = $state.raw(null);
 	let atMs: number | null = $state(null);
 	let error: string | null = $state(null);
 	let video: HTMLVideoElement | null = $state(null);
@@ -65,21 +69,35 @@
 		return cause instanceof Error ? cause.message : String(cause);
 	}
 
-	/** Follows the clock from now on until `end` is due or something else goes on. */
-	function follow(still: () => boolean, end: () => void) {
+	/** Lights the words by the clock from now on, as long as `still` holds. */
+	function light(still: () => boolean) {
 		const startedAt = performance.now();
 		const step = () => {
-			if (!still()) {
-				return;
-			}
-			atMs = performance.now() - startedAt;
-			if (atMs >= endMs) {
-				end();
-			} else {
+			if (still()) {
+				atMs = performance.now() - startedAt;
 				requestAnimationFrame(step);
 			}
 		};
 		step();
+	}
+
+	/** Loads all of the picture, so it neither starts late nor stalls. */
+	async function loadPicture(shown: HTMLVideoElement) {
+		if (shown.src.startsWith('blob:')) {
+			return;
+		}
+		const response = await fetch(previewUrl(organisationId, previewId));
+		if (!response.ok) {
+			throw new Error('the picture could not be loaded');
+		}
+		const picture = URL.createObjectURL(await response.blob());
+		await new Promise((resolve, reject) => {
+			shown.oncanplaythrough = resolve;
+			shown.onerror = () => {
+				reject(new Error('the picture cannot be played'));
+			};
+			shown.src = picture;
+		});
 	}
 
 	function rest() {
@@ -89,12 +107,12 @@
 		abandon = () => undefined;
 	}
 
-	async function save(sound: Blob, offsetMs: number) {
+	async function save(take: RecordedTake) {
 		doing = { kind: 'saving' };
-		unsaved = { sound, offsetMs };
+		unsaved = take;
 		error = null;
 		try {
-			await onrecorded(sound, offsetMs);
+			await onrecorded(take);
 			unsaved = null;
 		} catch (cause) {
 			error = `The take is not saved yet: ${message(cause)}`;
@@ -111,7 +129,7 @@
 				track.stop();
 			});
 		};
-		doing = { kind: 'counting', left: 3 };
+		doing = { kind: 'counting', left: null };
 		abandon = () => {
 			attempt.abandoned = true;
 			release();
@@ -123,11 +141,16 @@
 			microphone = await navigator.mediaDevices.getUserMedia({
 				audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
 			});
+			if (!video) {
+				return;
+			}
+			const shown = video;
+			await loadPicture(shown);
 			for (let left = 3; left > 0 && !attempt.abandoned; left--) {
 				doing = { kind: 'counting', left };
 				await new Promise((resolve) => setTimeout(resolve, 1000));
 			}
-			if (attempt.abandoned || !video) {
+			if (attempt.abandoned) {
 				release();
 				return;
 			}
@@ -137,6 +160,7 @@
 			const recording = new MediaRecorder(microphone, { mimeType, audioBitsPerSecond: 128_000 });
 			recorder = recording;
 			const pieces: Blob[] = [];
+			const script = lines.map((line) => line.words.map((word) => word.text).join(' ')).join('\n');
 			let offsetMs = 0;
 			recording.ondataavailable = (event) => {
 				pieces.push(event.data);
@@ -145,7 +169,7 @@
 				release();
 				recorder = null;
 				if (!attempt.abandoned) {
-					void save(new Blob(pieces, { type: recording.mimeType }), offsetMs);
+					void save({ sound: new Blob(pieces, { type: recording.mimeType }), offsetMs, script });
 				}
 			};
 			const started = new Promise<number>((resolve) => {
@@ -153,13 +177,18 @@
 					resolve(performance.now());
 				};
 			});
-			video.currentTime = 0;
+			shown.currentTime = 0;
 			recording.start();
-			doing = { kind: 'recording' };
 			const startedAt = await started;
-			await video.play();
+			await shown.play();
 			offsetMs = Math.round(performance.now() - startedAt);
-			follow(() => recorder === recording, stop);
+			// By a timer, which also runs while the page is hidden.
+			const end = setTimeout(stop, endMs);
+			recording.addEventListener('stop', () => {
+				clearTimeout(end);
+			});
+			doing = { kind: 'recording' };
+			light(() => recorder === recording);
 		} catch (cause) {
 			if (!attempt.abandoned) {
 				abandon();
@@ -187,7 +216,7 @@
 			sound.pause();
 			rest();
 		};
-		const end = abandon;
+		sound.onended = abandon;
 		try {
 			await sound.play();
 			// The picture starts as far into the take as it did when it was recorded.
@@ -195,19 +224,26 @@
 				if (listening.on && video) {
 					video.currentTime = 0;
 					void video.play();
-					follow(() => listening.on, end);
 				}
 			}, take.offset_ms);
 		} catch (cause) {
 			if (listening.on) {
-				end();
+				abandon();
 				error = message(cause);
 			}
 		}
 	}
 
+	$effect(() => {
+		onhold(unsaved !== null || !['nothing', 'playing'].includes(doing.kind));
+	});
+
 	$effect(() => () => {
 		abandon();
+		onhold(false);
+		if (video?.src.startsWith('blob:')) {
+			URL.revokeObjectURL(video.src);
+		}
 	});
 </script>
 
@@ -220,7 +256,7 @@
 		preload="auto"
 	></video>
 	{#if doing.kind === 'counting'}
-		<div class="count" role="status">{doing.left}</div>
+		<div class="count" role="status">{doing.left ?? 'Loading'}</div>
 	{/if}
 	{#if doing.kind === 'recording' || doing.kind === 'counting'}
 		<div class="script">
@@ -248,7 +284,7 @@
 			type="button"
 			class="primary"
 			onclick={() => {
-				void save(kept.sound, kept.offsetMs);
+				void save(kept);
 			}}>Save the take</button
 		>
 		<button

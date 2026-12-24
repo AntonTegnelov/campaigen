@@ -395,7 +395,7 @@ impl From<TakesError> for AppError {
     fn from(error: TakesError) -> Self {
         match error {
             TakesError::NotFound => Self::NotFound,
-            TakesError::InvalidOffset => Self::Invalid(error.to_string()),
+            TakesError::InvalidOffset | TakesError::Incomplete => Self::Invalid(error.to_string()),
             TakesError::Receive(error) => error.into(),
             TakesError::Store(error) => Self::Store(error),
             TakesError::Database(error) => Self::Database(error),
