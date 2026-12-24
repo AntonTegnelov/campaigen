@@ -28,7 +28,7 @@ use server::{Server, ServerError};
 use shorts::Renderer;
 use stills::StillTaker;
 use tools::Tools;
-use transcribe::Transcriber;
+use transcribe::{Heard, Stretch, Transcriber};
 
 /// How long the worker waits before it asks for a job again when there was
 /// none, or when the server could not be reached.
@@ -37,6 +37,9 @@ const ASK_AGAIN_AFTER: Duration = Duration::from_secs(10);
 /// How many times something done is reported before the job is given up; the
 /// server then hands it out again.
 const REPORT_ATTEMPTS: u32 = 6;
+
+/// How far apart the still frames of a clip are.
+const FRAME_EVERY_MS: u64 = 10_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AddError {
@@ -98,8 +101,28 @@ pub struct Worker {
     pub transcriber: Box<dyn Transcriber>,
     pub stills: Box<dyn StillTaker>,
     pub renderer: Box<dyn Renderer>,
-    /// Where a short is kept until it is uploaded.
+    pub ffprobe: PathBuf,
+    /// Where a short is kept until it is uploaded, and a clip while it is
+    /// gone through.
     pub scratch: PathBuf,
+}
+
+/// A video that is listened to, stretch by stretch.
+struct Listening<'a> {
+    file: PathBuf,
+    duration_ms: u64,
+    has_sound: bool,
+    /// `auto` until some of it was heard.
+    language: String,
+    brand: &'a str,
+    /// Where the next stretch starts.
+    from_ms: u64,
+}
+
+impl Listening<'_> {
+    fn next_stretch(&self) -> Option<Stretch> {
+        transcribe::next_stretch(self.from_ms, self.duration_ms)
+    }
 }
 
 /// Why a job ended without an outcome.
@@ -190,37 +213,47 @@ impl Worker {
                 brand,
                 from_ms,
             } => {
-                let file = self.video(*source_id, content_hash).await?;
-                let mut from_ms = *from_ms;
-                let mut language = language.clone();
-                while let Some(stretch) = transcribe::next_stretch(from_ms, *duration_ms) {
-                    let heard = transcribe::hear_stretch(
-                        self.transcriber.as_ref(),
-                        &file,
-                        stretch,
-                        *duration_ms,
-                        &language,
-                        brand,
-                    )
-                    .await?;
-                    // Settled by the first words, so music or a quote later on
-                    // does not turn the rest into another language.
-                    let settled = (!heard.words.is_empty()).then_some(heard.language);
-                    if language == "auto"
-                        && let Some(settled) = &settled
-                    {
-                        language.clone_from(settled);
-                    }
-                    let part = Part::Said {
-                        from_ms: stretch.from_ms,
-                        to_ms: stretch.to_ms,
-                        language: settled,
-                        words: heard.words,
-                    };
-                    self.send_part(job, part).await?;
-                    from_ms = stretch.to_ms;
+                let mut listening = Listening {
+                    file: self.video(*source_id, content_hash).await?,
+                    duration_ms: *duration_ms,
+                    has_sound: true,
+                    language: language.clone(),
+                    brand,
+                    from_ms: *from_ms,
+                };
+                while let Some(stretch) = listening.next_stretch() {
+                    self.hear(job, &mut listening, stretch).await?;
                 }
                 Ok(Outcome::Transcribed)
+            }
+            Work::ReadClip {
+                clip_id,
+                language,
+                brand,
+                from_ms,
+            } => {
+                let name = format!("{}-{clip_id}", std::process::id());
+                let folder = ScratchFolder::make(&self.scratch, &name)?;
+                let file = folder.path().join("clip.mp4");
+                surely(async || self.server.fetch_clip(job.claim_id, &file).await)
+                    .await
+                    .map_err(Stopped::sending)?;
+                let media = media::probe(&self.ffprobe, &file)
+                    .await
+                    .map_err(|error| kept_here("the clip cannot be read", &error))?;
+                let mut listening = Listening {
+                    file,
+                    duration_ms: media.duration_ms,
+                    has_sound: media.has_sound,
+                    language: language.clone(),
+                    brand,
+                    from_ms: *from_ms,
+                };
+                while let Some(stretch) = listening.next_stretch() {
+                    self.send_frames(job, &listening.file, stretch).await?;
+                    self.hear(job, &mut listening, stretch).await?;
+                }
+                Ok(Outcome::ClipRead)
             }
             Work::Stills {
                 source_id,
@@ -262,6 +295,77 @@ impl Worker {
                 self.upload(job, &rendered).await?;
                 Ok(Outcome::Rendered)
             }
+        }
+    }
+
+    /// Sends what is said in the next stretch of what is listened to.
+    async fn hear(
+        &self,
+        job: &ClaimedJob,
+        listening: &mut Listening<'_>,
+        stretch: Stretch,
+    ) -> Result<(), Stopped> {
+        let heard = if listening.has_sound {
+            transcribe::hear_stretch(
+                self.transcriber.as_ref(),
+                &listening.file,
+                stretch,
+                listening.duration_ms,
+                &listening.language,
+                listening.brand,
+            )
+            .await?
+        } else {
+            Heard {
+                words: Vec::new(),
+                language: listening.language.clone(),
+            }
+        };
+        // Settled by the first words, so music or a quote later on does not
+        // turn the rest into another language.
+        let settled = (!heard.words.is_empty()).then_some(heard.language);
+        if listening.language == "auto"
+            && let Some(settled) = &settled
+        {
+            listening.language.clone_from(settled);
+        }
+        let part = Part::Said {
+            from_ms: stretch.from_ms,
+            to_ms: stretch.to_ms,
+            language: settled,
+            words: heard.words,
+        };
+        self.send_part(job, part).await?;
+        listening.from_ms = stretch.to_ms;
+        Ok(())
+    }
+
+    /// Sends a still frame every [`FRAME_EVERY_MS`] of a stretch. A moment
+    /// that gives none is passed over, unless none does.
+    async fn send_frames(
+        &self,
+        job: &ClaimedJob,
+        file: &Path,
+        stretch: Stretch,
+    ) -> Result<(), Stopped> {
+        let mut sent = false;
+        let mut failure = None;
+        let mut at_ms = stretch.from_ms;
+        while at_ms < stretch.to_ms {
+            match self.stills.take(file, at_ms).await {
+                Ok(jpeg) => {
+                    let jpeg_base64 = STANDARD.encode(jpeg);
+                    self.send_part(job, Part::Frame { at_ms, jpeg_base64 })
+                        .await?;
+                    sent = true;
+                }
+                Err(reason) => failure = Some(reason),
+            }
+            at_ms += FRAME_EVERY_MS;
+        }
+        match failure {
+            Some(reason) if !sent => Err(Stopped::Failed(reason)),
+            _ => Ok(()),
         }
     }
 

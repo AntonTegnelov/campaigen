@@ -289,6 +289,15 @@ impl Member {
         (status, of, String::from_utf8_lossy(&body).into_owned())
     }
 
+    /// Fetches a file with a worker's token.
+    pub async fn fetch_with_token(&self, token: &str, uri: &str) -> Response {
+        let request = Request::get(uri)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        answer(self.app.router.clone().oneshot(request).await.unwrap()).await
+    }
+
     /// Uploads a file with a worker's token.
     pub async fn upload_with_token(&self, token: &str, uri: &str, file: Vec<u8>) -> Response {
         let request = Request::put(uri)

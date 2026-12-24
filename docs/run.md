@@ -75,7 +75,7 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 Phase 8 of [plan.md](plan.md), video cut-downs, split into pull-request-sized tasks. Take them from the top.
 
-1. **VOD review by the agent.** For terms that minutes cannot check, such as "showed the store page", the kept clip's transcript and sampled frames are checked by the planning agent against the contract's terms, and its finding is proposed for a member to confirm. Kept clips are in the object store, so any of the organisation's workers can transcribe one.
+1. **Clips checked against the terms.** For terms that minutes cannot check, such as "showed the store page", a member has a kept clip checked on the contract's page: a worker goes through it, and then Claude, behind a trait of its own, reads its transcript and frames a window at a time against the contract's terms and the deliverable, and says what it saw or heard and when. A second question over all windows gives one finding per term (met, not seen, or unclear, with the moments). A member confirms the findings into the deliverable's evidence or dismisses them. Only the frames a finding points at are kept.
 
 When the queue is empty, splitting the next phase of `plan.md` into tasks here is the next task, and the run continues.
 

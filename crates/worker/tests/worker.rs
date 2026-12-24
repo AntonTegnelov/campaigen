@@ -10,7 +10,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{post, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -35,6 +35,8 @@ struct Fake {
     /// The answers to reports, in order; accepted once they run out.
     answers: VecDeque<StatusCode>,
     reports: Vec<Report>,
+    /// The clip it gives.
+    clip: Vec<u8>,
     /// The shorts uploaded.
     shorts: Vec<Vec<u8>>,
     refuses: bool,
@@ -65,6 +67,11 @@ async fn report(
     fake.answers.pop_front().unwrap_or(StatusCode::NO_CONTENT)
 }
 
+async fn clip(State(fake): State<Shared>, headers: HeaderMap) -> Vec<u8> {
+    assert_eq!(headers["authorization"], "Bearer the-token");
+    fake.lock().unwrap().clip.clone()
+}
+
 async fn upload(
     State(fake): State<Shared>,
     Path(_claim): Path<Uuid>,
@@ -84,6 +91,7 @@ async fn start(fake: Fake, tools: FakeTools) -> (Shared, Worker) {
         .route(CLAIM_PATH, post(claim))
         .route("/api/worker/v1/claims/{claim_id}", post(report))
         .route("/api/worker/v1/claims/{claim_id}/short", put(upload))
+        .route("/api/worker/v1/claims/{claim_id}/clip", get(clip))
         .with_state(Arc::clone(&shared));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -101,6 +109,7 @@ async fn start(fake: Fake, tools: FakeTools) -> (Shared, Worker) {
         transcriber: Box::new(Counting),
         stills: Box::new(Timestamps),
         renderer: Box::new(Naming),
+        ffprobe: "ffprobe".into(),
         scratch: folder(),
     };
     (shared, worker)
@@ -613,4 +622,69 @@ async fn an_upload_that_fails_is_tried_again() {
 
     let fake = fake.lock().unwrap();
     assert_eq!(fake.shorts, [b"1000 to 9000", b"1000 to 9000"]);
+}
+
+/// A video of 25 seconds, with sound or without.
+fn clip_of_25_seconds(with_sound: bool) -> Vec<u8> {
+    let folder = folder();
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("clip.mp4");
+    let mut ffmpeg = std::process::Command::new("ffmpeg");
+    ffmpeg
+        .args(["-v", "error", "-f", "lavfi", "-i"])
+        .arg("testsrc=duration=25:size=320x180:rate=5");
+    if with_sound {
+        ffmpeg.args(["-f", "lavfi", "-i", "sine=duration=25"]);
+    }
+    assert!(ffmpeg.arg(&file).status().unwrap().success());
+    let clip = std::fs::read(&file).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    clip
+}
+
+#[tokio::test]
+async fn a_clip_is_fetched_and_told_in_frames_and_words_also_without_sound() {
+    for (with_sound, spoken) in [(true, vec!["0"]), (false, vec![])] {
+        let (fake, worker) = start(Fake::default(), READY).await;
+        fake.lock().unwrap().clip = clip_of_25_seconds(with_sound);
+        fake.lock().unwrap().work = Some(Work::ReadClip {
+            clip_id: Uuid::new_v4(),
+            language: "auto".to_owned(),
+            brand: "Aeriasong".to_owned(),
+            from_ms: 0,
+        });
+
+        worker.work_once().await.unwrap();
+
+        let reports = fake.lock().unwrap().reports.clone();
+        let (mut frames, mut stretches, mut words) = (Vec::new(), Vec::new(), Vec::new());
+        for report in &reports {
+            match report {
+                Report::Part {
+                    part: Part::Frame { at_ms, .. },
+                } => frames.push(*at_ms),
+                Report::Part {
+                    part:
+                        Part::Said {
+                            from_ms,
+                            to_ms,
+                            words: said,
+                            ..
+                        },
+                } => {
+                    stretches.push((*from_ms, to_ms.div_ceil(1000)));
+                    words.extend(said.iter().map(|word| word.text.clone()));
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(frames, [0, 10_000, 20_000]);
+        assert_eq!(stretches, [(0, 25)]);
+        assert_eq!(words, spoken);
+        let done = Report::Done {
+            outcome: Outcome::ClipRead,
+        };
+        assert_eq!(reports.last(), Some(&done));
+        assert_eq!(std::fs::read_dir(&worker.scratch).unwrap().count(), 0);
+    }
 }

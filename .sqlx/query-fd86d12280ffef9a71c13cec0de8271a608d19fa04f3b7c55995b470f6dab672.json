@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into clip_readings (clip_id) values ($1) on conflict (clip_id) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fd86d12280ffef9a71c13cec0de8271a608d19fa04f3b7c55995b470f6dab672"
+}

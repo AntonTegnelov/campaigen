@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select r.done_ms, r.language, coalesce(b.name, '') as \"brand!\"\n           from clip_readings r\n           join evidence_clips c on c.id = r.clip_id\n           left join deliverables d on d.id = c.deliverable_id\n           left join contracts o on o.id = d.contract_id\n           left join campaign_groups g on g.id = o.group_id\n           left join campaigns p on p.id = g.campaign_id\n           left join brands b on b.id = p.brand_id\n           where r.clip_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "done_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "clip_readings",
+            "name": "done_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "language",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clip_readings",
+            "name": "language"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "brand!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "d7f866e0ca8d885a604b5f6809c7061266a7cb693fdcfd51493f91ff3b4ed4d1"
+}

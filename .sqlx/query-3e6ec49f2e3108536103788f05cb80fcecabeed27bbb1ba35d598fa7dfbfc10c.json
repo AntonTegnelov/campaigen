@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update clip_readings set finished_at = now() where clip_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3e6ec49f2e3108536103788f05cb80fcecabeed27bbb1ba35d598fa7dfbfc10c"
+}

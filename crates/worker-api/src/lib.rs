@@ -66,6 +66,23 @@ pub enum Work {
         render_id: Uuid,
         short: Short,
     },
+    /// Fetch a clip from [`clip_path`], and tell what is said in it and
+    /// shown every few seconds: its [`Part::Frame`]s before the
+    /// [`Part::Said`] of the same stretch, from `from_ms` to its end.
+    ReadClip {
+        clip_id: Uuid,
+        /// As in [`Work::Transcribe`], and so is `brand`.
+        language: String,
+        brand: String,
+        from_ms: u64,
+    },
+}
+
+/// Where the clip of a job to go through it is fetched, as an MP4 file.
+/// Answers as [`report_path`] does when the claim is lost.
+#[must_use]
+pub fn clip_path(claim_id: Uuid) -> String {
+    format!("/api/worker/v1/claims/{claim_id}/clip")
 }
 
 /// A part of a video as an upright video with subtitles.
@@ -133,6 +150,8 @@ pub enum Outcome {
     StillsTaken,
     /// The short was uploaded.
     Rendered,
+    /// Every part of a clip was sent.
+    ClipRead,
 }
 
 /// A part of a job that takes long.
@@ -149,6 +168,8 @@ pub enum Part {
     },
     /// A still frame, as a JPEG of at most [`MAX_STILL_BYTES`].
     Still { still: StillAt, jpeg_base64: String },
+    /// What a clip shows at a moment, as a JPEG of the same size at most.
+    Frame { at_ms: u64, jpeg_base64: String },
 }
 
 /// How many characters a [`Word`] has at most.
