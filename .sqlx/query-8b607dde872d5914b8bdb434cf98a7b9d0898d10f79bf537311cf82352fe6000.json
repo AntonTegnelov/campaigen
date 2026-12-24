@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "delete from short_renders where id = $1",
+  "query": "update narration_takes set narration_id = null where id = $1",
   "describe": {
     "columns": [],
     "parameters": {
@@ -10,5 +10,5 @@
     },
     "nullable": []
   },
-  "hash": "090da361ce7fc9103deadbd0ad773a7ce3b011e895a2f1c7b938b6ebdc4f5d1a"
+  "hash": "8b607dde872d5914b8bdb434cf98a7b9d0898d10f79bf537311cf82352fe6000"
 }

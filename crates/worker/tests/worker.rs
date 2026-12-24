@@ -92,6 +92,7 @@ async fn start(fake: Fake, tools: FakeTools) -> (Shared, Worker) {
         .route(CLAIM_PATH, post(claim))
         .route("/api/worker/v1/claims/{claim_id}", post(report))
         .route("/api/worker/v1/claims/{claim_id}/short", put(upload))
+        .route("/api/worker/v1/claims/{claim_id}/preview", put(upload))
         .route("/api/worker/v1/claims/{claim_id}/clip", get(clip))
         .with_state(Arc::clone(&shared));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -136,6 +137,19 @@ impl Renderer for Naming {
             let rendered = folder.join("rendered.mp4");
             std::fs::write(&rendered, format!("{} to {}", short.from_ms, short.to_ms)).unwrap();
             Ok(rendered)
+        })
+    }
+
+    fn preview<'a>(
+        &'a self,
+        _file: &'a FilePath,
+        part: Stretch,
+        folder: &'a FilePath,
+    ) -> RenderFuture<'a> {
+        Box::pin(async move {
+            let small = folder.join("preview.mp4");
+            std::fs::write(&small, format!("small {} to {}", part.from_ms, part.to_ms)).unwrap();
+            Ok(small)
         })
     }
 }
@@ -761,4 +775,36 @@ async fn a_script_is_read_aloud_and_sent_with_what_was_heard_of_it() {
     assert_eq!(heard, ["0", "1"]);
     assert_eq!(*outcome, Outcome::Spoken);
     assert!(std::fs::read_dir(&worker.scratch).unwrap().next().is_none());
+}
+
+#[tokio::test]
+async fn a_preview_is_made_of_its_part_and_uploaded() {
+    let (fake, worker) = start(Fake::default(), READY).await;
+    let (_, work) = registered(&worker, "en", 0);
+    let Work::Transcribe {
+        source_id,
+        content_hash,
+        ..
+    } = work
+    else {
+        unreachable!("it is work to transcribe");
+    };
+    fake.lock().unwrap().work = Some(Work::Preview {
+        source_id,
+        content_hash,
+        preview_id: Uuid::new_v4(),
+        from_ms: 1_000,
+        to_ms: 5_000,
+    });
+
+    worker.work_once().await.unwrap();
+
+    let fake = fake.lock().unwrap();
+    assert_eq!(fake.shorts, [b"small 1000 to 5000"]);
+    assert_eq!(
+        fake.reports,
+        [Report::Done {
+            outcome: Outcome::Rendered
+        }]
+    );
 }

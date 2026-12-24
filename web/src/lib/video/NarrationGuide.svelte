@@ -73,6 +73,7 @@
 	{:else}
 		<button
 			type="button"
+			disabled={busy}
 			onclick={() => {
 				void play();
 			}}>Listen</button

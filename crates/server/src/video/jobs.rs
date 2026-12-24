@@ -9,7 +9,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::workers::CurrentWorker;
-use super::{guides, readings, shorts, stills, transcripts};
+use super::{guides, previews, readings, shorts, stills, transcripts};
 
 /// How many claims in a row may come to nothing before the job fails.
 pub const MAX_FRUITLESS_CLAIMS: i32 = 3;
@@ -111,7 +111,7 @@ pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJ
     let mut work = job.work.0;
     // Some of what there is to do is settled only now.
     match &mut work {
-        Work::CheckTools | Work::Render { .. } | Work::Speak { .. } => {}
+        Work::CheckTools | Work::Render { .. } | Work::Speak { .. } | Work::Preview { .. } => {}
         Work::Transcribe {
             source_id,
             from_ms,
@@ -168,6 +168,11 @@ pub async fn report(
                 | (Work::Stills { .. }, Outcome::StillsTaken) => {}
                 (Work::Render { render_id, .. }, Outcome::Rendered) => {
                     if !shorts::is_finished(&mut tx, *render_id).await? {
+                        return Err(ReportError::InvalidPart);
+                    }
+                }
+                (Work::Preview { preview_id, .. }, Outcome::Rendered) => {
+                    if !previews::is_finished(&mut tx, *preview_id).await? {
                         return Err(ReportError::InvalidPart);
                     }
                 }
@@ -274,6 +279,18 @@ pub(super) async fn rendering(
 ) -> Result<Uuid, ReportError> {
     match held(db, worker, claim_id).await? {
         Work::Render { render_id, .. } => Ok(render_id),
+        _ => Err(ReportError::NotThisJob),
+    }
+}
+
+/// The preview the claimed job is about, as [`rendering`] tells a render.
+pub(super) async fn previewing(
+    db: &mut PgConnection,
+    worker: CurrentWorker,
+    claim_id: Uuid,
+) -> Result<Uuid, ReportError> {
+    match held(db, worker, claim_id).await? {
+        Work::Preview { preview_id, .. } => Ok(preview_id),
         _ => Err(ReportError::NotThisJob),
     }
 }

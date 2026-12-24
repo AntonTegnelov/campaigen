@@ -25,10 +25,13 @@ use crate::video::cuts::CutsError;
 use crate::video::guides::GuidesError;
 use crate::video::jobs::ReportError;
 use crate::video::narrations::NarrationsError;
+use crate::video::previews::PreviewsError;
 use crate::video::readings::{FetchError, ReadingsError};
-use crate::video::shorts::{ReceiveError, ShortsError};
+use crate::video::shorts::ShortsError;
 use crate::video::sources::SourcesError;
+use crate::video::takes::TakesError;
 use crate::video::transcripts::TranscriptsError;
+use crate::video::uploads::ReceiveError;
 use crate::video::workers::WorkersError;
 
 /// Errors a request handler can end with. Internal details are logged here
@@ -350,7 +353,9 @@ impl From<ShortsError> for AppError {
 impl From<ReceiveError> for AppError {
     fn from(error: ReceiveError) -> Self {
         match error {
-            ReceiveError::NotAnMp4 | ReceiveError::TooLarge => Self::Invalid(error.to_string()),
+            ReceiveError::NotAnMp4 | ReceiveError::UnknownFormat | ReceiveError::TooLarge => {
+                Self::Invalid(error.to_string())
+            }
             // Of use to nobody but a worker that is still there to try again.
             ReceiveError::BrokenOff(_) => Self::Unavailable(error.to_string()),
             ReceiveError::Claim(error) => error.into(),
@@ -370,6 +375,30 @@ impl From<GuidesError> for AppError {
             }
             GuidesError::AlreadyWorking => Self::Conflict("The script is being read already."),
             GuidesError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<PreviewsError> for AppError {
+    fn from(error: PreviewsError) -> Self {
+        match error {
+            PreviewsError::NotFound => Self::NotFound,
+            PreviewsError::NoWorker => Self::Invalid(error.to_string()),
+            PreviewsError::AlreadyWorking => Self::Conflict("The picture is being made already."),
+            PreviewsError::Store(error) => Self::Store(error),
+            PreviewsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<TakesError> for AppError {
+    fn from(error: TakesError) -> Self {
+        match error {
+            TakesError::NotFound => Self::NotFound,
+            TakesError::InvalidOffset | TakesError::Incomplete => Self::Invalid(error.to_string()),
+            TakesError::Receive(error) => error.into(),
+            TakesError::Store(error) => Self::Store(error),
+            TakesError::Database(error) => Self::Database(error),
         }
     }
 }

@@ -8,6 +8,8 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::guides::{self, GuideLine, NarrationGuide};
+use super::previews::{self, NarrationPreview};
+use super::takes::{self, NarrationTake};
 use crate::text::{Body, Name};
 
 /// How long the part a narration is spoken over can be.
@@ -50,6 +52,11 @@ pub struct Narration {
     pub spare_ms: i64,
     /// The script read aloud; null when nobody asked since it changed.
     pub guide: Option<NarrationGuide>,
+    /// The part as a small silent video; null when nobody asked since the
+    /// part changed.
+    pub preview: Option<NarrationPreview>,
+    /// Latest first.
+    pub takes: Vec<NarrationTake>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -119,31 +126,32 @@ pub async fn of_source(
            from narrations n
            left join narration_guides g on g.narration_id = n.id
            left join lateral (select status, failure from worker_jobs
-                              where narration_id = n.id
+                              where narration_id = n.id and work->>'kind' = 'speak'
                               order by created_at desc limit 1) j on true
            where n.source_id = $1 order by n.created_at, n.id"#,
         source_id
     )
     .fetch_all(db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| {
-            let (lines, spoken_ms) = estimate(&row.script);
-            let part_ms = row.to_ms - row.from_ms;
-            let guide = row.language.zip(row.guide_lines.map(|Json(lines)| lines));
-            Narration {
-                guide: guides::state(row.job.as_deref(), row.failure, guide, part_ms),
-                id: row.id,
-                title: row.title,
-                from_ms: row.from_ms,
-                to_ms: row.to_ms,
-                lines,
-                spoken_ms,
-                spare_ms: part_ms - spoken_ms,
-            }
-        })
-        .collect())
+    let mut narrations = Vec::new();
+    for row in rows {
+        let (lines, spoken_ms) = estimate(&row.script);
+        let part_ms = row.to_ms - row.from_ms;
+        let guide = row.language.zip(row.guide_lines.map(|Json(lines)| lines));
+        narrations.push(Narration {
+            guide: guides::state(row.job.as_deref(), row.failure, guide, part_ms),
+            preview: previews::of_narration(&mut *db.acquire().await?, row.id).await?,
+            takes: takes::of_narration(db, row.id, &row.script).await?,
+            id: row.id,
+            title: row.title,
+            from_ms: row.from_ms,
+            to_ms: row.to_ms,
+            lines,
+            spoken_ms,
+            spare_ms: part_ms - spoken_ms,
+        });
+    }
+    Ok(narrations)
 }
 
 /// How long the organisation's video is.
@@ -194,7 +202,7 @@ pub async fn add(
 }
 
 /// Changes a narration; returns its video. A script that changed has to be
-/// read aloud again.
+/// read aloud again, and one over another part needs another preview.
 pub async fn update(
     db: &PgPool,
     organisation_id: Uuid,
@@ -203,7 +211,7 @@ pub async fn update(
 ) -> Result<Uuid, NarrationsError> {
     let mut tx = db.begin().await?;
     let narration = sqlx::query!(
-        "select n.source_id, n.script, s.duration_ms
+        "select n.source_id, n.script, n.from_ms, n.to_ms, s.duration_ms
          from narrations n join video_sources s on s.id = n.source_id
          where n.organisation_id = $1 and n.id = $2
          for no key update of n",
@@ -218,6 +226,9 @@ pub async fn update(
     }
     if !lines(&narration.script).eq(lines(input.script.as_str())) {
         guides::forget(&mut tx, id).await?;
+    }
+    if (input.from_ms, input.to_ms) != (narration.from_ms, narration.to_ms) {
+        previews::forget(&mut tx, id).await?;
     }
     sqlx::query!(
         "update narrations set title = $2, from_ms = $3, to_ms = $4, script = $5 where id = $1",

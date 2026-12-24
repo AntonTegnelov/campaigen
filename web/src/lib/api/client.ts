@@ -914,6 +914,56 @@ export function guideSoundUrl(organisationId: string, narrationId: string): stri
 	return organisationPath(organisationId, `/narrations/${narrationId}/guide`);
 }
 
+/** Has the part a narration is spoken over made small, to record against. */
+export function askForPreview(organisationId: string, narrationId: string): Promise<Narration[]> {
+	return sendJson('POST', organisationPath(organisationId, `/narrations/${narrationId}/preview`));
+}
+
+/** Where a narration's preview is served. */
+export function previewUrl(organisationId: string, previewId: string): string {
+	return organisationPath(organisationId, `/narration-previews/${previewId}`);
+}
+
+export interface RecordedTake {
+	sound: Blob;
+	/** How far into the sound the video started. */
+	offsetMs: number;
+	/** The lines that were shown to be said. */
+	script: string;
+}
+
+/** Saves a recording of a narration; returns the video's narrations. */
+export async function addTake(
+	organisationId: string,
+	narrationId: string,
+	take: RecordedTake
+): Promise<Narration[]> {
+	const form = new FormData();
+	form.append('script', take.script);
+	form.append('sound', take.sound);
+	const path = `/narrations/${narrationId}/takes?offset_ms=${String(take.offsetMs)}`;
+	const response = await send(organisationPath(organisationId, path), {
+		method: 'POST',
+		body: form
+	});
+	return (await response.json()) as Narration[];
+}
+
+/** Where a take is served. */
+export function takeUrl(organisationId: string, takeId: string): string {
+	return organisationPath(organisationId, `/narration-takes/${takeId}`);
+}
+
+/** Uses a take from now on; returns the video's narrations. */
+export function chooseTake(organisationId: string, takeId: string): Promise<Narration[]> {
+	return sendJson('PUT', organisationPath(organisationId, `/narration-takes/${takeId}/choice`));
+}
+
+/** Deletes a take; returns the video's narrations. */
+export function deleteTake(organisationId: string, takeId: string): Promise<Narration[]> {
+	return sendJson('DELETE', organisationPath(organisationId, `/narration-takes/${takeId}`));
+}
+
 /** Deletes a narration; returns the video's narrations. */
 export function deleteNarration(organisationId: string, narrationId: string): Promise<Narration[]> {
 	return sendJson('DELETE', organisationPath(organisationId, `/narrations/${narrationId}`));

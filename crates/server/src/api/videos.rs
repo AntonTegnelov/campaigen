@@ -1,5 +1,8 @@
+use std::path::PathBuf;
+
 use axum::body::Body;
-use axum::extract::{Path, Query, State};
+use axum::extract::multipart::Field;
+use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
@@ -20,12 +23,18 @@ use crate::video::cuts::{self, CutBoard, CutDecision, CutInput, CutsError};
 use crate::video::guides::{self, GuideInput};
 use crate::video::jobs;
 use crate::video::narrations::{self, Narration, NarrationInput};
+use crate::video::previews;
 use crate::video::readings;
 use crate::video::shorts::{self, ShortAcceptance, ShortInput};
 use crate::video::sources::{self, VideoSource};
 use crate::video::stills;
+use crate::video::takes::{self, NewTake, TakesError};
 use crate::video::transcripts::{self, TranscriptInput, TranscriptLine, TranscriptPage};
 use crate::video::workers::{self, AddedWorker, CurrentWorker, WorkerInput, WorkerSummary};
+
+/// How large the form with a take is at most: its sound, which has a limit of
+/// its own, its script and what is around them.
+const MAX_TAKE_FORM_BYTES: usize = 41_000_000;
 
 /// Routes relative to `/api/v1/organisations/{organisation_id}`. Every
 /// change answers with the refreshed workers, videos, or cuts or narrations of
@@ -51,6 +60,14 @@ pub fn router() -> Router<AppState> {
             "/narrations/{id}",
             put(update_narration).delete(delete_narration),
         )
+        .route("/narrations/{id}/preview", post(ask_for_preview))
+        .route("/narration-previews/{id}", get(preview_video))
+        .route(
+            "/narrations/{id}/takes",
+            post(add_take).layer(DefaultBodyLimit::max(MAX_TAKE_FORM_BYTES)),
+        )
+        .route("/narration-takes/{id}", get(take_sound).delete(delete_take))
+        .route("/narration-takes/{id}/choice", put(choose_take))
         .route(
             "/narrations/{id}/guide",
             get(guide_sound).post(ask_for_guide),
@@ -72,6 +89,10 @@ pub fn worker_router() -> Router<AppState> {
         .route(SOURCES_PATH, post(register_source))
         .route("/api/worker/v1/claims/{claim_id}", post(report))
         .route("/api/worker/v1/claims/{claim_id}/short", put(receive_short))
+        .route(
+            "/api/worker/v1/claims/{claim_id}/preview",
+            put(receive_preview),
+        )
         .route("/api/worker/v1/claims/{claim_id}/clip", get(fetch_clip))
 }
 
@@ -135,10 +156,26 @@ async fn receive_short(
     body: Body,
 ) -> Result<StatusCode, AppError> {
     let upload = StreamReader::new(body.into_data_stream().map_err(std::io::Error::other));
-    let scratch = std::env::temp_dir().join("campaigen-shorts");
     let store = state.store.as_ref();
-    shorts::receive(&state.db, store, &scratch, worker, claim_id, upload).await?;
+    shorts::receive(&state.db, store, &uploads_dir(), worker, claim_id, upload).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn receive_preview(
+    State(state): State<AppState>,
+    worker: CurrentWorker,
+    Path(claim_id): Path<Uuid>,
+    body: Body,
+) -> Result<StatusCode, AppError> {
+    let upload = StreamReader::new(body.into_data_stream().map_err(std::io::Error::other));
+    let store = state.store.as_ref();
+    previews::receive(&state.db, store, &uploads_dir(), worker, claim_id, upload).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Where uploads wait until all of them has arrived.
+fn uploads_dir() -> PathBuf {
+    std::env::temp_dir().join("campaigen-uploads")
 }
 
 async fn fetch_clip(
@@ -283,6 +320,111 @@ async fn guide_sound(
     let sound = guides::sound(&state.db, organisation_id, id).await?;
     let fresh = [(header::CACHE_CONTROL, "no-store")];
     Ok((fresh, played("audio/mp4", Object::of(sound, part), part)).into_response())
+}
+
+/// Has a narration's preview made, and answers with the video's narrations.
+async fn ask_for_preview(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Vec<Narration>>, AppError> {
+    let source_id = previews::ask(&state.db, organisation_id, id).await?;
+    Ok(Json(
+        narrations::of_source(&state.db, organisation_id, source_id).await?,
+    ))
+}
+
+async fn preview_video(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let part = asked_part(&headers);
+    let video = previews::open(&state.db, state.store.as_ref(), organisation_id, id, part).await?;
+    Ok(mp4(video, part))
+}
+
+#[derive(Deserialize)]
+struct TakeQuery {
+    /// How much was recorded before the video started.
+    offset_ms: i32,
+}
+
+/// Keeps a recording as a take, and answers with the video's narrations. The
+/// form has the `script` it was read from, and then the `sound`.
+async fn add_take(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    session: CurrentSession,
+    Path(ItemPath { id }): Path<ItemPath>,
+    Query(query): Query<TakeQuery>,
+    mut form: Multipart,
+) -> Result<(StatusCode, Json<Vec<Narration>>), AppError> {
+    let script = next_field(&mut form, "script").await?;
+    let script = script.text().await.map_err(|_| TakesError::Incomplete)?;
+    let take = NewTake {
+        offset_ms: query.offset_ms,
+        script: script.try_into().map_err(|_| TakesError::Incomplete)?,
+    };
+    let sound = next_field(&mut form, "sound").await?;
+    let source_id = takes::add(
+        &state.db,
+        state.store.as_ref(),
+        &uploads_dir(),
+        (organisation_id, id, session.user_id),
+        &take,
+        StreamReader::new(sound.map_err(std::io::Error::other)),
+    )
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(narrations::of_source(&state.db, organisation_id, source_id).await?),
+    ))
+}
+
+/// The next field of a form, which has to have this name.
+async fn next_field<'a>(form: &'a mut Multipart, name: &str) -> Result<Field<'a>, TakesError> {
+    form.next_field()
+        .await
+        .ok()
+        .flatten()
+        .filter(|field| field.name() == Some(name))
+        .ok_or(TakesError::Incomplete)
+}
+
+async fn take_sound(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let part = asked_part(&headers);
+    let store = state.store.as_ref();
+    let (content_type, take) = takes::open(&state.db, store, organisation_id, id, part).await?;
+    Ok(played(content_type, take, part))
+}
+
+async fn choose_take(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Vec<Narration>>, AppError> {
+    let source_id = takes::choose(&state.db, organisation_id, id).await?;
+    Ok(Json(
+        narrations::of_source(&state.db, organisation_id, source_id).await?,
+    ))
+}
+
+async fn delete_take(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<Vec<Narration>>, AppError> {
+    let source_id = takes::delete(&state.db, organisation_id, id).await?;
+    Ok(Json(
+        narrations::of_source(&state.db, organisation_id, source_id).await?,
+    ))
 }
 
 async fn cut_board(

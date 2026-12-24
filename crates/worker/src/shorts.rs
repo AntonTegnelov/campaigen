@@ -9,6 +9,7 @@ use tokio::process::Command;
 
 use crate::programs::{kept_here, run, seconds};
 use crate::subtitles;
+use crate::transcribe::Stretch;
 
 pub type RenderFuture<'a> = Pin<Box<dyn Future<Output = Result<PathBuf, String>> + Send + 'a>>;
 
@@ -18,6 +19,10 @@ pub trait Renderer: Send + Sync {
     /// no place on this computer.
     fn render<'a>(&'a self, file: &'a Path, short: &'a Short, folder: &'a Path)
     -> RenderFuture<'a>;
+
+    /// Makes a part of the video `file` small and silent, as an MP4 file in
+    /// `folder`.
+    fn preview<'a>(&'a self, file: &'a Path, part: Stretch, folder: &'a Path) -> RenderFuture<'a>;
 }
 
 /// Renders with an ffmpeg that has libx264 and libass.
@@ -75,7 +80,33 @@ impl Renderer for FfmpegRenderer {
             Ok(folder.join(OUTPUT))
         })
     }
+
+    fn preview<'a>(&'a self, file: &'a Path, part: Stretch, folder: &'a Path) -> RenderFuture<'a> {
+        Box::pin(async move {
+            let small = folder.join("preview.mp4");
+            run(
+                "ffmpeg",
+                Command::new(&self.ffmpeg)
+                    .args(["-v", "error", "-nostdin", "-y"])
+                    .args(["-ss", &seconds(part.from_ms), "-i"])
+                    .arg(file)
+                    .args(["-t", &seconds(part.to_ms - part.from_ms)])
+                    .args(["-map", "0:V:0", "-an", "-map_metadata", "-1"])
+                    .args(["-vf", PREVIEW, "-fpsmax", "30"])
+                    .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "30"])
+                    .args(["-maxrate", "800k", "-bufsize", "1600k"])
+                    .args(["-movflags", "+faststart"])
+                    .arg(&small),
+            )
+            .await?;
+            Ok(small)
+        })
+    }
 }
+
+/// The filters that make a preview: at most 640 pixels on its longer side.
+const PREVIEW: &str = "scale=iw*sar:ih,setsar=1,\
+     scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p";
 
 /// The filters that make the upright picture, called `[short]`.
 fn picture(crop_at: Option<u16>, with_subtitles: bool) -> String {

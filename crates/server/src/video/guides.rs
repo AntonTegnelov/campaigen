@@ -124,7 +124,8 @@ pub async fn ask(
     let now = sqlx::query!(
         r#"select exists (select 1 from speaking_workers where organisation_id = $1) as "voice!",
                   exists (select 1 from worker_jobs
-                          where narration_id = $2 and status in ('waiting', 'claimed'))
+                          where narration_id = $2 and work->>'kind' = 'speak'
+                            and status in ('waiting', 'claimed'))
                       as "working!""#,
         organisation_id,
         narration_id
@@ -188,7 +189,7 @@ pub(super) fn state(
 /// goes first, so a worker that is just done with it adds none after.
 pub(super) async fn forget(db: &mut PgConnection, narration_id: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "delete from worker_jobs where narration_id = $1",
+        "delete from worker_jobs where narration_id = $1 and work->>'kind' = 'speak'",
         narration_id
     )
     .execute(&mut *db)

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select n.id, n.title, n.from_ms, n.to_ms, n.script, g.language as \"language?\",\n                  g.lines as \"guide_lines?: Json<Vec<GuideLine>>\", j.status as \"job?\",\n                  j.failure as \"failure?\"\n           from narrations n\n           left join narration_guides g on g.narration_id = n.id\n           left join lateral (select status, failure from worker_jobs\n                              where narration_id = n.id\n                              order by created_at desc limit 1) j on true\n           where n.source_id = $1 order by n.created_at, n.id",
+  "query": "select n.id, n.title, n.from_ms, n.to_ms, n.script, g.language as \"language?\",\n                  g.lines as \"guide_lines?: Json<Vec<GuideLine>>\", j.status as \"job?\",\n                  j.failure as \"failure?\"\n           from narrations n\n           left join narration_guides g on g.narration_id = n.id\n           left join lateral (select status, failure from worker_jobs\n                              where narration_id = n.id and work->>'kind' = 'speak'\n                              order by created_at desc limit 1) j on true\n           where n.source_id = $1 order by n.created_at, n.id",
   "describe": {
     "columns": [
       {
@@ -120,5 +120,5 @@
       true
     ]
   },
-  "hash": "1f6d08019e0b5899b5e383d905e4b3c9ad32899d23bc9078d2508fa1c522ddd9"
+  "hash": "f59811c7b58f3f73355663b98c58e2e7ac080cab0b5ff7741f7f12f4ebeda570"
 }

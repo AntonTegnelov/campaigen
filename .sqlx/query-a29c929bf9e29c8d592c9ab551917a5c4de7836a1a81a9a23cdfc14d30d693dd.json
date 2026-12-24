@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select t.id, t.offset_ms, t.script, t.recorded_at, u.email as \"recorded_by?\",\n                  coalesce(n.take_id = t.id, false) as \"chosen!\"\n           from narration_takes t\n           join narrations n on n.id = t.narration_id\n           left join users u on u.id = t.recorded_by\n           where t.narration_id = $1\n           order by t.recorded_at desc, t.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "narration_takes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "offset_ms",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "narration_takes",
+            "name": "offset_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "script",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "narration_takes",
+            "name": "script"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "recorded_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "narration_takes",
+            "name": "recorded_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "recorded_by?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "chosen!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "a29c929bf9e29c8d592c9ab551917a5c4de7836a1a81a9a23cdfc14d30d693dd"
+}
