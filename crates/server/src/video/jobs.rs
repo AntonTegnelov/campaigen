@@ -61,7 +61,8 @@ pub(super) async fn release(db: &mut PgConnection, worker_id: Uuid) -> Result<()
     Ok(())
 }
 
-/// Gives the worker the oldest job it can do: one that waits, or one whose
+/// Gives the worker the oldest job it can do, by the programs it was last
+/// found to have: one that waits, or one whose
 /// worker has been silent for [`SILENCE_LIMIT`]. A worker that starts again
 /// waits that long for its own job too, since another copy of it may still
 /// be working on it.
@@ -86,7 +87,9 @@ pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJ
                heard_at = now(), fruitless_claims = fruitless_claims + 1
            where id = (select id from worker_jobs
                        where organisation_id = $1
-                         and (for_worker_id is null or for_worker_id = $2)
+                         and (for_worker_id = $2
+                              or for_worker_id is null
+                                 and $2 in (select id from equipped_workers))
                          and (status = 'waiting'
                               or status = 'claimed' and heard_at < $3)
                        order by created_at, id

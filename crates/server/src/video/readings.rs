@@ -17,7 +17,9 @@ use crate::storage::{Object, ObjectStore, Part, StoreError};
 pub enum ReadingsError {
     #[error("not found")]
     NotFound,
-    #[error("no computer is there to go through it; add a worker on the Videos page")]
+    #[error(
+        "no computer with every program it takes is there to go through it; see the Videos page"
+    )]
     NoWorker,
     #[error("the clip is being gone through")]
     AlreadyWorking,
@@ -31,24 +33,31 @@ pub enum ReadingsError {
 pub async fn ask(db: &PgPool, organisation_id: Uuid, clip_id: Uuid) -> Result<Uuid, ReadingsError> {
     let mut tx = db.begin().await?;
     let clip = sqlx::query!(
-        r#"select d.contract_id,
-                  exists (select 1 from workers w where w.organisation_id = $1) as "worker!",
-                  exists (select 1 from worker_jobs j
-                          where j.clip_id = c.id and j.status in ('waiting', 'claimed'))
-                      as "working!"
-           from evidence_clips c join deliverables d on d.id = c.deliverable_id
-           where c.organisation_id = $1 and c.id = $2 and c.status = 'kept'
-           for update of c"#,
+        "select d.contract_id
+         from evidence_clips c join deliverables d on d.id = c.deliverable_id
+         where c.organisation_id = $1 and c.id = $2 and c.status = 'kept'
+         for update of c",
         organisation_id,
         clip_id
     )
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(ReadingsError::NotFound)?;
-    if !clip.worker {
+    // Asked only once the clip is locked, to see what another request that
+    // held the lock left.
+    let now = sqlx::query!(
+        r#"select exists (select 1 from equipped_workers where organisation_id = $1) as "worker!",
+                  exists (select 1 from worker_jobs
+                          where clip_id = $2 and status in ('waiting', 'claimed')) as "working!""#,
+        organisation_id,
+        clip_id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if !now.worker {
         return Err(ReadingsError::NoWorker);
     }
-    if clip.working {
+    if now.working {
         return Err(ReadingsError::AlreadyWorking);
     }
     sqlx::query!(

@@ -32,3 +32,15 @@ alter table worker_jobs
 
 create index worker_jobs_clip on worker_jobs (clip_id, created_at)
     where clip_id is not null;
+
+-- The workers whose last check of their programs found them all, and those
+-- not checked yet. Only they are given work any worker can do.
+create view equipped_workers as
+select w.id, w.organisation_id
+from workers w
+left join lateral (select outcome from worker_jobs
+                   where for_worker_id = w.id and work->>'kind' = 'check_tools'
+                     and status = 'done'
+                   order by ended_at desc limit 1) found on true
+where not exists (select 1 from jsonb_array_elements(found.outcome->'tools') tool
+                  where tool->>'version' is null);

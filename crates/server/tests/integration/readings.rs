@@ -6,6 +6,7 @@ use crate::support::{Member, Response};
 use axum::http::StatusCode;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use campaigen_server::video::readings;
 use campaigen_worker_api::{CLAIM_PATH, clip_path, report_path};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -207,4 +208,84 @@ async fn deleting_the_deliverable_ends_the_work_on_its_clip(db: PgPool) {
 
     assert_eq!(before.status, StatusCode::OK);
     assert_eq!(after, StatusCode::CONFLICT);
+}
+
+#[sqlx::test]
+async fn a_clip_is_left_to_a_worker_that_has_every_program(db: PgPool) {
+    let kept = Kept::new(&db).await;
+    let input = json!({ "name": "Old laptop" });
+    let added = kept.call("POST", "/workers", Some(input)).await;
+    let lacking = added.body["token"].as_str().unwrap().to_owned();
+    let check = kept.claim(&lacking).await.body;
+    let tools = json!([
+        { "name": "ffmpeg", "version": "ffmpeg version 7.1" },
+        { "name": "speech model", "version": null }
+    ]);
+    let done = json!({ "kind": "done", "outcome": { "kind": "tools", "tools": tools } });
+    kept.report(&lacking, &check, done).await;
+
+    let without = kept.ask().await;
+    let input = json!({ "name": "Editing machine" });
+    let added = kept.call("POST", "/workers", Some(input)).await;
+    let equipped = added.body["token"].as_str().unwrap().to_owned();
+    kept.claim(&equipped).await;
+    let asked = kept.ask().await;
+    let passed_over = kept.claim(&lacking).await;
+    let given = kept.claim(&equipped).await;
+
+    assert_eq!(check["work"]["kind"], "check_tools");
+    assert_eq!(without.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(asked.status, StatusCode::OK, "{}", asked.body);
+    assert_eq!(passed_over.status, StatusCode::NO_CONTENT);
+    assert_eq!(given.body["work"]["kind"], "read_clip");
+}
+
+#[sqlx::test]
+async fn of_two_requests_at_once_one_has_the_clip_gone_through(db: PgPool) {
+    let kept = Kept::new(&db).await;
+    kept.worker().await;
+    let organisation: uuid::Uuid = sqlx::query_scalar("select organisation_id from evidence_clips")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let clip = kept.clip.parse().unwrap();
+
+    let mut held = db.begin().await.unwrap();
+    sqlx::query("select id from evidence_clips for update")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let ((), first, second) = tokio::join!(
+        async {
+            wait_for_lock_waiters(&db, 2).await;
+            held.commit().await.unwrap();
+        },
+        readings::ask(&db, organisation, clip),
+        readings::ask(&db, organisation, clip),
+    );
+
+    assert_eq!(
+        [first.is_ok(), second.is_ok()]
+            .iter()
+            .filter(|asked| **asked)
+            .count(),
+        1
+    );
+}
+
+/// Returns once `count` statements on this database wait for a lock.
+async fn wait_for_lock_waiters(db: &PgPool, count: i64) {
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "select count(*) from pg_stat_activity
+             where datname = current_database() and wait_event_type = 'Lock'",
+        )
+        .fetch_one(db)
+        .await
+        .unwrap();
+        if waiting == count {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }
