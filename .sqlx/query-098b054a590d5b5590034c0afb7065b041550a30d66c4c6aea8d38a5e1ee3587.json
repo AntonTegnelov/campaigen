@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update clip_checks set status = 'finished' where clip_id = $1 and status = 'waiting'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "098b054a590d5b5590034c0afb7065b041550a30d66c4c6aea8d38a5e1ee3587"
+}

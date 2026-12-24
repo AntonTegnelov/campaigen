@@ -1,0 +1,125 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select f.term, f.verdict, f.why, f.status, f.clip_id, f.observations, c.stream_id,\n                d.id as deliverable_id, d.contract_id\n         from clip_findings f\n         join evidence_clips c on c.id = f.clip_id\n         join deliverables d on d.id = c.deliverable_id\n         where c.organisation_id = $1 and f.id = $2\n         for update of f, d",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "term",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clip_findings",
+            "name": "term"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "verdict",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clip_findings",
+            "name": "verdict"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "why",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clip_findings",
+            "name": "why"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clip_findings",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "clip_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clip_findings",
+            "name": "clip_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "observations",
+        "type_info": "Int4Array",
+        "origin": {
+          "Table": {
+            "table": "clip_findings",
+            "name": "observations"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "stream_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "evidence_clips",
+            "name": "stream_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "deliverable_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "deliverables",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "contract_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "deliverables",
+            "name": "contract_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4c9aa347d5aae57d1fd4b88eac28242a306a1ef762bfe283afd2b2fa43f3f689"
+}

@@ -262,6 +262,9 @@
 							organisationId={params.organisation}
 							contractId={contract.id}
 							deliverables={contract.deliverables}
+							onevidence={() => {
+								requests.refresh();
+							}}
 						/>
 					{/key}
 				{/if}

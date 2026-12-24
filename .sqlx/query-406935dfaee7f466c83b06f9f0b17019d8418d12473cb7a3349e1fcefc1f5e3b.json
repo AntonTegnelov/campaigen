@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into clip_checks (clip_id) values ($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "406935dfaee7f466c83b06f9f0b17019d8418d12473cb7a3349e1fcefc1f5e3b"
+}

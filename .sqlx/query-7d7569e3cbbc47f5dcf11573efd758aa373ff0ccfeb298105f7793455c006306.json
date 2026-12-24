@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select f.jpeg from clip_frames f join evidence_clips c on c.id = f.clip_id\n         where c.organisation_id = $1 and c.id = $2 and c.deliverable_id is not null\n           and f.at_ms = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "jpeg",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "clip_frames",
+            "name": "jpeg"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7d7569e3cbbc47f5dcf11573efd758aa373ff0ccfeb298105f7793455c006306"
+}

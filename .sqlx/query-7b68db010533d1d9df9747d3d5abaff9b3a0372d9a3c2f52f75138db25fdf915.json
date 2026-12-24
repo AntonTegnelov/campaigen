@@ -1,0 +1,98 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select k.clip_id, k.done_ms, k.skipped_ms, r.done_ms as duration_ms, b.name as brand,\n                o.terms, d.description\n         from clip_checks k\n         join clip_readings r on r.clip_id = k.clip_id\n         join evidence_clips c on c.id = k.clip_id\n         join deliverables d on d.id = c.deliverable_id\n         join contracts o on o.id = d.contract_id\n         join campaign_groups g on g.id = o.group_id\n         join campaigns p on p.id = g.campaign_id\n         join brands b on b.id = p.brand_id\n         where k.status = 'waiting'\n         order by k.asked_at limit 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "clip_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clip_checks",
+            "name": "clip_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "done_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "clip_checks",
+            "name": "done_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "skipped_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "clip_checks",
+            "name": "skipped_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "duration_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "clip_readings",
+            "name": "done_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "brand",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "brands",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "terms",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "contracts",
+            "name": "terms"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deliverables",
+            "name": "description"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7b68db010533d1d9df9747d3d5abaff9b3a0372d9a3c2f52f75138db25fdf915"
+}

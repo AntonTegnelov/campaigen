@@ -1,6 +1,6 @@
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
@@ -10,7 +10,7 @@ use serde::Deserialize;
 use tokio_util::io::StreamReader;
 use uuid::Uuid;
 
-use super::{ItemPath, JsonBody, MemberOf, asked_part, mp4};
+use super::{AtQuery, ItemPath, JsonBody, MemberOf, asked_part, jpeg, mp4};
 use crate::app::AppState;
 use crate::auth::CurrentSession;
 use crate::error::AppError;
@@ -209,7 +209,7 @@ async fn search_cuts(
     MemberOf(organisation_id): MemberOf,
     Path(ItemPath { id }): Path<ItemPath>,
 ) -> Result<Json<CutBoard>, AppError> {
-    if !state.finds_cuts {
+    if !state.has_language_model {
         return Err(CutsError::NoFinder.into());
     }
     cuts::search(&state.db, organisation_id, id).await?;
@@ -257,29 +257,16 @@ async fn ask_for_stills(
     Ok(Json(cuts::board(&state.db, organisation_id, id).await?))
 }
 
-#[derive(Deserialize)]
-struct StillQuery {
-    at: i64,
-}
-
-/// A cut's still frame from the moment asked for. That one never changes, so
-/// a browser may keep it.
+/// A cut's still frame from the moment asked for.
 async fn cut_still(
     State(state): State<AppState>,
     MemberOf(organisation_id): MemberOf,
     Path(ItemPath { id }): Path<ItemPath>,
-    Query(query): Query<StillQuery>,
+    Query(query): Query<AtQuery>,
 ) -> Result<Response, AppError> {
-    let jpeg = stills::read(&state.db, organisation_id, id, query.at).await?;
-    let headers = [
-        (header::CONTENT_TYPE, "image/jpeg"),
-        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        (
-            header::CACHE_CONTROL,
-            "private, max-age=31536000, immutable",
-        ),
-    ];
-    Ok((headers, jpeg).into_response())
+    Ok(jpeg(
+        stills::read(&state.db, organisation_id, id, query.at).await?,
+    ))
 }
 
 async fn render_short(

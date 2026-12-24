@@ -21,7 +21,7 @@ pub enum ReadingsError {
         "no computer with every program it takes is there to go through it; see the Videos page"
     )]
     NoWorker,
-    #[error("the clip is being gone through")]
+    #[error("the clip is being checked")]
     AlreadyWorking,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
@@ -48,7 +48,9 @@ pub async fn ask(db: &PgPool, organisation_id: Uuid, clip_id: Uuid) -> Result<Uu
     let now = sqlx::query!(
         r#"select exists (select 1 from equipped_workers where organisation_id = $1) as "worker!",
                   exists (select 1 from worker_jobs
-                          where clip_id = $2 and status in ('waiting', 'claimed')) as "working!""#,
+                          where clip_id = $2 and status in ('waiting', 'claimed'))
+                  or exists (select 1 from clip_checks
+                             where clip_id = $2 and status = 'waiting') as "working!""#,
         organisation_id,
         clip_id
     )
@@ -199,14 +201,17 @@ pub(super) async fn keep_frame(
     Ok(true)
 }
 
-/// Marks the clip as gone through.
+/// Marks the clip as gone through, which leaves its check waiting.
 pub(super) async fn finish(db: &mut PgConnection, clip_id: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "update clip_readings set finished_at = now() where clip_id = $1",
         clip_id
     )
-    .execute(db)
+    .execute(&mut *db)
     .await?;
+    sqlx::query!("insert into clip_checks (clip_id) values ($1)", clip_id)
+        .execute(db)
+        .await?;
     Ok(())
 }
 

@@ -78,7 +78,7 @@ impl Studio {
     pub async fn new(db: &PgPool) -> Self {
         let store_dir = scratch_dir();
         let providers = Providers {
-            finds_cuts: true,
+            has_language_model: true,
             store: Arc::new(LocalDirectory::new(store_dir.clone())),
             ..Providers::default()
         };

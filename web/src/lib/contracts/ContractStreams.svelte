@@ -1,23 +1,37 @@
 <script lang="ts">
-	import { clipVideoUrl, getContractClips, getContractStreams } from '#lib/api/client.ts';
+	import {
+		checkClip,
+		clipVideoUrl,
+		decideFinding,
+		getContractClips,
+		getContractStreams
+	} from '#lib/api/client.ts';
+	import type { ClipFinding } from '#lib/api/generated/ClipFinding.ts';
 	import type { ContractStreams } from '#lib/api/generated/ContractStreams.ts';
 	import type { Deliverable } from '#lib/api/generated/Deliverable.ts';
 	import type { EvidenceClip } from '#lib/api/generated/EvidenceClip.ts';
+	import type { FindingChoice } from '#lib/api/generated/FindingChoice.ts';
 	import type { PlayedCategory } from '#lib/api/generated/PlayedCategory.ts';
 	import { formatDateTime } from '#lib/contacts.ts';
+	import ClipReview from './ClipReview.svelte';
 
 	interface Props {
 		organisationId: string;
 		contractId: string;
 		/** The contract's deliverables, which its clips are of. */
 		deliverables: Deliverable[];
+		/** Told when a deliverable's evidence grew. */
+		onevidence: () => void;
 	}
 
-	let { organisationId, contractId, deliverables }: Props = $props();
+	let { organisationId, contractId, deliverables, onevidence }: Props = $props();
 
 	let found: ContractStreams | null = $state(null);
 	let clips: EvidenceClip[] = $state([]);
 	let error: string | null = $state(null);
+	let busy = $state(false);
+	/** Why the last thing asked of a clip did not happen, and which clip. */
+	let refused: { clipId: string; reason: string } | null = $state(null);
 
 	$effect(() => {
 		error = null;
@@ -34,6 +48,30 @@
 			}
 		);
 	});
+
+	/** Shows the clips that `action` answers, or its error at the clip it is about. */
+	async function attempt(clipId: string, action: () => Promise<EvidenceClip[]>): Promise<boolean> {
+		busy = true;
+		refused = null;
+		try {
+			clips = await action();
+			return true;
+		} catch (cause) {
+			refused = { clipId, reason: cause instanceof Error ? cause.message : String(cause) };
+			return false;
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function decide(clip: EvidenceClip, finding: ClipFinding, status: FindingChoice) {
+		const decided = await attempt(clip.id, () =>
+			decideFinding(organisationId, finding.id, { status })
+		);
+		if (decided && status === 'confirmed') {
+			onevidence();
+		}
+	}
 
 	/** A time into a broadcast, such as "0:45:00". */
 	function at(seconds: number): string {
@@ -133,7 +171,9 @@
 		<h3>Kept clips</h3>
 		<p class="muted">
 			A deliverable confirmed as delivered by its streams keeps a clip of each stretch that counted,
-			so its evidence outlives the past broadcast.
+			so its evidence outlives the past broadcast. A clip can be checked against the contract's
+			terms, for what minutes do not show, such as whether the store page was on the screen. What is
+			found becomes evidence when you confirm it.
 		</p>
 		<ul class="clips">
 			{#each clips as clip (clip.id)}
@@ -143,6 +183,23 @@
 						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a server route, not a page of this app -->
 						<a href={clipVideoUrl(organisationId, clip.id)}>Watch</a>
 						<span class="muted">({megabytes.format(clip.state.size_bytes / 1_000_000)} MB)</span>
+						{#if refused?.clipId === clip.id}
+							<p class="error" role="alert">{refused.reason}</p>
+						{/if}
+						<ClipReview
+							{organisationId}
+							{clip}
+							{busy}
+							oncheck={() => {
+								void attempt(clip.id, () => checkClip(organisationId, clip.id));
+							}}
+							onload={() => {
+								void attempt(clip.id, () => getContractClips(organisationId, contractId));
+							}}
+							ondecide={(finding: ClipFinding, status: FindingChoice) => {
+								void decide(clip, finding, status);
+							}}
+						/>
 					{:else if clip.state.status === 'waiting'}
 						<span class="muted">waiting to be clipped</span>
 						{#if clip.state.last_failure}

@@ -72,6 +72,7 @@ impl Confirmed {
             db,
             &["1"],
             Providers {
+                has_language_model: true,
                 store: Arc::new(LocalDirectory::new(store_dir.clone())),
                 ..Providers::default()
             },

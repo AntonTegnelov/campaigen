@@ -1,27 +1,29 @@
 //! Going through a kept clip: any worker of the organisation fetches it,
 //! and tells what is said and shown in it.
 
+use crate::checks::FakeReviewer;
 use crate::clips::{Confirmed, FakeClipper};
-use crate::support::{Member, Response};
+use crate::support::{Member, Providers, Response};
 use axum::http::StatusCode;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use campaigen_server::clips::checks::work_on_checks;
 use campaigen_server::video::readings;
 use campaigen_worker_api::{CLAIM_PATH, clip_path, report_path};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-const JPEG: [u8; 5] = [0xff, 0xd8, 0xff, 1, 2];
+pub const JPEG: [u8; 5] = [0xff, 0xd8, 0xff, 1, 2];
 
 /// A confirmed deliverable with one kept clip.
-struct Kept {
-    db: PgPool,
-    confirmed: Confirmed,
-    clip: String,
+pub struct Kept {
+    pub db: PgPool,
+    pub confirmed: Confirmed,
+    pub clip: String,
 }
 
 impl Kept {
-    async fn new(db: &PgPool) -> Self {
+    pub async fn new(db: &PgPool) -> Self {
         let confirmed = Confirmed::new(db, true).await;
         confirmed.clip_round(db, &FakeClipper::default()).await;
         let clip = confirmed.clips().await[0]["id"]
@@ -35,11 +37,11 @@ impl Kept {
         }
     }
 
-    fn member(&self) -> &Member {
+    pub fn member(&self) -> &Member {
         &self.confirmed.deal.studio.member
     }
 
-    async fn call(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+    pub async fn call(&self, method: &str, path: &str, body: Option<Value>) -> Response {
         let organisation = &self.confirmed.deal.studio.organisation;
         self.member()
             .call(method, &format!("{organisation}{path}"), body)
@@ -47,7 +49,7 @@ impl Kept {
     }
 
     /// Adds a worker with nothing to do; returns its token.
-    async fn worker(&self) -> String {
+    pub async fn worker(&self) -> String {
         let input = json!({ "name": "Editing machine" });
         let added = self.call("POST", "/workers", Some(input)).await;
         sqlx::query("delete from worker_jobs")
@@ -57,20 +59,20 @@ impl Kept {
         added.body["token"].as_str().unwrap().to_owned()
     }
 
-    async fn ask(&self) -> Response {
-        self.call("POST", &format!("/clips/{}/reading", self.clip), None)
+    pub async fn ask(&self) -> Response {
+        self.call("POST", &format!("/clips/{}/check", self.clip), None)
             .await
     }
 
-    async fn reading(&self) -> Value {
-        self.confirmed.clips().await[0]["reading"].clone()
+    pub async fn check(&self) -> Value {
+        self.confirmed.clips().await[0]["check"].clone()
     }
 
-    async fn claim(&self, token: &str) -> Response {
+    pub async fn claim(&self, token: &str) -> Response {
         self.member().call_with_token(token, CLAIM_PATH, None).await
     }
 
-    async fn report(&self, token: &str, claim: &Value, report: Value) -> StatusCode {
+    pub async fn report(&self, token: &str, claim: &Value, report: Value) -> StatusCode {
         let path = report_path(claim_id(claim));
         self.member()
             .call_with_token(token, &path, Some(report))
@@ -83,13 +85,13 @@ fn claim_id(claim: &Value) -> uuid::Uuid {
     claim["claim_id"].as_str().unwrap().parse().unwrap()
 }
 
-fn frame(at_ms: u64, picture: &[u8]) -> Value {
+pub fn frame(at_ms: u64, picture: &[u8]) -> Value {
     json!({ "kind": "part", "part": {
         "kind": "frame", "at_ms": at_ms, "jpeg_base64": STANDARD.encode(picture)
     }})
 }
 
-fn said(from_ms: u64, to_ms: u64, text: &str) -> Value {
+pub fn said(from_ms: u64, to_ms: u64, text: &str) -> Value {
     json!({ "kind": "part", "part": {
         "kind": "said", "from_ms": from_ms, "to_ms": to_ms, "language": "en",
         "words": [{ "text": text, "from_ms": from_ms, "to_ms": from_ms + 500 }]
@@ -114,7 +116,10 @@ async fn a_worker_fetches_a_kept_clip_and_tells_what_is_in_it(db: PgPool) {
     let ended = kept.report(&token, &claim, done).await;
 
     assert_eq!(asked.status, StatusCode::OK, "{}", asked.body);
-    assert_eq!(asked.body[0]["reading"], json!({ "kind": "working" }));
+    assert_eq!(
+        asked.body[0]["check"]["state"],
+        json!({ "kind": "watching" })
+    );
     assert_eq!(twice.status, StatusCode::CONFLICT);
     assert_eq!(claim["work"]["kind"], "read_clip");
     assert_eq!(claim["work"]["language"], "auto");
@@ -125,7 +130,7 @@ async fn a_worker_fetches_a_kept_clip_and_tells_what_is_in_it(db: PgPool) {
         clip.body
     );
     assert_eq!(ended, StatusCode::NO_CONTENT);
-    assert_eq!(kept.reading().await, json!({ "kind": "finished" }));
+    assert_eq!(kept.check().await["state"], json!({ "kind": "comparing" }));
     let found: (String, i64) =
         sqlx::query_as("select (select text from clip_lines), (select at_ms from clip_frames)")
             .fetch_one(&db)
@@ -143,12 +148,14 @@ async fn a_clip_that_was_stopped_goes_on_and_one_that_was_finished_starts_over(d
     kept.report(&token, &first, said(0, 60_000, "Hello")).await;
     let failed = json!({ "kind": "failed", "reason": "no ffmpeg" });
     kept.report(&token, &first, failed).await;
-    let stopped = kept.reading().await;
+    let stopped = kept.check().await["state"].clone();
 
     kept.ask().await;
     let second = kept.claim(&token).await.body;
     let done = json!({ "kind": "done", "outcome": { "kind": "clip_read" } });
     kept.report(&token, &second, done).await;
+    let while_compared = kept.ask().await;
+    work_on_checks(&db, &FakeReviewer::default()).await.unwrap();
     kept.ask().await;
     let third = kept.claim(&token).await.body;
 
@@ -157,6 +164,7 @@ async fn a_clip_that_was_stopped_goes_on_and_one_that_was_finished_starts_over(d
         (&second["work"]["from_ms"], &second["work"]["language"]),
         (&json!(60_000), &json!("en"))
     );
+    assert_eq!(while_compared.status, StatusCode::CONFLICT);
     assert_eq!(third["work"]["from_ms"], 0);
 }
 
@@ -182,14 +190,18 @@ async fn a_clip_is_gone_through_only_with_a_worker_and_by_its_organisation(db: P
 
     let without = kept.ask().await;
     kept.worker().await;
-    let stranger = Member::of(&db, &["Norclin"]).await;
+    let providers = Providers {
+        has_language_model: true,
+        ..Providers::default()
+    };
+    let stranger = Member::with_providers(&db, &["Norclin"], providers).await;
     let norclin = stranger.organisation("Norclin").await;
-    let path = format!("{norclin}/clips/{}/reading", kept.clip);
+    let path = format!("{norclin}/clips/{}/check", kept.clip);
     let strange = stranger.call("POST", &path, None).await;
 
     assert_eq!(without.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(strange.status, StatusCode::NOT_FOUND);
-    assert_eq!(kept.reading().await, Value::Null);
+    assert_eq!(kept.check().await, Value::Null);
 }
 
 #[sqlx::test]
