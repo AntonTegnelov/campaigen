@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select n.source_id, n.script, b.name as brand\n         from narrations n\n         join video_sources s on s.id = n.source_id\n         join brands b on b.id = s.brand_id\n         where n.organisation_id = $1 and n.id = $2\n         for no key update of n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "narrations",
+            "name": "source_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "script",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "narrations",
+            "name": "script"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "brand",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "brands",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b6556fb9353875308d6d42f53408bed59224a2c31ed519467a81914adb8fc74f"
+}

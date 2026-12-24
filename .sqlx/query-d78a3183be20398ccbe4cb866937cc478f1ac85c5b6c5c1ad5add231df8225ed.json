@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into worker_jobs (organisation_id, narration_id, work) values ($1, $2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d78a3183be20398ccbe4cb866937cc478f1ac85c5b6c5c1ad5add231df8225ed"
+}

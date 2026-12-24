@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from narration_guides where narration_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fc94680c3c65d87e5d6b7c0a58a8d842e6f7e4db2bf01bbcbe7d7af7d32c38c3"
+}

@@ -3,9 +3,11 @@
 
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
+use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::guides::{self, GuideLine, NarrationGuide};
 use crate::text::{Body, Name};
 
 /// How long the part a narration is spoken over can be.
@@ -46,6 +48,8 @@ pub struct Narration {
     /// too long for it.
     #[ts(type = "number")]
     pub spare_ms: i64,
+    /// The script read aloud; null when nobody asked since it changed.
+    pub guide: Option<NarrationGuide>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -73,7 +77,7 @@ pub enum NarrationsError {
 }
 
 /// The lines of a script, without the blank ones.
-fn lines(script: &str) -> impl Iterator<Item = &str> {
+pub(super) fn lines(script: &str) -> impl Iterator<Item = &str> {
     script
         .lines()
         .map(str::trim)
@@ -94,6 +98,13 @@ fn spoken_ms(lines: &[ScriptLine]) -> i64 {
     lines.iter().map(|line| line.spoken_ms).sum::<i64>() + pauses * PAUSE_MS
 }
 
+/// The lines of a script, and about how long they take to say.
+pub(super) fn estimate(script: &str) -> (Vec<ScriptLine>, i64) {
+    let lines: Vec<ScriptLine> = lines(script).map(script_line).collect();
+    let spoken_ms = spoken_ms(&lines);
+    (lines, spoken_ms)
+}
+
 /// The narrations of a video, in the order they were added.
 pub async fn of_source(
     db: &PgPool,
@@ -102,8 +113,15 @@ pub async fn of_source(
 ) -> Result<Vec<Narration>, NarrationsError> {
     source_length(db, organisation_id, source_id).await?;
     let rows = sqlx::query!(
-        "select id, title, from_ms, to_ms, script from narrations
-         where source_id = $1 order by created_at, id",
+        r#"select n.id, n.title, n.from_ms, n.to_ms, n.script, g.language as "language?",
+                  g.lines as "guide_lines?: Json<Vec<GuideLine>>", j.status as "job?",
+                  j.failure as "failure?"
+           from narrations n
+           left join narration_guides g on g.narration_id = n.id
+           left join lateral (select status, failure from worker_jobs
+                              where narration_id = n.id
+                              order by created_at desc limit 1) j on true
+           where n.source_id = $1 order by n.created_at, n.id"#,
         source_id
     )
     .fetch_all(db)
@@ -111,16 +129,18 @@ pub async fn of_source(
     Ok(rows
         .into_iter()
         .map(|row| {
-            let lines: Vec<ScriptLine> = lines(&row.script).map(script_line).collect();
-            let spoken_ms = spoken_ms(&lines);
+            let (lines, spoken_ms) = estimate(&row.script);
+            let part_ms = row.to_ms - row.from_ms;
+            let guide = row.language.zip(row.guide_lines.map(|Json(lines)| lines));
             Narration {
+                guide: guides::state(row.job.as_deref(), row.failure, guide, part_ms),
                 id: row.id,
                 title: row.title,
                 from_ms: row.from_ms,
                 to_ms: row.to_ms,
                 lines,
                 spoken_ms,
-                spare_ms: row.to_ms - row.from_ms - spoken_ms,
+                spare_ms: part_ms - spoken_ms,
             }
         })
         .collect())
@@ -173,23 +193,31 @@ pub async fn add(
     Ok(())
 }
 
-/// Changes a narration; returns its video.
+/// Changes a narration; returns its video. A script that changed has to be
+/// read aloud again.
 pub async fn update(
     db: &PgPool,
     organisation_id: Uuid,
     id: Uuid,
     input: &NarrationInput,
 ) -> Result<Uuid, NarrationsError> {
-    let source_id = sqlx::query_scalar!(
-        "select source_id from narrations where organisation_id = $1 and id = $2",
+    let mut tx = db.begin().await?;
+    let narration = sqlx::query!(
+        "select n.source_id, n.script, s.duration_ms
+         from narrations n join video_sources s on s.id = n.source_id
+         where n.organisation_id = $1 and n.id = $2
+         for no key update of n",
         organisation_id,
         id
     )
-    .fetch_optional(db)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or(NarrationsError::NotFound)?;
-    if !is_part(input, source_length(db, organisation_id, source_id).await?) {
+    if !is_part(input, narration.duration_ms) {
         return Err(NarrationsError::InvalidPart);
+    }
+    if !lines(&narration.script).eq(lines(input.script.as_str())) {
+        guides::forget(&mut tx, id).await?;
     }
     sqlx::query!(
         "update narrations set title = $2, from_ms = $3, to_ms = $4, script = $5 where id = $1",
@@ -199,9 +227,10 @@ pub async fn update(
         input.to_ms,
         input.script.as_str()
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
-    Ok(source_id)
+    tx.commit().await?;
+    Ok(narration.source_id)
 }
 
 /// Deletes a narration; returns its video.
@@ -224,7 +253,7 @@ mod tests {
     fn a_script_takes_its_letters_and_a_breath_between_lines_to_say() {
         let script = "One two three four.\n\n  Five six seven.  \n";
 
-        let lines: Vec<ScriptLine> = lines(script).map(script_line).collect();
+        let (lines, spoken_ms) = estimate(script);
 
         assert_eq!(
             lines
@@ -233,6 +262,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["One two three four.", "Five six seven."]
         );
-        assert_eq!(spoken_ms(&lines), (19 + 15) * CHARACTER_MS + PAUSE_MS);
+        assert_eq!(spoken_ms, (19 + 15) * CHARACTER_MS + PAUSE_MS);
     }
 }

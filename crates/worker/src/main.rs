@@ -7,6 +7,7 @@ use std::time::Duration;
 use campaigen_worker::library::Library;
 use campaigen_worker::server::{InsecureServer, Server, ServerError};
 use campaigen_worker::shorts::FfmpegRenderer;
+use campaigen_worker::speak::SherpaSpeaker;
 use campaigen_worker::stills::FfmpegStills;
 use campaigen_worker::tools::InstalledTools;
 use campaigen_worker::transcribe::WhisperCli;
@@ -37,6 +38,12 @@ struct Cli {
     /// ggml-silero-*.bin.
     #[arg(long, env = "WHISPER_VOICE_MODEL")]
     whisper_voice_model: Option<PathBuf>,
+    /// The command line program of sherpa-onnx that reads scripts aloud.
+    #[arg(long, env = "SHERPA_TTS", default_value = "sherpa-onnx-offline-tts")]
+    sherpa: PathBuf,
+    /// The folder of the Supertonic voice it reads them with.
+    #[arg(long, env = "GUIDE_VOICE")]
+    guide_voice: Option<PathBuf>,
     /// The folder the worker remembers in where the videos are; its own
     /// folder among the user's application data unless given.
     #[arg(long, env = "CAMPAIGEN_WORKER_DIR")]
@@ -121,6 +128,11 @@ async fn run(cli: Cli) -> Result<(), CliError> {
                 renderer: Box::new(FfmpegRenderer {
                     ffmpeg: cli.ffmpeg.clone(),
                 }),
+                speaker: Box::new(SherpaSpeaker {
+                    ffmpeg: cli.ffmpeg.clone(),
+                    sherpa: cli.sherpa.clone(),
+                    voice: cli.guide_voice.clone(),
+                }),
                 ffprobe: cli.ffprobe.clone(),
                 scratch: folder.join("scratch"),
                 transcriber: Box::new(WhisperCli {
@@ -136,6 +148,8 @@ async fn run(cli: Cli) -> Result<(), CliError> {
                     whisper: cli.whisper,
                     model: cli.whisper_model,
                     voice_model: cli.whisper_voice_model,
+                    sherpa: cli.sherpa,
+                    guide_voice: cli.guide_voice,
                 }),
             };
             tracing::info!("waiting for jobs");

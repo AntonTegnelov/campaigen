@@ -32,6 +32,7 @@ import type { Suggestions } from './generated/Suggestions';
 import type { YouTubeSuggestions } from './generated/YouTubeSuggestions';
 import type { TwitchCategory } from './generated/TwitchCategory';
 import type { GroupInput } from './generated/GroupInput';
+import type { GuideInput } from './generated/GuideInput';
 import type { Narration } from './generated/Narration';
 import type { NarrationInput } from './generated/NarrationInput';
 import type { LedgerEntryInput } from './generated/LedgerEntryInput';
@@ -893,6 +894,24 @@ export function updateNarration(
 	input: NarrationInput
 ): Promise<Narration[]> {
 	return sendJson('PUT', organisationPath(organisationId, `/narrations/${narrationId}`), input);
+}
+
+/** Has a narration's script read aloud; returns the video's narrations. */
+export function askForGuide(
+	organisationId: string,
+	narrationId: string,
+	input: GuideInput
+): Promise<Narration[]> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/narrations/${narrationId}/guide`),
+		input
+	);
+}
+
+/** Where a narration's script read aloud is served. */
+export function guideSoundUrl(organisationId: string, narrationId: string): string {
+	return organisationPath(organisationId, `/narrations/${narrationId}/guide`);
 }
 
 /** Deletes a narration; returns the video's narrations. */

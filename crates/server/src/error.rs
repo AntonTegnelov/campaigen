@@ -22,6 +22,7 @@ use crate::storage::StoreError;
 use crate::verification::ConfirmError;
 use crate::video::corrections::CorrectionsError;
 use crate::video::cuts::CutsError;
+use crate::video::guides::GuidesError;
 use crate::video::jobs::ReportError;
 use crate::video::narrations::NarrationsError;
 use crate::video::readings::{FetchError, ReadingsError};
@@ -356,6 +357,19 @@ impl From<ReceiveError> for AppError {
             ReceiveError::Store(error) => Self::Store(error),
             ReceiveError::File(error) => Self::Store(StoreError(error)),
             ReceiveError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<GuidesError> for AppError {
+    fn from(error: GuidesError) -> Self {
+        match error {
+            GuidesError::NotFound => Self::NotFound,
+            GuidesError::NoLanguage | GuidesError::TooLong | GuidesError::NoVoice => {
+                Self::Invalid(error.to_string())
+            }
+            GuidesError::AlreadyWorking => Self::Conflict("The script is being read already."),
+            GuidesError::Database(error) => Self::Database(error),
         }
     }
 }

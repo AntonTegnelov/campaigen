@@ -82,12 +82,16 @@ fn part_in(range: &str) -> Option<Part> {
     Some(Part::From(first, Some(last)))
 }
 
-/// An MP4 file of the object store, or the part of it that was asked for,
-/// as a response.
+/// An MP4 video, or the part of it that was asked for, as a response.
 fn mp4(video: Object, asked: Part) -> Response {
+    played("video/mp4", video, asked)
+}
+
+/// What a player plays, or the part of it that was asked for, as a response.
+fn played(content_type: &'static str, video: Object, asked: Part) -> Response {
     let size = video.size_bytes;
     let common = [
-        (header::CONTENT_TYPE, "video/mp4"),
+        (header::CONTENT_TYPE, content_type),
         (header::ACCEPT_RANGES, "bytes"),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
     ];

@@ -23,6 +23,7 @@ mod discovery;
 mod gmail;
 mod google;
 mod google_ads;
+mod guides;
 mod helix;
 mod helix_directory;
 mod inbox;

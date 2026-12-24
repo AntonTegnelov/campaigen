@@ -9,6 +9,8 @@ use std::time::Duration;
 use campaigen_worker_api::Tool;
 use tokio::process::Command;
 
+use crate::speak::voice_name;
+
 /// How long a program may take to say which version it is.
 const VERSION_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -28,6 +30,9 @@ pub struct InstalledTools {
     pub model: Option<PathBuf>,
     /// The model it tells speech from silence with.
     pub voice_model: Option<PathBuf>,
+    pub sherpa: PathBuf,
+    /// The folder of the voice scripts are read with.
+    pub guide_voice: Option<PathBuf>,
 }
 
 impl Tools for InstalledTools {
@@ -43,6 +48,7 @@ impl Tools for InstalledTools {
                 tools.push(Tool {
                     name: name.to_owned(),
                     version: version(name, program, option).await,
+                    optional: false,
                 });
             }
             for (name, model) in [
@@ -52,8 +58,20 @@ impl Tools for InstalledTools {
                 tools.push(Tool {
                     name: name.to_owned(),
                     version: model.as_deref().and_then(model_name),
+                    optional: false,
                 });
             }
+            // The names the server looks for before it asks for a guide.
+            tools.push(Tool {
+                name: "sherpa-onnx".to_owned(),
+                version: version("sherpa-onnx", &self.sherpa, "--help").await,
+                optional: true,
+            });
+            tools.push(Tool {
+                name: "guide voice".to_owned(),
+                version: self.guide_voice.as_deref().and_then(voice_name),
+                optional: true,
+            });
             tools
         })
     }
