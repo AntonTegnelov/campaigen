@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update clip_checks k set status = 'waiting', failure = null, asked_at = now()\n         from evidence_clips c join deliverables d on d.id = c.deliverable_id\n         where c.id = k.clip_id and c.organisation_id = $1 and c.id = $2\n           and k.status = 'stopped'\n         returning d.contract_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "contract_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "deliverables",
+            "name": "contract_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "55c06bb6f2ca48d33dca66f48be9db5059c1c89cfdc219f3212164ca116c4a9d"
+}

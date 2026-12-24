@@ -11,6 +11,7 @@ mod ad_pacing;
 mod ad_spend;
 mod attention;
 mod channels;
+mod checks;
 mod claude_agent;
 mod clips;
 mod contacts;

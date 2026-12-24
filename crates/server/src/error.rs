@@ -11,6 +11,7 @@ use crate::channels::discord::PasteError;
 use crate::channels::drafts::DraftsError;
 use crate::channels::whispers::WhispersError;
 use crate::clips::OpenClipError;
+use crate::clips::checks::ChecksError;
 use crate::contacts::ContactsError;
 use crate::contracts::ContractsError;
 use crate::discovery::suggestions::LeadError;
@@ -363,10 +364,22 @@ impl From<ReadingsError> for AppError {
         match error {
             ReadingsError::NotFound => Self::NotFound,
             ReadingsError::NoWorker => Self::Invalid(error.to_string()),
-            ReadingsError::AlreadyWorking => {
-                Self::Conflict("A worker is going through the clip already.")
-            }
+            ReadingsError::AlreadyWorking => Self::Conflict("The clip is being checked already."),
             ReadingsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<ChecksError> for AppError {
+    fn from(error: ChecksError) -> Self {
+        match error {
+            ChecksError::NotFound => Self::NotFound,
+            ChecksError::NoReviewer | ChecksError::EvidenceFull => Self::Invalid(error.to_string()),
+            ChecksError::Confirmed => {
+                Self::Conflict("It is in the deliverable's evidence already; edit it there.")
+            }
+            ChecksError::Reading(error) => error.into(),
+            ChecksError::Database(error) => Self::Database(error),
         }
     }
 }

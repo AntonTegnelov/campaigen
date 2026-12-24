@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update clip_findings set status = $2, decided_by = $3, decided_at = now() where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c5baf4ae54f751a259eee2bc089ae7e43a4de94bb0c2c8338df0baf5997415b5"
+}

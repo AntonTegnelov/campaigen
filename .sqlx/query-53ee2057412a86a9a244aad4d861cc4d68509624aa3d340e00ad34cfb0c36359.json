@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select c.id, c.deliverable_id as \"deliverable_id!\", c.stream_id, c.from_seconds,\n                  c.to_seconds, c.status, c.size_bytes, c.failure,\n                  r.finished_at is not null as \"read!\", r.clip_id as \"reading?\",\n                  j.failure as \"reading_failure?\"\n           from evidence_clips c\n           join deliverables d on d.id = c.deliverable_id\n           left join clip_readings r on r.clip_id = c.id\n           left join lateral (select failure from worker_jobs\n                              where clip_id = c.id\n                              order by created_at desc limit 1) j on true\n           where c.organisation_id = $1 and d.contract_id = $2\n           order by c.deliverable_id, c.created_at, c.from_seconds, c.stream_id",
+  "query": "select c.id, c.deliverable_id as \"deliverable_id!\", c.stream_id, c.from_seconds,\n                  c.to_seconds, c.status, c.size_bytes, c.failure\n           from evidence_clips c\n           join deliverables d on d.id = c.deliverable_id\n           where c.organisation_id = $1 and d.contract_id = $2\n           order by c.deliverable_id, c.created_at, c.from_seconds, c.stream_id",
   "describe": {
     "columns": [
       {
@@ -90,34 +90,6 @@
             "name": "failure"
           }
         }
-      },
-      {
-        "ordinal": 8,
-        "name": "read!",
-        "type_info": "Bool",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 9,
-        "name": "reading?",
-        "type_info": "Uuid",
-        "origin": {
-          "Table": {
-            "table": "clip_readings",
-            "name": "clip_id"
-          }
-        }
-      },
-      {
-        "ordinal": 10,
-        "name": "reading_failure?",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "worker_jobs",
-            "name": "failure"
-          }
-        }
       }
     ],
     "parameters": {
@@ -134,11 +106,8 @@
       false,
       false,
       true,
-      true,
-      null,
-      false,
       true
     ]
   },
-  "hash": "d7c6ff0fddb55a8bf128e4f8cbbbb96a8cbb7ac18f295d4610e0a07060d4f2cd"
+  "hash": "53ee2057412a86a9a244aad4d861cc4d68509624aa3d340e00ad34cfb0c36359"
 }

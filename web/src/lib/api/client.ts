@@ -23,6 +23,7 @@ import type { PastePreview } from './generated/PastePreview';
 import type { ContractBoard } from './generated/ContractBoard';
 import type { ContractStreams } from './generated/ContractStreams';
 import type { EvidenceClip } from './generated/EvidenceClip';
+import type { FindingDecision } from './generated/FindingDecision';
 import type { ContractInput } from './generated/ContractInput';
 import type { DeliverableInput } from './generated/DeliverableInput';
 import type { DiscoveryCriteria } from './generated/DiscoveryCriteria';
@@ -670,6 +671,29 @@ export function getContractClips(
 /** Where a kept clip's video is served. */
 export function clipVideoUrl(organisationId: string, clipId: string): string {
 	return organisationPath(organisationId, `/clips/${clipId}`);
+}
+
+/** Has a kept clip checked against its contract's terms; returns the contract's clips. */
+export function checkClip(organisationId: string, clipId: string): Promise<EvidenceClip[]> {
+	return sendJson('POST', organisationPath(organisationId, `/clips/${clipId}/check`));
+}
+
+/** Confirms or dismisses what a check found; returns the contract's clips. */
+export function decideFinding(
+	organisationId: string,
+	findingId: string,
+	decision: FindingDecision
+): Promise<EvidenceClip[]> {
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/clip-findings/${findingId}/decision`),
+		decision
+	);
+}
+
+/** Where a frame of a clip that a finding points at is served. */
+export function clipFrameUrl(organisationId: string, clipId: string, atMs: number): string {
+	return organisationPath(organisationId, `/clips/${clipId}/frame?at=${String(atMs)}`);
 }
 
 /** The organisation's connected ad accounts, by name. */

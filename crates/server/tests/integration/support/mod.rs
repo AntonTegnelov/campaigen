@@ -75,7 +75,7 @@ pub struct Providers {
     pub directory: Arc<dyn StreamDirectory>,
     pub ads: Arc<dyn AdPlatform>,
     /// Whether a language model looks for cuts in videos.
-    pub finds_cuts: bool,
+    pub has_language_model: bool,
     pub store: Arc<dyn ObjectStore>,
 }
 
@@ -86,7 +86,7 @@ impl Default for Providers {
             twitch: Arc::new(NoTwitchProvider),
             directory: Arc::new(NoStreamDirectory),
             ads: Arc::new(NoAdPlatform),
-            finds_cuts: false,
+            has_language_model: false,
             store: Arc::new(LocalDirectory::new(scratch_dir())),
         }
     }
@@ -138,7 +138,7 @@ impl TestApp {
             twitch: providers.twitch,
             directory: providers.directory,
             ads: providers.ads,
-            finds_cuts: providers.finds_cuts,
+            has_language_model: providers.has_language_model,
             store: providers.store,
             secure_cookies: true,
         };

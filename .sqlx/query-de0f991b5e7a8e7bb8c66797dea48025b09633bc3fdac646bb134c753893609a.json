@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select r.clip_id, r.finished_at is not null as \"read!\", j.failure as \"reading_failure?\",\n                  k.status as \"status?\", k.failure as \"failure?\", k.skipped_ms as \"skipped_ms?\"\n           from clip_readings r\n           join evidence_clips c on c.id = r.clip_id\n           join deliverables d on d.id = c.deliverable_id\n           left join clip_checks k on k.clip_id = r.clip_id\n           left join lateral (select failure from worker_jobs\n                              where clip_id = r.clip_id\n                              order by created_at desc limit 1) j on true\n           where d.contract_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "clip_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clip_readings",
+            "name": "clip_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "read!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "reading_failure?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worker_jobs",
+            "name": "failure"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "status?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clip_checks",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "failure?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clip_checks",
+            "name": "failure"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "skipped_ms?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "clip_checks",
+            "name": "skipped_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "de0f991b5e7a8e7bb8c66797dea48025b09633bc3fdac646bb134c753893609a"
+}

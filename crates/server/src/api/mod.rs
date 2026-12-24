@@ -108,6 +108,26 @@ fn mp4(video: Object, asked: Part) -> Response {
     (StatusCode::PARTIAL_CONTENT, common, length, range, body).into_response()
 }
 
+/// The moment a picture is asked for from, in milliseconds.
+#[derive(Deserialize)]
+struct AtQuery {
+    at: i64,
+}
+
+/// A picture of a moment in a video as a response. That moment never
+/// changes, so a browser may keep it.
+fn jpeg(picture: Vec<u8>) -> Response {
+    let headers = [
+        (header::CONTENT_TYPE, "image/jpeg"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (
+            header::CACHE_CONTROL,
+            "private, max-age=31536000, immutable",
+        ),
+    ];
+    (headers, picture).into_response()
+}
+
 /// The organisation named in the request path, after checking that the
 /// signed-in user is a member of it. Naming the organisation in every
 /// request, instead of taking it from the session, keeps a browser tab

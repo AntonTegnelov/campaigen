@@ -1,4 +1,4 @@
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post, put};
@@ -6,14 +6,15 @@ use axum::{Json, Router};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{ItemPath, JsonBody, MemberOf, asked_part, mp4};
+use super::{AtQuery, ItemPath, JsonBody, MemberOf, asked_part, jpeg, mp4};
 use crate::app::AppState;
 use crate::attention::{self, Attention};
+use crate::auth::CurrentSession;
+use crate::clips::checks::{self, ChecksError, FindingDecision};
 use crate::clips::{self, EvidenceClip};
 use crate::contracts::{self, Contract, ContractBoard, ContractInput, DeliverableInput};
 use crate::error::AppError;
 use crate::verification::{self, ContractStreams};
-use crate::video::readings;
 
 /// Routes relative to `/api/v1/organisations/{organisation_id}`. Every
 /// change answers with the refreshed contract board.
@@ -28,7 +29,9 @@ pub fn router() -> Router<AppState> {
         .route("/contracts/{id}/streams", get(streams_of_contract))
         .route("/contracts/{id}/clips", get(clips_of_contract))
         .route("/clips/{id}", get(clip_video))
-        .route("/clips/{id}/reading", post(read_clip))
+        .route("/clips/{id}/check", post(check_clip))
+        .route("/clips/{id}/frame", get(clip_frame))
+        .route("/clip-findings/{id}/decision", put(decide_finding))
         .route("/deliverables/{id}/confirm", post(confirm_proposal))
         .route(
             "/deliverables/{id}",
@@ -81,15 +84,52 @@ async fn clips_of_contract(
     ))
 }
 
-/// Has a worker go through a clip, and answers with its contract's clips.
-async fn read_clip(
+/// Has a clip checked against its contract, and answers with the contract's
+/// clips.
+async fn check_clip(
     State(state): State<AppState>,
     MemberOf(organisation_id): MemberOf,
     Path(ItemPath { id }): Path<ItemPath>,
 ) -> Result<Json<Vec<EvidenceClip>>, AppError> {
-    let contract_id = readings::ask(&state.db, organisation_id, id).await?;
+    if !state.has_language_model {
+        return Err(ChecksError::NoReviewer.into());
+    }
+    let contract_id = checks::ask(&state.db, organisation_id, id).await?;
     Ok(Json(
         clips::of_contract(&state.db, organisation_id, contract_id).await?,
+    ))
+}
+
+/// Confirms or dismisses a finding, and answers with the contract's clips.
+async fn decide_finding(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    session: CurrentSession,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(decision): JsonBody<FindingDecision>,
+) -> Result<Json<Vec<EvidenceClip>>, AppError> {
+    let contract_id = checks::decide(
+        &state.db,
+        organisation_id,
+        id,
+        session.user_id,
+        decision.status,
+    )
+    .await?;
+    Ok(Json(
+        clips::of_contract(&state.db, organisation_id, contract_id).await?,
+    ))
+}
+
+/// A frame of a clip that a finding points at.
+async fn clip_frame(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    Query(query): Query<AtQuery>,
+) -> Result<Response, AppError> {
+    Ok(jpeg(
+        checks::frame(&state.db, organisation_id, id, query.at).await?,
     ))
 }
 

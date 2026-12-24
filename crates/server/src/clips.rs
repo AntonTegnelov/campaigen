@@ -3,6 +3,7 @@
 //! clip waiting for each stretch of a stream that counted; the server clips
 //! them from the past broadcast into the object store.
 
+pub mod checks;
 pub mod ytdlp;
 
 use std::future::Future;
@@ -18,8 +19,6 @@ use uuid::Uuid;
 use crate::contracts::ContractsError;
 use crate::discovery::sampling::VOD_DAYS;
 use crate::storage::{Object, ObjectStore, Part, StoreError};
-use crate::video::readings;
-use crate::video::transcripts::TranscriptState;
 
 /// A stretch of a stream, in seconds into its broadcast.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,8 +66,8 @@ pub struct EvidenceClip {
     pub from_seconds: u32,
     pub to_seconds: u32,
     pub state: ClipState,
-    /// How far a worker went through it, once a member asked for that.
-    pub reading: Option<TranscriptState>,
+    /// How it compares with the contract's terms, once a member asked.
+    pub check: Option<checks::ClipCheck>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -158,15 +157,9 @@ pub async fn of_contract(
     }
     let rows = sqlx::query!(
         r#"select c.id, c.deliverable_id as "deliverable_id!", c.stream_id, c.from_seconds,
-                  c.to_seconds, c.status, c.size_bytes, c.failure,
-                  r.finished_at is not null as "read!", r.clip_id as "reading?",
-                  j.failure as "reading_failure?"
+                  c.to_seconds, c.status, c.size_bytes, c.failure
            from evidence_clips c
            join deliverables d on d.id = c.deliverable_id
-           left join clip_readings r on r.clip_id = c.id
-           left join lateral (select failure from worker_jobs
-                              where clip_id = c.id
-                              order by created_at desc limit 1) j on true
            where c.organisation_id = $1 and d.contract_id = $2
            order by c.deliverable_id, c.created_at, c.from_seconds, c.stream_id"#,
         organisation_id,
@@ -174,13 +167,12 @@ pub async fn of_contract(
     )
     .fetch_all(&mut *tx)
     .await?;
+    let mut checks = checks::of_contract(&mut tx, contract_id).await?;
     tx.commit().await?;
     Ok(rows
         .into_iter()
         .map(|row| EvidenceClip {
-            reading: row
-                .reading
-                .map(|_| readings::state(row.read, row.reading_failure)),
+            check: checks.remove(&row.id),
             id: row.id,
             deliverable_id: row.deliverable_id,
             stream_id: row.stream_id,

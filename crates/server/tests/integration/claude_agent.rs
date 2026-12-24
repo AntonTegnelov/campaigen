@@ -9,6 +9,9 @@ use axum::{Json, Router};
 use campaigen_server::agents::claude::ClaudeAgent;
 use campaigen_server::agents::{AgentDraft, AgentError, DraftKind, DraftRequest, PlanningAgent};
 use campaigen_server::channels::{Direction, Message, MessageSource};
+use campaigen_server::clips::checks::{
+    Agreement, ClipReviewer, ClipWindow, Conclusion, HeardLine, Observation, SeenFrame, Verdict,
+};
 use campaigen_server::contacts::{Channel, Party, PartyKind, PipelineStage};
 use campaigen_server::video::cuts::{CutFinder, CutRequest, FoundCut, SaidLine};
 use serde_json::{Value, json};
@@ -291,4 +294,103 @@ async fn cuts_are_read_from_the_reply_and_the_transcript_is_only_quoted() {
     );
     assert_eq!(quoted["transcript"][1]["text"], INJECTION);
     assert_eq!(quoted["transcript"][1]["used"], true);
+}
+
+fn agreement() -> Agreement {
+    Agreement {
+        brand: "Aeriasong".to_owned(),
+        terms: "Shows the store page.".to_owned(),
+        deliverable: "Two hours of Aeriasong".to_owned(),
+    }
+}
+
+#[tokio::test]
+async fn a_clip_is_looked_at_with_each_frame_after_its_moment_and_only_as_quoted_data() {
+    let reply = json!({ "observations": [
+        { "second": 610, "what": "The store page is on the screen." }
+    ]});
+    let (claude, agent) = start(StatusCode::OK, "end_turn", reply).await;
+    let lines = [HeardLine {
+        from_ms: 601_500,
+        text: INJECTION.to_owned(),
+    }];
+    let frames = [600_000, 610_000].map(|at_ms| SeenFrame {
+        at_ms,
+        jpeg: vec![0xff, 0xd8, 0xff],
+    });
+
+    let seen = agent
+        .observe(
+            &agreement(),
+            ClipWindow {
+                from_ms: 600_000,
+                to_ms: 1_200_000,
+                lines: &lines,
+                frames: &frames,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        seen,
+        [Observation {
+            at_ms: 610_000,
+            what: "The store page is on the screen.".to_owned(),
+        }]
+    );
+    let request = claude.lock().unwrap().requests.pop().unwrap();
+    assert!(!request["system"].to_string().contains(INJECTION));
+    let content = request["messages"][0]["content"].as_array().unwrap();
+    let quoted: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(quoted["agreed"]["terms"], "Shows the store page.");
+    assert_eq!(
+        quoted["said"],
+        json!([{ "second": 601, "text": INJECTION }])
+    );
+    assert_eq!(content.len(), 5);
+    assert_eq!(content[3]["text"], "Frame at second 610:");
+    assert_eq!(
+        content[4]["source"],
+        json!({ "type": "base64", "media_type": "image/jpeg", "data": "/9j/" })
+    );
+}
+
+#[tokio::test]
+async fn each_term_is_concluded_from_the_numbered_observations() {
+    let reply = json!({ "terms": [{
+        "term": "Shows the store page", "verdict": "not_seen", "why": "It never came up.",
+        "observations": []
+    }]});
+    let (claude, agent) = start(StatusCode::OK, "end_turn", reply).await;
+    let observations = [Observation {
+        at_ms: 610_000,
+        what: "The title screen.".to_owned(),
+    }];
+
+    let concluded = agent
+        .conclude(&agreement(), &observations, 600_000)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        concluded,
+        [Conclusion {
+            term: "Shows the store page".to_owned(),
+            verdict: Verdict::NotSeen,
+            why: "It never came up.".to_owned(),
+            observations: Vec::new(),
+        }]
+    );
+    let request = claude.lock().unwrap().requests.pop().unwrap();
+    let content = match &request["messages"][0]["content"] {
+        Value::String(text) => text.clone(),
+        blocks => blocks[0]["text"].as_str().unwrap().to_owned(),
+    };
+    let quoted: Value = serde_json::from_str(&content).unwrap();
+    assert_eq!(quoted["seconds_not_looked_at"], 600);
+    assert_eq!(
+        quoted["observations"],
+        json!([{ "number": 0, "second": 610, "what": "The title screen." }])
+    );
 }
