@@ -11,8 +11,9 @@ use tokio::process::Command;
 
 use crate::speak::voice_name;
 
-/// How long a program may take to say which version it is.
-const VERSION_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long a program may take to say which version it is. Starting one takes
+/// long while the computer is busy.
+const VERSION_TIMEOUT: Duration = Duration::from_mins(1);
 
 pub trait Tools: Send + Sync {
     /// Every program needed, and what it says about itself.

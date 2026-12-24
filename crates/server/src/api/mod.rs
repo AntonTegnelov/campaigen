@@ -9,6 +9,7 @@ mod contracts;
 mod discovery;
 mod money;
 mod planning;
+mod stories;
 mod tasks;
 mod timeline;
 mod videos;
@@ -50,6 +51,7 @@ pub fn router() -> Router<AppState> {
                 .merge(contracts::router())
                 .merge(discovery::router())
                 .merge(money::router())
+                .merge(stories::router())
                 .merge(tasks::router())
                 .merge(timeline::router())
                 .merge(videos::router()),

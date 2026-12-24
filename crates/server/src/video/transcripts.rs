@@ -31,6 +31,11 @@ pub struct Language(String);
 pub struct InvalidLanguage;
 
 impl Language {
+    /// Left to the transcriber.
+    fn unknown() -> Self {
+        Self("auto".to_owned())
+    }
+
     pub(super) fn as_str(&self) -> &str {
         &self.0
     }
@@ -169,26 +174,67 @@ pub async fn start(
             .execute(&mut *tx)
             .await?;
     }
+    let video = (source_id, source.content_hash, source.duration_ms);
+    ask(&mut tx, organisation_id, worker_id, video, language).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Leaves the worker the job of transcribing a video, with its content hash
+/// and length, on from what is kept.
+async fn ask(
+    db: &mut PgConnection,
+    organisation_id: Uuid,
+    worker_id: Uuid,
+    (source_id, content_hash, duration_ms): (Uuid, String, i64),
+    language: &Language,
+) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "insert into transcripts (source_id, language) values ($1, $2)
          on conflict (source_id) do nothing",
         source_id,
         language.0
     )
-    .execute(&mut *tx)
+    .execute(&mut *db)
     .await?;
     let work = Work::Transcribe {
         source_id,
-        content_hash: source.content_hash,
-        duration_ms: u64::try_from(source.duration_ms).expect("a check keeps lengths positive"),
+        content_hash,
+        duration_ms: u64::try_from(duration_ms).expect("a check keeps lengths positive"),
         language: language.0.clone(),
         // These and the language are set to how things stand when the job is
         // claimed.
         brand: String::new(),
         from_ms: 0,
     };
-    jobs::ask_worker(&mut tx, organisation_id, worker_id, Some(source_id), &work).await?;
-    tx.commit().await?;
+    jobs::ask_worker(db, organisation_id, worker_id, Some(source_id), &work).await
+}
+
+/// Has a video with sound transcribed unless it was, or is being, in the
+/// language the transcriber finds or the one it was begun in. Without a
+/// worker that has the video it is left.
+pub(super) async fn start_missing(
+    db: &mut PgConnection,
+    organisation_id: Uuid,
+    source_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    let missing = sqlx::query!(
+        r#"select s.worker_id as "worker_id!", s.content_hash, s.duration_ms
+           from video_sources s left join transcripts t on t.source_id = s.id
+           where s.id = $1 and s.has_sound and s.worker_id is not null
+             and t.finished_at is null
+             and not exists (select 1 from worker_jobs
+                             where source_id = s.id and work->>'kind' = 'transcribe'
+                               and status in ('waiting', 'claimed'))"#,
+        source_id
+    )
+    .fetch_optional(&mut *db)
+    .await?;
+    if let Some(video) = missing {
+        let worker_id = video.worker_id;
+        let video = (source_id, video.content_hash, video.duration_ms);
+        ask(db, organisation_id, worker_id, video, &Language::unknown()).await?;
+    }
     Ok(())
 }
 

@@ -1,6 +1,8 @@
 import type { LineCorrection } from './generated/LineCorrection.ts';
 import type { TranscriptLine } from './generated/TranscriptLine.ts';
 import type { ShortAcceptance } from './generated/ShortAcceptance.ts';
+import type { Story } from './generated/Story';
+import type { StoryInput } from './generated/StoryInput';
 import type { ShortInput } from './generated/ShortInput.ts';
 import type { AddedWorker } from './generated/AddedWorker';
 import type { AdAccountSummary } from './generated/AdAccountSummary';
@@ -989,6 +991,33 @@ export function acceptNarratedVideo(
 		organisationPath(organisationId, `/narrated-videos/${id}/acceptance`),
 		acceptance
 	);
+}
+
+/** The organisation's stories, latest first. */
+export function listStories(organisationId: string): Promise<Story[]> {
+	return sendJson('GET', organisationPath(organisationId, '/stories'));
+}
+
+/** Adds a story and has its videos gone through; returns the stories, that one first. */
+export function addStory(organisationId: string, input: StoryInput): Promise<Story[]> {
+	return sendJson('POST', organisationPath(organisationId, '/stories'), input);
+}
+
+export function updateStory(
+	organisationId: string,
+	storyId: string,
+	input: StoryInput
+): Promise<Story[]> {
+	return sendJson('PUT', organisationPath(organisationId, `/stories/${storyId}`), input);
+}
+
+export function deleteStory(organisationId: string, storyId: string): Promise<Story[]> {
+	return sendJson('DELETE', organisationPath(organisationId, `/stories/${storyId}`));
+}
+
+/** Tries again what could not be done with a story's videos; returns the stories. */
+export function prepareStory(organisationId: string, storyId: string): Promise<Story[]> {
+	return sendJson('POST', organisationPath(organisationId, `/stories/${storyId}/preparation`));
 }
 
 /** Deletes a narration; returns the video's narrations. */

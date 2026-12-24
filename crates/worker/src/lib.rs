@@ -208,6 +208,7 @@ impl Worker {
         Ok(true)
     }
 
+    #[expect(clippy::too_many_lines, reason = "it is one arm for each kind of work")]
     async fn work_on(&self, job: &ClaimedJob) -> Result<Outcome, Stopped> {
         match &job.work {
             Work::CheckTools => Ok(Outcome::Tools {
@@ -221,7 +222,7 @@ impl Worker {
                 brand,
                 from_ms,
             } => {
-                let mut listening = Listening {
+                let listening = Listening {
                     file: self.video(*source_id, content_hash).await?,
                     duration_ms: *duration_ms,
                     has_sound: true,
@@ -229,9 +230,7 @@ impl Worker {
                     brand,
                     from_ms: *from_ms,
                 };
-                while let Some(stretch) = listening.next_stretch() {
-                    self.hear(job, &mut listening, stretch).await?;
-                }
+                self.hear_all(job, listening).await?;
                 Ok(Outcome::Transcribed)
             }
             Work::ReadClip {
@@ -243,6 +242,21 @@ impl Worker {
                 self.read_clip(job, *clip_id, (language, brand), *from_ms)
                     .await?;
                 Ok(Outcome::ClipRead)
+            }
+            Work::Look {
+                source_id,
+                content_hash,
+                duration_ms,
+                every_ms,
+                from_ms,
+            } => {
+                let file = self.video(*source_id, content_hash).await?;
+                let rest = Stretch {
+                    from_ms: *from_ms,
+                    to_ms: *duration_ms,
+                };
+                self.send_frames(job, &file, rest, *every_ms).await?;
+                Ok(Outcome::Looked)
             }
             Work::Stills {
                 source_id,
@@ -307,6 +321,18 @@ impl Worker {
                 Ok(Outcome::Spoken)
             }
         }
+    }
+
+    /// Sends all that is said in what is listened to.
+    async fn hear_all(
+        &self,
+        job: &ClaimedJob,
+        mut listening: Listening<'_>,
+    ) -> Result<(), Stopped> {
+        while let Some(stretch) = listening.next_stretch() {
+            self.hear(job, &mut listening, stretch).await?;
+        }
+        Ok(())
     }
 
     /// Sends what is said in the next stretch of what is listened to.
@@ -377,7 +403,8 @@ impl Worker {
             from_ms,
         };
         while let Some(stretch) = listening.next_stretch() {
-            self.send_frames(job, &listening.file, stretch).await?;
+            self.send_frames(job, &listening.file, stretch, FRAME_EVERY_MS)
+                .await?;
             self.hear(job, &mut listening, stretch).await?;
         }
         Ok(())
@@ -467,16 +494,16 @@ impl Worker {
         }
     }
 
-    /// Sends a still frame every [`FRAME_EVERY_MS`] of a stretch. A moment
-    /// that gives none is passed over, unless none does.
+    /// Sends a still frame of every so many milliseconds of a stretch. A
+    /// moment that gives none is passed over as long as the file can still
+    /// be read, since the sound may go on longer than the picture.
     async fn send_frames(
         &self,
         job: &ClaimedJob,
         file: &Path,
         stretch: Stretch,
+        every_ms: u64,
     ) -> Result<(), Stopped> {
-        let mut sent = false;
-        let mut failure = None;
         let mut at_ms = stretch.from_ms;
         while at_ms < stretch.to_ms {
             match self.stills.take(file, at_ms).await {
@@ -484,16 +511,15 @@ impl Worker {
                     let jpeg_base64 = STANDARD.encode(jpeg);
                     self.send_part(job, Part::Frame { at_ms, jpeg_base64 })
                         .await?;
-                    sent = true;
                 }
-                Err(reason) => failure = Some(reason),
+                Err(reason) if self.stills.take(file, 0).await.is_err() => {
+                    return Err(Stopped::Failed(reason));
+                }
+                Err(_) => {}
             }
-            at_ms += FRAME_EVERY_MS;
+            at_ms += every_ms;
         }
-        match failure {
-            Some(reason) if !sent => Err(Stopped::Failed(reason)),
-            _ => Ok(()),
-        }
+        Ok(())
     }
 
     /// Sends a script that was read aloud, with the words heard in it.

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into source_looks (source_id, every_ms) values ($1, $2)\n         on conflict (source_id) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e71050ad9a792bf9178ac9b780fe9f10ac2c7489aac7390a09d8345e249a7115"
+}

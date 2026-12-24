@@ -29,6 +29,7 @@ use crate::video::previews::PreviewsError;
 use crate::video::readings::{FetchError, ReadingsError};
 use crate::video::shorts::ShortsError;
 use crate::video::sources::SourcesError;
+use crate::video::stories::StoriesError;
 use crate::video::takes::TakesError;
 use crate::video::transcripts::TranscriptsError;
 use crate::video::uploads::ReceiveError;
@@ -401,6 +402,18 @@ impl From<TakesError> for AppError {
             TakesError::Receive(error) => error.into(),
             TakesError::Store(error) => Self::Store(error),
             TakesError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<StoriesError> for AppError {
+    fn from(error: StoriesError) -> Self {
+        match error {
+            StoriesError::NotFound => Self::NotFound,
+            StoriesError::InvalidLength | StoriesError::InvalidVideos => {
+                Self::Invalid(error.to_string())
+            }
+            StoriesError::Database(error) => Self::Database(error),
         }
     }
 }

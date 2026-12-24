@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into story_videos (story_id, source_id, position)\n         select $1, id, place::integer - 1 from unnest($2::uuid[]) with ordinality as v (id, place)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "24c70fdf2d162e1ae9a99930185c3454f4a92a7f5e091276ab14edd773343e0b"
+}

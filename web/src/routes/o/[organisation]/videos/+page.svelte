@@ -14,6 +14,7 @@
 	import { session } from '#lib/session.svelte.ts';
 	import { nonBlank } from '#lib/text.ts';
 	import { clock, describeTranscript } from '#lib/video/format.ts';
+	import Stories from '#lib/video/Stories.svelte';
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();
@@ -184,6 +185,9 @@
 		{/if}
 	</section>
 
+	{#if videos}
+		<Stories organisationId={organisation.id} {videos} />
+	{/if}
 	<section>
 		<h2>Workers</h2>
 		<p class="muted">

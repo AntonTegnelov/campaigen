@@ -43,6 +43,7 @@ mod scanning;
 mod search;
 mod shorts;
 mod stills;
+mod stories;
 mod suggestions;
 mod support;
 mod takes;

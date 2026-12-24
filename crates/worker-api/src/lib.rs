@@ -78,6 +78,15 @@ pub enum Work {
         brand: String,
         from_ms: u64,
     },
+    /// Take a still frame of a video every so often, each a
+    /// [`Part::Frame`], from `from_ms` to its end.
+    Look {
+        source_id: Uuid,
+        content_hash: String,
+        duration_ms: u64,
+        every_ms: u64,
+        from_ms: u64,
+    },
     /// Lay a take of a narration, fetched from [`take_path`], over its part
     /// of a video and upload it as a short. Ends as [`Outcome::Rendered`].
     Narrate {
@@ -233,6 +242,8 @@ pub enum Outcome {
     Rendered,
     /// Every part of a clip was sent.
     ClipRead,
+    /// Every frame of a video was sent.
+    Looked,
     /// The script that was read aloud was sent.
     Spoken,
 }
@@ -251,7 +262,7 @@ pub enum Part {
     },
     /// A still frame, as a JPEG of at most [`MAX_STILL_BYTES`].
     Still { still: StillAt, jpeg_base64: String },
-    /// What a clip shows at a moment, as a JPEG of the same size at most.
+    /// What a clip or a video shows at a moment, as a JPEG of the same size at most.
     Frame { at_ms: u64, jpeg_base64: String },
     /// A script read aloud.
     Spoken {
