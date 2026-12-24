@@ -148,6 +148,8 @@
 			organisationId={organisation.id}
 			videoId={params.video}
 			durationMs={video.duration_ms}
+			wide={video.width * 16 > video.height * 9}
+			hasSound={video.has_sound}
 		/>
 		<section>
 			<h2>What is said</h2>

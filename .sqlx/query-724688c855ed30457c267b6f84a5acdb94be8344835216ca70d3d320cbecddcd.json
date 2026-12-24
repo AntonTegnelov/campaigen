@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select cut_id, narration_id from short_renders\n         where organisation_id = $1 and id = $2 and size_bytes is not null\n         for update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cut_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "short_renders",
+            "name": "cut_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "narration_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "short_renders",
+            "name": "narration_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "724688c855ed30457c267b6f84a5acdb94be8344835216ca70d3d320cbecddcd"
+}

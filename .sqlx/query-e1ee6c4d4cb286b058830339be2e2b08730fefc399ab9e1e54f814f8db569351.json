@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select coalesce(c.source_id, n.source_id) as \"source_id!\"\n           from short_renders r\n           left join video_cuts c on c.id = r.cut_id\n           left join narrations n on n.id = r.narration_id\n           where r.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e1ee6c4d4cb286b058830339be2e2b08730fefc399ab9e1e54f814f8db569351"
+}

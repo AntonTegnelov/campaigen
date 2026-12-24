@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		acceptNarratedVideo,
 		addNarration,
 		addTake,
 		askForGuide,
@@ -8,24 +9,31 @@
 		deleteNarration,
 		deleteTake,
 		getNarrations,
+		makeNarratedVideo,
 		updateNarration,
 		type RecordedTake
 	} from '#lib/api/client.ts';
+	import type { NarratedInput } from '#lib/api/generated/NarratedInput.ts';
 	import type { Narration } from '#lib/api/generated/Narration.ts';
 	import type { NarrationInput } from '#lib/api/generated/NarrationInput.ts';
 	import type { NarrationTake } from '#lib/api/generated/NarrationTake.ts';
 	import { clock } from './format.ts';
+	import NarratedForm from './NarratedForm.svelte';
 	import NarrationForm from './NarrationForm.svelte';
 	import NarrationGuide from './NarrationGuide.svelte';
 	import NarrationRecorder from './NarrationRecorder.svelte';
+	import RenderedVideo from './RenderedVideo.svelte';
 
 	interface Props {
 		organisationId: string;
 		videoId: string;
 		durationMs: number;
+		/** Whether the picture is wider than an upright one. */
+		wide: boolean;
+		hasSound: boolean;
 	}
 
-	let { organisationId, videoId, durationMs }: Props = $props();
+	let { organisationId, videoId, durationMs, wide, hasSound }: Props = $props();
 
 	/** Null until loaded. */
 	let narrations = $state<Narration[] | null>(null);
@@ -81,7 +89,7 @@
 	}
 
 	function remove(narration: Narration) {
-		if (confirm(`Delete the narration "${narration.title}"?`)) {
+		if (confirm(`Delete the narration "${narration.title}", with its takes and its video?`)) {
 			void attempt(() => deleteNarration(organisationId, narration.id));
 		}
 	}
@@ -105,6 +113,36 @@
 		editing = null;
 	}
 </script>
+
+{#snippet finished(narration: Narration)}
+	{#snippet form(oncancel: (() => void) | null)}
+		{#if narration.takes.some((take) => take.chosen)}
+			<NarratedForm
+				before={narration.rendering ?? narration.video}
+				{wide}
+				{hasSound}
+				busy={busy || holding === narration.id}
+				onrender={(input: NarratedInput) => {
+					void attempt(() => makeNarratedVideo(organisationId, narration.id, input));
+				}}
+				{oncancel}
+			/>
+		{/if}
+	{/snippet}
+	<RenderedVideo
+		{organisationId}
+		what="video"
+		title={narration.title}
+		video={narration.video}
+		rendering={narration.rendering}
+		{busy}
+		onload={load}
+		onaccept={(id: string, accepted: boolean) => {
+			void attempt(() => acceptNarratedVideo(organisationId, id, { accepted }));
+		}}
+		{form}
+	/>
+{/snippet}
 
 {#snippet recording(narration: Narration)}
 	{#if narration.preview?.kind === 'ready' && narration.guide?.kind === 'ready'}
@@ -201,6 +239,9 @@
 							onload={load}
 						/>
 						{@render recording(narration)}
+						{#if narration.video || narration.rendering || narration.takes.some((take) => take.chosen)}
+							{@render finished(narration)}
+						{/if}
 						<div class="actions">
 							<button
 								type="button"

@@ -4,7 +4,7 @@
  * A short that is not finished. Once it is, it takes the place of the one
  * the cut has.
  */
-export type ShortRender = { crop_at: number | null, 
+export type ShortRender = { crop_at: number | null, wide: boolean, original_sound: boolean, 
 /**
  * Why rendering it failed; null while the worker renders it, or will
  * when it runs.

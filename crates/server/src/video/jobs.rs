@@ -111,7 +111,11 @@ pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJ
     let mut work = job.work.0;
     // Some of what there is to do is settled only now.
     match &mut work {
-        Work::CheckTools | Work::Render { .. } | Work::Speak { .. } | Work::Preview { .. } => {}
+        Work::CheckTools
+        | Work::Render { .. }
+        | Work::Speak { .. }
+        | Work::Preview { .. }
+        | Work::Narrate { .. } => {}
         Work::Transcribe {
             source_id,
             from_ms,
@@ -166,7 +170,10 @@ pub async fn report(
             match (&work, &outcome) {
                 (Work::CheckTools, Outcome::Tools { .. })
                 | (Work::Stills { .. }, Outcome::StillsTaken) => {}
-                (Work::Render { render_id, .. }, Outcome::Rendered) => {
+                (
+                    Work::Render { render_id, .. } | Work::Narrate { render_id, .. },
+                    Outcome::Rendered,
+                ) => {
                     if !shorts::is_finished(&mut tx, *render_id).await? {
                         return Err(ReportError::InvalidPart);
                     }
@@ -278,7 +285,19 @@ pub(super) async fn rendering(
     claim_id: Uuid,
 ) -> Result<Uuid, ReportError> {
     match held(db, worker, claim_id).await? {
-        Work::Render { render_id, .. } => Ok(render_id),
+        Work::Render { render_id, .. } | Work::Narrate { render_id, .. } => Ok(render_id),
+        _ => Err(ReportError::NotThisJob),
+    }
+}
+
+/// The take the claimed job lays over a video.
+pub(super) async fn narrating(
+    db: &mut PgConnection,
+    worker: CurrentWorker,
+    claim_id: Uuid,
+) -> Result<Uuid, ReportError> {
+    match held(db, worker, claim_id).await? {
+        Work::Narrate { take_id, .. } => Ok(take_id),
         _ => Err(ReportError::NotThisJob),
     }
 }

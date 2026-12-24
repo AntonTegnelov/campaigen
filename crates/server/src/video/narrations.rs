@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::guides::{self, GuideLine, NarrationGuide};
 use super::previews::{self, NarrationPreview};
+use super::shorts::{self, ShortRender, VideoShort};
 use super::takes::{self, NarrationTake};
 use crate::text::{Body, Name};
 
@@ -57,6 +58,10 @@ pub struct Narration {
     pub preview: Option<NarrationPreview>,
     /// Latest first.
     pub takes: Vec<NarrationTake>,
+    /// The finished video with the take that was used over it.
+    pub video: Option<VideoShort>,
+    /// The one it is being made into, or could not be.
+    pub rendering: Option<ShortRender>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -133,12 +138,16 @@ pub async fn of_source(
     )
     .fetch_all(db)
     .await?;
+    let mut renders = shorts::of_source(db, source_id).await?;
     let mut narrations = Vec::new();
     for row in rows {
         let (lines, spoken_ms) = estimate(&row.script);
         let part_ms = row.to_ms - row.from_ms;
         let guide = row.language.zip(row.guide_lines.map(|Json(lines)| lines));
+        let renders = renders.remove(&row.id).unwrap_or_default();
         narrations.push(Narration {
+            video: renders.finished,
+            rendering: renders.unfinished,
             guide: guides::state(row.job.as_deref(), row.failure, guide, part_ms),
             preview: previews::of_narration(&mut *db.acquire().await?, row.id).await?,
             takes: takes::of_narration(db, row.id, &row.script).await?,

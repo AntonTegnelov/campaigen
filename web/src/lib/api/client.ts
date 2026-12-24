@@ -33,6 +33,7 @@ import type { YouTubeSuggestions } from './generated/YouTubeSuggestions';
 import type { TwitchCategory } from './generated/TwitchCategory';
 import type { GroupInput } from './generated/GroupInput';
 import type { GuideInput } from './generated/GuideInput';
+import type { NarratedInput } from './generated/NarratedInput';
 import type { Narration } from './generated/Narration';
 import type { NarrationInput } from './generated/NarrationInput';
 import type { LedgerEntryInput } from './generated/LedgerEntryInput';
@@ -962,6 +963,32 @@ export function chooseTake(organisationId: string, takeId: string): Promise<Narr
 /** Deletes a take; returns the video's narrations. */
 export function deleteTake(organisationId: string, takeId: string): Promise<Narration[]> {
 	return sendJson('DELETE', organisationPath(organisationId, `/narration-takes/${takeId}`));
+}
+
+/** Has the take that is used laid over its part of the video; returns the video's narrations. */
+export function makeNarratedVideo(
+	organisationId: string,
+	narrationId: string,
+	input: NarratedInput
+): Promise<Narration[]> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/narrations/${narrationId}/video`),
+		input
+	);
+}
+
+/** Accepts a narrated video, or takes that back; returns the video's narrations. */
+export function acceptNarratedVideo(
+	organisationId: string,
+	id: string,
+	acceptance: ShortAcceptance
+): Promise<Narration[]> {
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/narrated-videos/${id}/acceptance`),
+		acceptance
+	);
 }
 
 /** Deletes a narration; returns the video's narrations. */

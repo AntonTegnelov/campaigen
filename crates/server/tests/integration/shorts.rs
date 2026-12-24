@@ -142,7 +142,7 @@ async fn an_approved_cut_is_rendered_with_its_words_watched_and_accepted(db: PgP
 
     assert_eq!(
         asked.body["cuts"][0]["rendering"],
-        json!({ "crop_at": 250, "failure": null })
+        json!({ "crop_at": 250, "wide": false, "original_sound": false, "failure": null })
     );
     let short = &claim["work"]["short"];
     assert_eq!(
@@ -162,7 +162,7 @@ async fn an_approved_cut_is_rendered_with_its_words_watched_and_accepted(db: PgP
     let id = rendered["id"].as_str().unwrap();
     assert_eq!(
         rendered,
-        json!({ "id": id, "crop_at": 250, "size_bytes": MP4.len(), "accepted": false })
+        json!({ "id": id, "crop_at": 250, "wide": false, "original_sound": false, "size_bytes": MP4.len(), "accepted": false })
     );
     assert_eq!(approved.rendering().await, Value::Null);
     let watched = approved

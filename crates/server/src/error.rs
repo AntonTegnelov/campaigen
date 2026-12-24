@@ -334,9 +334,10 @@ impl From<ShortsError> for AppError {
     fn from(error: ShortsError) -> Self {
         match error {
             ShortsError::NotFound => Self::NotFound,
-            ShortsError::InvalidCrop | ShortsError::NoTranscript | ShortsError::NoWorker => {
-                Self::Invalid(error.to_string())
-            }
+            ShortsError::InvalidCrop
+            | ShortsError::NoTranscript
+            | ShortsError::NoWorker
+            | ShortsError::NoTake => Self::Invalid(error.to_string()),
             ShortsError::NotApproved => {
                 Self::Conflict("Only an approved moment is rendered; it was taken back meanwhile.")
             }
@@ -395,6 +396,7 @@ impl From<TakesError> for AppError {
     fn from(error: TakesError) -> Self {
         match error {
             TakesError::NotFound => Self::NotFound,
+            TakesError::InUse => Self::Conflict("A video is being made of this take."),
             TakesError::InvalidOffset | TakesError::Incomplete => Self::Invalid(error.to_string()),
             TakesError::Receive(error) => error.into(),
             TakesError::Store(error) => Self::Store(error),

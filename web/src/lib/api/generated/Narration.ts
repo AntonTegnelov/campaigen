@@ -3,6 +3,8 @@ import type { NarrationGuide } from "./NarrationGuide";
 import type { NarrationPreview } from "./NarrationPreview";
 import type { NarrationTake } from "./NarrationTake";
 import type { ScriptLine } from "./ScriptLine";
+import type { ShortRender } from "./ShortRender";
+import type { VideoShort } from "./VideoShort";
 
 export type Narration = { id: string, title: string, 
 /**
@@ -30,4 +32,12 @@ preview: NarrationPreview | null,
 /**
  * Latest first.
  */
-takes: Array<NarrationTake>, };
+takes: Array<NarrationTake>, 
+/**
+ * The finished video with the take that was used over it.
+ */
+video: VideoShort | null, 
+/**
+ * The one it is being made into, or could not be.
+ */
+rendering: ShortRender | null, };

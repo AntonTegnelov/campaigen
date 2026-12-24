@@ -10,8 +10,10 @@ use tokio::io::AsyncRead;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::narrations;
+use super::readings::FetchError;
 use super::uploads::{Format, ReceiveError, delete_files, take_in};
+use super::workers::CurrentWorker;
+use super::{jobs, narrations};
 use crate::storage::{Object, ObjectStore, Part, StoreError};
 use crate::text::Body;
 
@@ -45,6 +47,8 @@ pub enum TakesError {
     NotFound,
     #[error("the video starts at most ten seconds into a take")]
     InvalidOffset,
+    #[error("a video is being made of the take")]
+    InUse,
     #[error("a take is sent with its script and then its sound")]
     Incomplete,
     #[error(transparent)]
@@ -137,8 +141,10 @@ pub async fn add(
     // is found and deleted.
     let id = sqlx::query_scalar!(
         "insert into narration_takes
-             (organisation_id, offset_ms, format, size_bytes, script, recorded_by)
-         values ($1, $2, $3, $4, $5, $6) returning id",
+             (organisation_id, offset_ms, format, size_bytes, script, recorded_by, language)
+         values ($1, $2, $3, $4, $5, $6,
+                 coalesce((select language from narration_guides where narration_id = $7), 'auto'))
+         returning id",
         organisation_id,
         take.offset_ms,
         match upload.format {
@@ -147,7 +153,8 @@ pub async fn add(
         },
         upload.size_bytes,
         as_said(take.script.as_str()),
-        user_id
+        user_id,
+        narration_id
     )
     .fetch_one(db)
     .await?;
@@ -208,6 +215,19 @@ pub async fn delete(db: &PgPool, organisation_id: Uuid, id: Uuid) -> Result<Uuid
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(TakesError::NotFound)?;
+    let used = sqlx::query_scalar!(
+        r#"select exists (select 1 from worker_jobs
+                          where source_id = $1 and work->>'kind' = 'narrate'
+                            and work->>'take_id' = $2::uuid::text
+                            and status in ('waiting', 'claimed')) as "used!""#,
+        narration.source_id,
+        id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if used {
+        return Err(TakesError::InUse);
+    }
     sqlx::query!(
         "update narrations set take_id = null where id = $1 and take_id = $2",
         narration.id,
@@ -223,6 +243,17 @@ pub async fn delete(db: &PgPool, organisation_id: Uuid, id: Uuid) -> Result<Uuid
     .await?;
     tx.commit().await?;
     Ok(narration.source_id)
+}
+
+/// The take the worker holds a claim to lay over a video.
+pub async fn fetch(
+    db: &PgPool,
+    store: &dyn ObjectStore,
+    worker: CurrentWorker,
+    claim_id: Uuid,
+) -> Result<Object, FetchError> {
+    let take_id = jobs::narrating(&mut *db.acquire().await?, worker, claim_id).await?;
+    Ok(store.get(&key(take_id), Part::Whole).await?)
 }
 
 /// The file of a take, and what kind of sound it is.

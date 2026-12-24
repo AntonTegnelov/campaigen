@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update short_renders old set cut_id = null, narration_id = null\n         from short_renders new\n         where new.id = $1 and old.size_bytes is not null\n           and (old.cut_id = new.cut_id or old.narration_id = new.narration_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8b1f6ea2d9db8ce5bc6cff03c91b69ce952fa547c02218fa173cf13eb2ddd968"
+}
