@@ -110,7 +110,11 @@
 	}
 
 	function forget(video: VideoSource) {
-		if (confirm(`Forget "${video.name}"? The file itself is not touched.`)) {
+		if (
+			confirm(
+				`Forget "${video.name}", with its transcript, shorts and narrations? The file itself is not touched.`
+			)
+		) {
 			void change(
 				(organisationId) => deleteVideoSource(organisationId, video.id),
 				(changed) => {

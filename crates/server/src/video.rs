@@ -4,6 +4,7 @@
 pub mod corrections;
 pub mod cuts;
 pub mod jobs;
+pub mod narrations;
 pub mod readings;
 pub mod shorts;
 pub mod sources;

@@ -23,6 +23,7 @@ use crate::verification::ConfirmError;
 use crate::video::corrections::CorrectionsError;
 use crate::video::cuts::CutsError;
 use crate::video::jobs::ReportError;
+use crate::video::narrations::NarrationsError;
 use crate::video::readings::{FetchError, ReadingsError};
 use crate::video::shorts::{ReceiveError, ShortsError};
 use crate::video::sources::SourcesError;
@@ -355,6 +356,16 @@ impl From<ReceiveError> for AppError {
             ReceiveError::Store(error) => Self::Store(error),
             ReceiveError::File(error) => Self::Store(StoreError(error)),
             ReceiveError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<NarrationsError> for AppError {
+    fn from(error: NarrationsError) -> Self {
+        match error {
+            NarrationsError::NotFound => Self::NotFound,
+            NarrationsError::InvalidPart => Self::Invalid(error.to_string()),
+            NarrationsError::Database(error) => Self::Database(error),
         }
     }
 }

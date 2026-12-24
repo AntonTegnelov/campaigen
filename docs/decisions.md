@@ -2,9 +2,9 @@
 
 Choices taken during runs (see [run.md](run.md)), newest first. Each says what was chosen and why, so a later run does not reopen it without new evidence.
 
-## Narration: the guide voice runs on the worker's computer, with sherpa-onnx
+## Narration: the guide voice runs on the worker's computer, with sherpa-onnx and Supertonic
 
-The guide voice only times the script and is never in a finished video, so it has to be clear, not beautiful, and a paid voice service would add an account and a cost for nothing a viewer hears. `sherpa-onnx` comes as a finished program for Windows, Linux and macOS, runs without a graphics card, and speaks with the voices made for Piper, among them Swedish ones. Piper itself is now installed as a Python package, which is more to set up on an editor's computer. When each word is said comes from `whisper.cpp`, which the worker has already, so the voice can be swapped for one that tells no times.
+The guide voice only times the script and is never in a finished video, so it has to be clear, not beautiful, and a paid voice service would add an account and a cost for nothing a viewer hears. `sherpa-onnx` comes as a finished program for Windows and Linux and runs without a graphics card. Its voice is the Supertonic 3 model it offers (MIT, 139 MB in one folder), which speaks Swedish and English among 31 languages; both were tried, at about half the length of the speech on two busy cores. The voices made for Piper are no longer read by the program since its version 2, which leaves out the part that turned letters into their sounds, and Piper itself is installed as a Python package, which is more to set up on an editor's computer. When each word is said comes from `whisper.cpp`, which the worker has already, so the voice can be swapped for one that tells no times.
 
 ## YouTube discovery: recent videos found by search terms, scanned once a day
 
