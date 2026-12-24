@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select cut_id, narration_id from short_renders\n         where organisation_id = $1 and id = $2 and size_bytes is not null\n         for update",
+  "query": "select cut_id, narration_id from short_renders\n         where organisation_id = $1 and id = $2 and size_bytes is not null",
   "describe": {
     "columns": [
       {
@@ -37,5 +37,5 @@
       true
     ]
   },
-  "hash": "724688c855ed30457c267b6f84a5acdb94be8344835216ca70d3d320cbecddcd"
+  "hash": "24f9d36051b00e01f0f683b1f58d32fc8ac1bfad6b33b62127bcb344b10c269a"
 }

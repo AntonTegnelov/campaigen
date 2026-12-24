@@ -73,9 +73,13 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 ## Queue
 
-Phases up to 9 of [plan.md](plan.md) are worked through.
+Phase 10 of [plan.md](plan.md), dev-day and art stories, split into pull-request-sized tasks. Take them from the top. How graphics are made is in [decisions.md](decisions.md).
 
-1. **Phase 10, dev-day and art stories, split into tasks** the size of a pull request here, from what `plan.md` and `vision.md` say of it, with the approach to graphics decided first and logged in `decisions.md`.
+1. **Stories and what they are made from.** On the Videos page a member starts a story: a title, the brand, what was done and why in their own words, how long it should be (20 seconds to 4 minutes), and the registered videos it is made from, in order. The worker that has each video takes a small frame every few seconds, at most 300 of a video however long it is, and transcribes it if it has sound and no transcript. The story's page says how far that has come.
+2. **What happens in the footage.** Claude, behind a trait of its own, reads each video's words and frames a window at a time against what the member wrote, and notes the moments that show the story: when, what is seen or said, and how telling it is. The page lists them with their frames, and a member can strike out ones that are not to be used.
+3. **The edit plan.** From the notes and the member's words Claude proposes the story as parts in order: a stretch of footage with its speed (up to a time lapse of hours in seconds), a line said over it, or a graphic. The server checks that each stretch exists and that the whole is as long as asked. A member moves, changes and removes parts, and can have it proposed anew with a comment; parts they changed stay.
+4. **Graphics.** The templates (a title, a number that changes, values compared, a curve over time, steps from cause to effect) are drawn as SVG from their data and how far their animation has come, by one crate the server and the worker share. The plan's page shows each as it will look, and a member corrects its words and numbers.
+5. **The story rendered.** The worker renders the parts in order, from as many videos as there are on its computer, upright or wide, with the lines as captions and the footage's own sound where it plays at its own speed. The result is registered as a video of its own, so it can be watched, accepted, cut into shorts and narrated as any other, with the lines as the narration's first script.
 
 When the queue is empty, splitting the next phase of `plan.md` into tasks here is the next task, and the run continues.
 

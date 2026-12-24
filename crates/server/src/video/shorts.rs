@@ -401,8 +401,7 @@ pub async fn accept(
     let mut tx = db.begin().await?;
     let render = sqlx::query!(
         "select cut_id, narration_id from short_renders
-         where organisation_id = $1 and id = $2 and size_bytes is not null
-         for update",
+         where organisation_id = $1 and id = $2 and size_bytes is not null",
         organisation_id,
         id
     )
@@ -417,15 +416,20 @@ pub async fn accept(
     if acceptance.accepted {
         drop_unfinished(&mut tx, owner).await?;
     }
-    sqlx::query!(
+    // Locked only now, after the job of the other one, as a worker that
+    // uploads does. That one may have taken this one's place meanwhile.
+    let changed = sqlx::query!(
         "update short_renders
          set accepted_by = $2, accepted_at = case when $2::uuid is null then null else now() end
-         where id = $1",
+         where id = $1 and num_nonnulls(cut_id, narration_id) = 1",
         id,
         acceptance.accepted.then_some(user_id)
     )
     .execute(&mut *tx)
     .await?;
+    if changed.rows_affected() == 0 {
+        return Err(ShortsError::NotFound);
+    }
     let source_id = sqlx::query_scalar!(
         r#"select coalesce(c.source_id, n.source_id) as "source_id!"
            from short_renders r

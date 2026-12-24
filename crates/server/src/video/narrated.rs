@@ -4,10 +4,10 @@
 use campaigen_worker_api::{Framing, Narrated, Work};
 use serde::Deserialize;
 use sqlx::PgPool;
+use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::jobs;
 use super::shorts::{Owner, ShortsError, make_room, moment};
 
 /// How a narrated video is made.
@@ -102,8 +102,18 @@ pub async fn ask(
             brand: narration.brand,
         },
     };
-    let source_id = Some(narration.source_id);
-    jobs::ask_worker(&mut tx, organisation_id, worker_id, source_id, &work).await?;
+    // With its narration, so it goes with it.
+    sqlx::query!(
+        "insert into worker_jobs (organisation_id, for_worker_id, source_id, narration_id, work)
+         values ($1, $2, $3, $4, $5)",
+        organisation_id,
+        worker_id,
+        narration.source_id,
+        narration_id,
+        Json(&work) as _
+    )
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(narration.source_id)
 }

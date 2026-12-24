@@ -113,15 +113,19 @@ fn write_subtitles(subtitles: Option<&str>, folder: &Path) -> Result<(), String>
 
 impl FfmpegRenderer {
     /// ffmpeg as it is found from another folder: a path to it is from the
-    /// folder the worker runs in.
+    /// folder the worker runs in, and a mere name is looked up.
     fn resolved_ffmpeg(&self) -> Result<PathBuf, String> {
         if self.ffmpeg.components().count() > 1 {
-            std::path::absolute(&self.ffmpeg)
-                .map_err(|error| kept_here("ffmpeg could not be found", &error))
+            resolved(&self.ffmpeg)
         } else {
             Ok(self.ffmpeg.clone())
         }
     }
+}
+
+/// A path as it is found from another folder.
+fn resolved(path: &Path) -> Result<PathBuf, String> {
+    std::path::absolute(path).map_err(|error| kept_here("a file could not be found", &error))
 }
 
 impl Renderer for FfmpegRenderer {
@@ -210,7 +214,11 @@ impl Renderer for FfmpegRenderer {
             let held_ms = spoken.duration_ms.saturating_sub(part_ms);
             let picture = picture(spoken.framing, held_ms, subtitles.is_some());
             let sound = if spoken.original_sound {
-                "[1:a]apad[voice];[0:a:0]volume=0.15,apad[under];\
+                // What starts later or has gaps keeps its place, and stereo
+                // stays stereo.
+                "[1:a]aformat=channel_layouts=stereo,apad[voice];\
+                 [0:a:0]aresample=async=1:first_pts=0,aformat=channel_layouts=stereo,\
+                 volume=0.15,apad[under];\
                  [voice][under]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[sound]"
             } else {
                 "[1:a]apad[sound]"
@@ -224,7 +232,7 @@ impl Renderer for FfmpegRenderer {
                     .args(["-t", &seconds(part_ms), "-i"])
                     .arg(file)
                     .arg("-i")
-                    .arg(&spoken.voice)
+                    .arg(resolved(&spoken.voice)?)
                     .args(["-filter_complex", &format!("{picture};{sound}")])
                     .args(["-map", "[short]", "-map", "[sound]", "-map_metadata", "-1"])
                     .args(["-t", &seconds(spoken.duration_ms)])
@@ -263,11 +271,12 @@ impl Renderer for FfmpegRenderer {
 const PREVIEW: &str = "scale=iw*sar:ih,setsar=1,\
      scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p";
 
-/// The filters that take the voice from a take: without the rumble below
-/// speech, and as loud as videos on YouTube are.
+/// The filters that take the voice from a take: with silence where the
+/// recording has gaps, without the rumble below speech, and as loud as videos
+/// on YouTube are.
 fn voice(offset_ms: u64) -> String {
     format!(
-        "atrim=start={},asetpts=PTS-STARTPTS,highpass=f=80,loudnorm=I=-14:TP=-1.5:LRA=11",
+        "aresample=async=1:first_pts=0,atrim=start={},asetpts=PTS-STARTPTS,highpass=f=80,loudnorm=I=-14:TP=-1.5:LRA=11",
         seconds(offset_ms)
     )
 }

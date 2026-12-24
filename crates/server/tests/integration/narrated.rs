@@ -150,6 +150,22 @@ async fn a_narrated_video_goes_with_its_narration(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn deleting_a_narration_ends_the_work_on_its_video(db: PgPool) {
+    let narrated = Narrated::new(&db).await;
+    let token = narrated.worker_with_video(&db).await;
+    narrated.record(0, WEBM).await;
+    narrated.narrate(wide(), false).await;
+    let claim = narrated.claim(&token).await.body;
+
+    let path = format!("/narrations/{}", narrated.narration);
+    narrated.studio.call("DELETE", &path, None).await;
+    let working = json!({ "kind": "working" });
+    let told = narrated.report(&token, &claim, working).await;
+
+    assert_eq!(told, StatusCode::CONFLICT);
+}
+
+#[sqlx::test]
 async fn a_video_is_made_only_of_a_take_with_a_crop_there_is(db: PgPool) {
     let narrated = Narrated::new(&db).await;
     narrated.worker_with_video(&db).await;

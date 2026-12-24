@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update short_renders\n         set accepted_by = $2, accepted_at = case when $2::uuid is null then null else now() end\n         where id = $1 and num_nonnulls(cut_id, narration_id) = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7f908c6137b3202c25174c1aab49e527586aa1d8d775f90df554c66b5416f731"
+}

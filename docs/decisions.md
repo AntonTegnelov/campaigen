@@ -2,6 +2,12 @@
 
 Choices taken during runs (see [run.md](run.md)), newest first. Each says what was chosen and why, so a later run does not reopen it without new evidence.
 
+## Stories: graphics are templates drawn as SVG by our own code
+
+The graphics that explain a concept in a story are chosen from a few templates, which Claude only fills with words and numbers. They are drawn as SVG by a Rust crate the server and the worker share, and the worker turns the frames into pictures with `resvg` (Apache-2.0 or MIT, a library in the worker, so nothing more is installed on an editor's computer). The page shows the same SVG, so what a member approves is what is rendered.
+
+Letting Claude write free graphics, as HTML or as code for an animation library, would allow more kinds, but every one would have to be looked at for text that runs over its edge, wrong proportions and invented numbers, it would run code a model wrote on a member's computer, and it needs a browser or Python there. Generated pictures and video were ruled out: they cost per second, look like what they are beside hand-drawn art, and cannot be trusted with a number. A story that needs a graphic no template has is a reason to add a template.
+
 ## Narration: the guide voice runs on the worker's computer, with sherpa-onnx and Supertonic
 
 The guide voice only times the script and is never in a finished video, so it has to be clear, not beautiful, and a paid voice service would add an account and a cost for nothing a viewer hears. `sherpa-onnx` comes as a finished program for Windows and Linux and runs without a graphics card. Its voice is the Supertonic 3 model it offers (MIT, 139 MB in one folder), which speaks Swedish and English among 31 languages; both were tried, at about half the length of the speech on two busy cores. The voices made for Piper are no longer read by the program since its version 2, which leaves out the part that turned letters into their sounds, and Piper itself is installed as a Python package, which is more to set up on an editor's computer. When each word is said comes from `whisper.cpp`, which the worker has already, so the voice can be swapped for one that tells no times.
