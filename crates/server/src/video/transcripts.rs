@@ -31,6 +31,11 @@ pub struct Language(String);
 pub struct InvalidLanguage;
 
 impl Language {
+    /// Left to the transcriber.
+    pub(super) fn unknown() -> Self {
+        Self("auto".to_owned())
+    }
+
     pub(super) fn as_str(&self) -> &str {
         &self.0
     }

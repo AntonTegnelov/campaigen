@@ -9,7 +9,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::workers::CurrentWorker;
-use super::{guides, previews, readings, shorts, stills, transcripts};
+use super::{guides, looks, previews, readings, shorts, stills, transcripts};
 
 /// How many claims in a row may come to nothing before the job fails.
 pub const MAX_FRUITLESS_CLAIMS: i32 = 3;
@@ -128,6 +128,9 @@ pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJ
             *language = standing.language;
             *brand = standing.brand;
         }
+        Work::Look {
+            source_id, from_ms, ..
+        } => *from_ms = looks::next_ms(&mut tx, *source_id).await?,
         Work::ReadClip {
             clip_id,
             language,
@@ -191,6 +194,9 @@ pub async fn report(
                         return Err(ReportError::InvalidPart);
                     }
                 }
+                (Work::Look { source_id, .. }, Outcome::Looked) => {
+                    looks::finish(&mut tx, *source_id).await?;
+                }
                 (Work::ReadClip { clip_id, .. }, Outcome::ClipRead) => {
                     readings::finish(&mut tx, *clip_id).await?;
                 }
@@ -245,13 +251,21 @@ async fn take_part(db: &mut PgConnection, work: Work, part: Part) -> Result<bool
             true
         }
         Part::Frame { at_ms, jpeg_base64 } => {
-            let Work::ReadClip { clip_id, .. } = work else {
-                return Err(ReportError::NotThisJob);
+            let (kept, progress) = match work {
+                Work::ReadClip { clip_id, .. } => {
+                    let kept = readings::keep_frame(db, clip_id, at_ms, &jpeg_base64).await?;
+                    (kept, false)
+                }
+                Work::Look { source_id, .. } => {
+                    let kept = looks::keep_frame(db, source_id, at_ms, &jpeg_base64).await?;
+                    (kept, true)
+                }
+                _ => return Err(ReportError::NotThisJob),
             };
-            if !readings::keep_frame(db, clip_id, at_ms, &jpeg_base64).await? {
+            if !kept {
                 return Err(ReportError::InvalidPart);
             }
-            false
+            progress
         }
         Part::Spoken {
             sound_base64,

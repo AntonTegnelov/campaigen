@@ -924,3 +924,44 @@ async fn a_take_nobody_is_heard_in_makes_no_video() {
         fake.reports
     );
 }
+
+#[tokio::test]
+async fn a_video_is_looked_at_every_so_often_from_where_it_was_left() {
+    let (fake, worker) = start(Fake::default(), READY).await;
+    let (_, work) = registered(&worker, "en", 0);
+    let Work::Transcribe {
+        source_id,
+        content_hash,
+        ..
+    } = work
+    else {
+        unreachable!("it is work to transcribe");
+    };
+    fake.lock().unwrap().work = Some(Work::Look {
+        source_id,
+        content_hash,
+        duration_ms: 10_500,
+        every_ms: 4_000,
+        from_ms: 4_000,
+    });
+
+    worker.work_once().await.unwrap();
+
+    let reports = fake.lock().unwrap().reports.clone();
+    let frames: Vec<u64> = reports
+        .iter()
+        .filter_map(|report| match report {
+            Report::Part {
+                part: Part::Frame { at_ms, .. },
+            } => Some(*at_ms),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(frames, [4_000, 8_000]);
+    assert_eq!(
+        reports.last(),
+        Some(&Report::Done {
+            outcome: Outcome::Looked
+        })
+    );
+}
