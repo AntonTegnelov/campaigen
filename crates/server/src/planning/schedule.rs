@@ -377,8 +377,58 @@ fn spread(count: usize, length: usize) -> Vec<usize> {
         .collect()
 }
 
+/// A campaign that got another first day since its schedule was made, which
+/// puts releases on days their platform is quiet on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct OutdatedSchedule {
+    pub campaign_id: Uuid,
+    pub campaign_name: String,
+}
+
+/// The campaigns of an organisation with an outdated schedule, by their
+/// first day: another schedule would take a release off a quiet day.
+pub async fn outdated(
+    db: &PgPool,
+    organisation_id: Uuid,
+    today: Date,
+) -> Result<Vec<OutdatedSchedule>, sqlx::Error> {
+    let campaigns = sqlx::query_as!(
+        OutdatedSchedule,
+        "select id as campaign_id, name as campaign_name from campaigns
+         where organisation_id = $1 and scheduled_at is not null and starts_on is not null
+           and starts_on is distinct from scheduled_start
+         order by starts_on, id",
+        organisation_id
+    )
+    .fetch_all(db)
+    .await?;
+    let mut outdated = Vec::new();
+    for campaign in campaigns {
+        match propose(db, organisation_id, campaign.campaign_id, today).await {
+            Ok(proposal) => {
+                if proposal.changes.iter().any(leaves_quiet_day) {
+                    outdated.push(campaign);
+                }
+            }
+            Err(PlanningError::Database(error)) => return Err(error),
+            // Nothing can be proposed: it is over, has no length, or was
+            // deleted meanwhile.
+            Err(_) => {}
+        }
+    }
+    Ok(outdated)
+}
+
+fn leaves_quiet_day(change: &ProposedPlacement) -> bool {
+    let is_quiet_on =
+        |on: Option<Date>| on.is_some_and(|on| is_quiet(change.release.platform, on.weekday()));
+    is_quiet_on(change.release.due_on) && !is_quiet_on(change.on)
+}
+
 /// Places releases as a member took them from a proposal: all of them, or
-/// none when one was pinned, published or taken out meanwhile.
+/// none when one was pinned, published or taken out meanwhile. Taking none
+/// keeps the schedule as it is.
 pub async fn take(
     db: &PgPool,
     organisation_id: Uuid,
@@ -386,6 +436,17 @@ pub async fn take(
     taken: &TakenSchedule,
 ) -> Result<(), PlanningError> {
     let mut tx = db.begin().await?;
+    let scheduled = sqlx::query!(
+        "update campaigns set scheduled_at = now(), scheduled_start = starts_on
+         where organisation_id = $1 and id = $2",
+        organisation_id,
+        campaign_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    if scheduled.rows_affected() == 0 {
+        return Err(PlanningError::NotFound);
+    }
     for placement in &taken.placements {
         let placed = sqlx::query!(
             "update releases set due_on = null, due_day = $4, at = $5

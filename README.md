@@ -9,6 +9,7 @@ The marketing ERP for Parabel Game Studio: campaign planning, budgets, influence
 ## Layout
 
 - `crates/server`: the Rust server (API, sign-in, the host for the web app). Migrations live in `crates/server/migrations`.
+- `crates/worker`: the program that edits video on a team member's own computer. `crates/worker-api` holds what it and the server say to each other, and `crates/graphics` draws the graphics of stories for both.
 - `web`: the SvelteKit web app, built to static files the server serves.
 - `.sqlx`: the query cache that lets the server build without a database. Regenerate it after changing a query.
 
@@ -61,7 +62,7 @@ Connecting a Twitch account, which whispers to contacts are sent from, needs a T
 
 Discovery scans YouTube once a day for the search terms groups name, which needs `YOUTUBE_API_KEY`, an API key with the YouTube Data API v3 enabled in a Google Cloud project. Without it the server runs and YouTube is not scanned.
 
-The daily planning run drafts replies to contacts and first messages to leads with Claude, which needs `ANTHROPIC_API_KEY`, an API key from the Claude Console. Without it the server runs, the planning run makes its tasks, and no message is drafted.
+Claude drafts replies to contacts and first messages to leads in the daily planning run, finds moments for shorts in the videos, checks kept clips against contracts, and goes through the footage of stories and plans them. That needs `ANTHROPIC_API_KEY`, an API key from the Claude Console. Without it the server runs, the planning run makes its tasks, and the rest is unavailable.
 
 ## Logo
 

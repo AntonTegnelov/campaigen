@@ -9,11 +9,13 @@
 	interface Props {
 		organisationId: string;
 		campaignId: string;
+		/** Whether it is proposed because the campaign's first day changed. */
+		isOutdated: boolean;
 		ontake: (placements: Placement[]) => Promise<void>;
 		onclose: () => void;
 	}
 
-	let { organisationId, campaignId, ontake, onclose }: Props = $props();
+	let { organisationId, campaignId, isOutdated, ontake, onclose }: Props = $props();
 
 	let proposal: ScheduleProposal | null = $state(null);
 	/** The releases a member leaves where they are. */
@@ -21,7 +23,7 @@
 	let error: string | null = $state(null);
 	let busy = $state(false);
 
-	$effect(() => {
+	function load() {
 		proposeSchedule(organisationId, campaignId)
 			.then((loaded) => {
 				proposal = loaded;
@@ -29,7 +31,9 @@
 			.catch((cause: unknown) => {
 				error = cause instanceof Error ? cause.message : String(cause);
 			});
-	});
+	}
+
+	$effect(load);
 
 	async function take(changes: ProposedPlacement[]) {
 		busy = true;
@@ -38,6 +42,8 @@
 			await ontake(changes.map(({ release, day, at }) => ({ release_id: release.id, day, at })));
 		} catch (cause) {
 			error = cause instanceof Error ? cause.message : String(cause);
+			// A release may have changed since it was proposed.
+			load();
 		} finally {
 			busy = false;
 		}
@@ -48,6 +54,12 @@
 	<h3>Proposed schedule</h3>
 	{#if error}
 		<p class="error" role="alert">{error}</p>
+	{/if}
+	{#if isOutdated}
+		<p>
+			The campaign got another first day since its schedule was made, which puts releases on a
+			weekend, when their platform is quiet.
+		</p>
 	{/if}
 	{#if proposal}
 		{@const taken = proposal.changes.filter((change) => !left.includes(change.release.id))}
@@ -99,9 +111,15 @@
 					onclick={() => void take(taken)}>Use this schedule</button
 				>
 			{/if}
-			<button type="button" onclick={onclose}>Close</button>
+			{#if isOutdated}
+				<button type="button" disabled={busy} onclick={() => void take([])}
+					>Keep the schedule as it is</button
+				>
+			{:else}
+				<button type="button" onclick={onclose}>Close</button>
+			{/if}
 		</div>
-	{:else if error}
+	{:else if error && !isOutdated}
 		<button type="button" onclick={onclose}>Close</button>
 	{/if}
 </div>

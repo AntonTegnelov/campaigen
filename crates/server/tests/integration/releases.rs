@@ -4,8 +4,11 @@
 use crate::cuts::Studio;
 use crate::support::Response;
 use axum::http::StatusCode;
+use campaigen_server::attention;
+use campaigen_server::planning::releases::Platform;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::macros::date;
 
 /// A studio with an accepted short and the campaign Launch of its brand, ten
 /// days from 2027-03-01.
@@ -402,4 +405,94 @@ async fn a_schedule_needs_a_length_and_days_that_are_left(db: PgPool) {
 
     assert_eq!(over.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(without_length.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[sqlx::test]
+async fn a_campaign_that_gets_its_date_has_another_schedule_proposed(db: PgPool) {
+    let planned = Planned::new(&db).await;
+    sqlx::query("update campaigns set starts_on = null")
+        .execute(&db)
+        .await
+        .unwrap();
+    for title in ["The map", "The deck"] {
+        let mut input = planned.input("x", &json!({ "kind": "unscheduled" }));
+        input["video_id"] = json!(planned.render(title, true).await);
+        planned.add(input).await;
+    }
+    let campaign = format!("/campaigns/{}", planned.campaign);
+    let schedule = format!("{campaign}/schedule");
+    let releases = format!("{campaign}/releases");
+    let get = async |path: &str| planned.studio.call("GET", path, None).await.body;
+    let proposal = get(&format!("{campaign}/schedule-proposal")).await;
+    let placements: Vec<Value> = proposal["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|change| {
+            json!({ "release_id": change["release"]["id"], "day": change["day"],
+                    "at": change["at"] })
+        })
+        .collect();
+    let take = async |placements: &[Value]| {
+        let taken = json!({ "placements": placements });
+        planned
+            .studio
+            .call("POST", &schedule, Some(taken))
+            .await
+            .body
+    };
+
+    let undated = take(&placements).await;
+    // A Wednesday: the tenth and last day is a Friday. A release added since
+    // would move the others, which has nothing to do with the first day.
+    planned.start_campaign("2190-03-03").await;
+    let mut later = planned.input("x", &json!({ "kind": "unscheduled" }));
+    later["video_id"] = json!(planned.render("The boss", true).await);
+    planned.add(later).await;
+    let on_weekdays = get(&releases).await;
+    // A Thursday, so the last day is a Saturday, which is quiet on X.
+    planned.start_campaign("2190-03-04").await;
+    let ending_on_a_weekend = get(&releases).await;
+    let inbox = get("/attention").await;
+    let kept = take(&[]).await;
+
+    assert_eq!(undated["is_outdated"], false);
+    assert_eq!(on_weekdays["is_outdated"], false);
+    assert_eq!(ending_on_a_weekend["is_outdated"], true);
+    assert_eq!(inbox["outdated_schedules"][0]["campaign_name"], "Launch");
+    assert_eq!(kept["is_outdated"], false);
+    assert_eq!(kept["releases"], ending_on_a_weekend["releases"]);
+}
+
+#[sqlx::test]
+async fn a_release_is_in_the_inbox_from_its_day_until_it_is_published(db: PgPool) {
+    let planned = Planned::new(&db).await;
+    let today = date!(2027 - 03 - 03);
+    let missed = json!({ "kind": "campaign_day", "day": 2 });
+    planned.add(planned.input("tiktok", &missed)).await;
+    let due_today = json!({ "kind": "date", "on": "2027-03-03" });
+    planned.add(planned.input("x", &due_today)).await;
+    let tomorrow = json!({ "kind": "campaign_day", "day": 4 });
+    planned.add(planned.input("instagram", &tomorrow)).await;
+    let done = planned.on_day(1).await;
+    planned.publish(&done, json!("https://youtu.be/abc")).await;
+    let organisation_id = planned
+        .studio
+        .parabel
+        .rsplit('/')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+
+    let attention = attention::of_organisation(&db, organisation_id, today)
+        .await
+        .unwrap();
+
+    let due: Vec<(Platform, bool)> = attention
+        .releases_due
+        .iter()
+        .map(|release| (release.platform, release.overdue))
+        .collect();
+    assert_eq!(due, [(Platform::Tiktok, true), (Platform::X, false)]);
 }

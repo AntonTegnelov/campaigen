@@ -13,4 +13,9 @@ releases: Array<Release>,
 /**
  * The accepted videos of the campaign's brand, latest first.
  */
-videos: Array<AcceptedVideo>, };
+videos: Array<AcceptedVideo>, 
+/**
+ * Whether the campaign got another first day since its schedule was
+ * made, which puts releases on days their platform is quiet on.
+ */
+is_outdated: boolean, };

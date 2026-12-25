@@ -3,6 +3,8 @@ import type { AdsOverPlan } from "./AdsOverPlan";
 import type { DeliverableDue } from "./DeliverableDue";
 import type { DeliverableProposal } from "./DeliverableProposal";
 import type { NotContacted } from "./NotContacted";
+import type { OutdatedSchedule } from "./OutdatedSchedule";
+import type { ReleaseDue } from "./ReleaseDue";
 import type { Unanswered } from "./Unanswered";
 
 /**
@@ -26,6 +28,14 @@ proposals: Array<DeliverableProposal>,
  * Ads that still run although nothing is left of their plan.
  */
 ads_over_plan: Array<AdsOverPlan>, 
+/**
+ * Earliest due first.
+ */
+releases_due: Array<ReleaseDue>, 
+/**
+ * Campaigns whose first day changed since their schedule was made.
+ */
+outdated_schedules: Array<OutdatedSchedule>, 
 /**
  * By name.
  */

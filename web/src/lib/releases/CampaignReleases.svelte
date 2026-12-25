@@ -213,17 +213,20 @@
 				{/each}
 			</ul>
 		{/if}
-		{#if proposing}
-			<ScheduleProposal
-				{organisationId}
-				{campaignId}
-				ontake={async (placements: Placement[]) => {
-					await request(() => takeSchedule(organisationId, campaignId, placements));
-				}}
-				onclose={() => {
-					proposing = false;
-				}}
-			/>
+		{#if proposing || board.is_outdated}
+			<!-- Another one for other releases. -->
+			{#key board}
+				<ScheduleProposal
+					{organisationId}
+					{campaignId}
+					isOutdated={board.is_outdated}
+					ontake={(placements: Placement[]) =>
+						request(() => takeSchedule(organisationId, campaignId, placements))}
+					onclose={() => {
+						proposing = false;
+					}}
+				/>
+			{/key}
 		{/if}
 		{#if editing === 'new'}
 			<ReleaseForm
@@ -241,7 +244,7 @@
 					editing = 'new';
 				}}>Add release</button
 			>
-			{#if !proposing && board.releases.some((release) => release.link === null)}
+			{#if !proposing && !board.is_outdated && board.releases.some((release) => release.link === null)}
 				<button
 					type="button"
 					onclick={() => {
