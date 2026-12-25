@@ -3,6 +3,7 @@
 		addPart,
 		deletePart,
 		getPlan,
+		graphicUrl,
 		planStory,
 		reorderParts,
 		updatePart,
@@ -150,6 +151,7 @@
 				<li>
 					{#if editing && 'id' in editing && editing.id === part.id}
 						<PartForm
+							{organisationId}
 							content={part.content}
 							line={part.line}
 							{videos}
@@ -162,6 +164,12 @@
 								<img
 									src={videoFrameUrl(organisationId, part.content.video_id, part.frame_at_ms)}
 									alt=""
+									loading="lazy"
+								/>
+							{:else if part.content.kind === 'graphic'}
+								<img
+									src={graphicUrl(organisationId, part.content.graphic)}
+									alt="How the graphic will look"
 									loading="lazy"
 								/>
 							{/if}
@@ -222,6 +230,7 @@
 		</ol>
 		{#if editing && 'content' in editing}
 			<PartForm
+				{organisationId}
 				content={editing.content}
 				line=""
 				{videos}
@@ -314,7 +323,7 @@
 	}
 
 	img {
-		width: 9rem;
+		width: 12rem;
 		align-self: flex-start;
 		border-radius: 0.25rem;
 	}

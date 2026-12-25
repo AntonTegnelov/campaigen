@@ -75,8 +75,7 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 Phase 10 of [plan.md](plan.md), dev-day and art stories, split into pull-request-sized tasks. Take them from the top. How graphics are made is in [decisions.md](decisions.md).
 
-1. **Graphics.** The templates (a title, a number that changes, values compared, a curve over time, steps from cause to effect) are drawn as SVG from their data and how far their animation has come, by one crate the server and the worker share. The plan's page shows each as it will look, and a member corrects its words and numbers.
-2. **The story rendered.** The worker renders the parts in order, from as many videos as there are on its computer, upright or wide, with the lines as captions and the footage's own sound where it plays at its own speed. The result is registered as a video of its own, so it can be watched, accepted, cut into shorts and narrated as any other, with the lines as the narration's first script.
+1. **The story rendered.** The worker renders the parts in order, from as many videos as there are on its computer, upright or wide, with the lines as captions and the footage's own sound where it plays at its own speed. The result is registered as a video of its own, so it can be watched, accepted, cut into shorts and narrated as any other, with the lines as the narration's first script.
 
 When the queue is empty, splitting the next phase of `plan.md` into tasks here is the next task, and the run continues.
 

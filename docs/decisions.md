@@ -4,7 +4,7 @@ Choices taken during runs (see [run.md](run.md)), newest first. Each says what w
 
 ## Stories: graphics are templates drawn as SVG by our own code
 
-The graphics that explain a concept in a story are chosen from a few templates, which Claude only fills with words and numbers. They are drawn as SVG by a Rust crate the server and the worker share, and the worker turns the frames into pictures with `resvg` (Apache-2.0 or MIT, a library in the worker, so nothing more is installed on an editor's computer). The page shows the same SVG, so what a member approves is what is rendered.
+The graphics that explain a concept in a story are chosen from a few templates, which Claude only fills with words and numbers. They are drawn as SVG by a Rust crate the server and the worker share, which turns them into pictures with `resvg` (Apache-2.0 or MIT, a library, so nothing more is installed on an editor's computer) and a font of its own. The page shows a picture from the same crate, not the SVG, which a browser would draw with other fonts. So what a member approves is what is rendered.
 
 Letting Claude write free graphics, as HTML or as code for an animation library, would allow more kinds, but every one would have to be looked at for text that runs over its edge, wrong proportions and invented numbers, it would run code a model wrote on a member's computer, and it needs a browser or Python there. Generated pictures and video were ruled out: they cost per second, look like what they are beside hand-drawn art, and cannot be trusted with a number. A story that needs a graphic no template has is a reason to add a template.
 

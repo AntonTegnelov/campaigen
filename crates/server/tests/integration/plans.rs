@@ -390,3 +390,26 @@ async fn a_plan_needs_moments_and_is_the_organisations_own(db: PgPool) {
     assert_eq!(answers, [StatusCode::NOT_FOUND; 4]);
     assert_eq!(nothing.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[sqlx::test]
+async fn a_graphic_is_shown_as_it_will_look_if_it_can_be_drawn(db: PgPool) {
+    let planned = Planned::new(&db).await;
+    let path = |graphic: Value| {
+        let of: String =
+            url::form_urlencoded::byte_serialize(graphic.to_string().as_bytes()).collect();
+        format!("/graphic?of={of}")
+    };
+    let steps = |steps: Value| json!({ "kind": "steps", "title": "Why & how", "steps": steps });
+
+    let shown = planned
+        .call("GET", &path(steps(json!(["One", "Two <b>"]))), None)
+        .await;
+    let alone = planned
+        .call("GET", &path(steps(json!(["One"]))), None)
+        .await;
+    let nothing = planned.call("GET", "/graphic?of=nothing", None).await;
+
+    assert_eq!(shown.status, StatusCode::OK);
+    assert_eq!(alone.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(nothing.status, StatusCode::UNPROCESSABLE_ENTITY);
+}

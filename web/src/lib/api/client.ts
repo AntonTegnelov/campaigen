@@ -35,6 +35,7 @@ import type { YouTubeSuggestions } from './generated/YouTubeSuggestions';
 import type { TwitchCategory } from './generated/TwitchCategory';
 import type { GroupInput } from './generated/GroupInput';
 import type { GuideInput } from './generated/GuideInput';
+import type { Graphic } from './generated/Graphic';
 import type { PartInput } from './generated/PartInput';
 import type { PartOrder } from './generated/PartOrder';
 import type { PlanBoard } from './generated/PlanBoard';
@@ -1088,6 +1089,14 @@ export function updatePart(
 /** Removes a part; returns its story's plan. */
 export function deletePart(organisationId: string, partId: string): Promise<PlanBoard> {
 	return sendJson('DELETE', organisationPath(organisationId, `/story-parts/${partId}`));
+}
+
+/** Where a graphic is served as it will look, or refused when it cannot be drawn. */
+export function graphicUrl(organisationId: string, graphic: Graphic): string {
+	return organisationPath(
+		organisationId,
+		`/graphic?of=${encodeURIComponent(JSON.stringify(graphic))}`
+	);
 }
 
 /** Where a frame of a video that was looked at is served. */
