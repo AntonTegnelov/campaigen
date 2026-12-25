@@ -18,13 +18,13 @@ type Window = (String, i64, i64, usize, usize);
 
 /// Answers what a test sets, in order, and then with nothing.
 #[derive(Default)]
-struct FakeReader {
+pub struct FakeReader {
     answers: Mutex<Vec<Result<Vec<NotedMoment>, AgentError>>>,
     windows: Mutex<Vec<Window>>,
 }
 
 impl FakeReader {
-    fn answering(answers: Vec<Result<Vec<NotedMoment>, AgentError>>) -> Self {
+    pub fn answering(answers: Vec<Result<Vec<NotedMoment>, AgentError>>) -> Self {
         Self {
             answers: Mutex::new(answers),
             ..Self::default()
@@ -56,7 +56,7 @@ impl FootageReader for FakeReader {
     }
 }
 
-fn moment(from_s: i64, to_s: i64, what: &str) -> NotedMoment {
+pub fn moment(from_s: i64, to_s: i64, what: &str) -> NotedMoment {
     NotedMoment {
         from_ms: from_s * 1000,
         to_ms: to_s * 1000,
@@ -66,13 +66,13 @@ fn moment(from_s: i64, to_s: i64, what: &str) -> NotedMoment {
 }
 
 /// A story of a video of 9 seconds and one of 40 minutes, both looked at.
-struct Told {
-    footage: Footage,
-    story: String,
+pub struct Told {
+    pub footage: Footage,
+    pub story: String,
 }
 
 impl Told {
-    async fn new(db: &PgPool) -> Self {
+    pub async fn new(db: &PgPool) -> Self {
         let footage = Footage::new(db).await;
         let added = footage.add(footage.story()).await;
         for (video, every_ms) in [(footage.short, 2_000_i64), (footage.studio.video, 8_000)] {
@@ -94,7 +94,7 @@ impl Told {
         Self { footage, story }
     }
 
-    async fn ask(&self) -> crate::support::Response {
+    pub async fn ask(&self) -> crate::support::Response {
         let path = format!("/stories/{}/moments", self.story);
         self.footage.studio.call("POST", &path, None).await
     }

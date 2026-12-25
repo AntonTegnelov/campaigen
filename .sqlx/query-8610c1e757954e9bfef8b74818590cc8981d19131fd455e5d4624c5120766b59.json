@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update story_parts p set position = o.place::integer - 1\n         from unnest($2::uuid[]) with ordinality as o (id, place)\n         where p.story_id = $1 and p.id = o.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8610c1e757954e9bfef8b74818590cc8981d19131fd455e5d4624c5120766b59"
+}

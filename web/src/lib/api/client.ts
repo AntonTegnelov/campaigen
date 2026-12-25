@@ -35,6 +35,10 @@ import type { YouTubeSuggestions } from './generated/YouTubeSuggestions';
 import type { TwitchCategory } from './generated/TwitchCategory';
 import type { GroupInput } from './generated/GroupInput';
 import type { GuideInput } from './generated/GuideInput';
+import type { PartInput } from './generated/PartInput';
+import type { PartOrder } from './generated/PartOrder';
+import type { PlanBoard } from './generated/PlanBoard';
+import type { PlanInput } from './generated/PlanInput';
 import type { MomentBoard } from './generated/MomentBoard';
 import type { MomentDecision } from './generated/MomentDecision';
 import type { NarratedInput } from './generated/NarratedInput';
@@ -1038,6 +1042,52 @@ export function decideMoment(
 		organisationPath(organisationId, `/story-moments/${momentId}/decision`),
 		decision
 	);
+}
+
+/** A story's edit plan. */
+export function getPlan(organisationId: string, storyId: string): Promise<PlanBoard> {
+	return sendJson('GET', organisationPath(organisationId, `/stories/${storyId}/plan`));
+}
+
+/** Has a plan made, around the parts a member changed; returns the plan. */
+export function planStory(
+	organisationId: string,
+	storyId: string,
+	input: PlanInput
+): Promise<PlanBoard> {
+	return sendJson('POST', organisationPath(organisationId, `/stories/${storyId}/plan`), input);
+}
+
+/** Puts a story's parts in another order; returns its plan. */
+export function reorderParts(
+	organisationId: string,
+	storyId: string,
+	order: PartOrder
+): Promise<PlanBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/stories/${storyId}/plan/order`), order);
+}
+
+/** Adds a part at the end of a story; returns its plan. */
+export function addPart(
+	organisationId: string,
+	storyId: string,
+	input: PartInput
+): Promise<PlanBoard> {
+	return sendJson('POST', organisationPath(organisationId, `/stories/${storyId}/parts`), input);
+}
+
+/** Changes a part; returns its story's plan. */
+export function updatePart(
+	organisationId: string,
+	partId: string,
+	input: PartInput
+): Promise<PlanBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/story-parts/${partId}`), input);
+}
+
+/** Removes a part; returns its story's plan. */
+export function deletePart(organisationId: string, partId: string): Promise<PlanBoard> {
+	return sendJson('DELETE', organisationPath(organisationId, `/story-parts/${partId}`));
 }
 
 /** Where a frame of a video that was looked at is served. */

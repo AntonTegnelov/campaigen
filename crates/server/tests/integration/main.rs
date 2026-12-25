@@ -37,6 +37,7 @@ mod outbound;
 mod phases_groups;
 mod planning;
 mod planning_run;
+mod plans;
 mod readings;
 mod received_whispers;
 mod sampling;

@@ -9,10 +9,12 @@ use super::{AtQuery, ItemPath, JsonBody, MemberOf, jpeg};
 use crate::app::AppState;
 use crate::error::AppError;
 use crate::video::moments::{self, MomentBoard, MomentDecision, MomentsError};
+use crate::video::plans::{self, PartInput, PartOrder, PlanBoard, PlanInput, PlansError};
 use crate::video::stories::{self, Story, StoryInput};
 
 /// Routes relative to `/api/v1/organisations/{organisation_id}`. Every
-/// change answers with the refreshed stories, or moments of the story.
+/// change answers with the refreshed stories, or moments or plan of
+/// the story.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/stories", get(list_stories).post(add_story))
@@ -23,6 +25,10 @@ pub fn router() -> Router<AppState> {
             get(moment_board).post(search_moments),
         )
         .route("/story-moments/{id}/decision", put(decide_moment))
+        .route("/stories/{id}/plan", get(plan_board).post(plan_story))
+        .route("/stories/{id}/plan/order", put(reorder_parts))
+        .route("/stories/{id}/parts", post(add_part))
+        .route("/story-parts/{id}", put(update_part).delete(delete_part))
         .route("/video-sources/{id}/frame", get(video_frame))
 }
 
@@ -96,6 +102,77 @@ async fn decide_moment(
     Ok(Json(
         moments::board(&state.db, organisation_id, story_id).await?,
     ))
+}
+
+async fn fresh_plan(
+    state: &AppState,
+    organisation_id: Uuid,
+    story_id: Uuid,
+) -> Result<Json<PlanBoard>, AppError> {
+    Ok(Json(
+        plans::board(&state.db, organisation_id, story_id).await?,
+    ))
+}
+
+async fn plan_board(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<PlanBoard>, AppError> {
+    fresh_plan(&state, organisation_id, id).await
+}
+
+async fn plan_story(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<PlanInput>,
+) -> Result<Json<PlanBoard>, AppError> {
+    if !state.has_language_model {
+        return Err(PlansError::NoEditor.into());
+    }
+    plans::ask(&state.db, organisation_id, id, &input.comment).await?;
+    fresh_plan(&state, organisation_id, id).await
+}
+
+async fn reorder_parts(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(order): JsonBody<PartOrder>,
+) -> Result<Json<PlanBoard>, AppError> {
+    plans::reorder(&state.db, organisation_id, id, &order).await?;
+    fresh_plan(&state, organisation_id, id).await
+}
+
+async fn add_part(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<PartInput>,
+) -> Result<(StatusCode, Json<PlanBoard>), AppError> {
+    plans::add_part(&state.db, organisation_id, id, &input).await?;
+    let plan = fresh_plan(&state, organisation_id, id).await?;
+    Ok((StatusCode::CREATED, plan))
+}
+
+async fn update_part(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<PartInput>,
+) -> Result<Json<PlanBoard>, AppError> {
+    let story_id = plans::update_part(&state.db, organisation_id, id, &input).await?;
+    fresh_plan(&state, organisation_id, story_id).await
+}
+
+async fn delete_part(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<PlanBoard>, AppError> {
+    let story_id = plans::delete_part(&state.db, organisation_id, id).await?;
+    fresh_plan(&state, organisation_id, story_id).await
 }
 
 /// A frame of a video from the moment asked for.

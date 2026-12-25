@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into story_parts (story_id, position, content, source_id, line)\n                     select $1, $2, $3, $4, $5\n                     where $4::uuid is null\n                        or exists (select 1 from story_videos\n                                   where story_id = $1 and source_id = $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Jsonb",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8d9b805a786c77de9d3f5f690a1d498a898351c48d7004d2108dba018f2eca0d"
+}

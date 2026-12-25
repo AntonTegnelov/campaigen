@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from story_parts where story_id = $1 and not edited",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3029bfba67ce1494a53c2b491698a0cc929161bb0b8151a5c3bd9b1a42c88077"
+}

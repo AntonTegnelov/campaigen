@@ -1,0 +1,81 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select y.id, y.title, y.account, y.length_ms, p.comment,\n                  coalesce((select b.name from story_videos v\n                            join video_sources s on s.id = v.source_id\n                            join brands b on b.id = s.brand_id\n                            where v.story_id = y.id limit 1), '') as \"brand!\"\n           from story_plans p join stories y on y.id = p.story_id\n           where p.status = 'waiting' order by p.asked_at limit 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "stories",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stories",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "account",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stories",
+            "name": "account"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "length_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "stories",
+            "name": "length_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "comment",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "story_plans",
+            "name": "comment"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "brand!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "393878011eafa6114b3b107ef78b3e2ce42bddff9b7bd4aeff22b34e8e4190c2"
+}

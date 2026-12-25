@@ -9,6 +9,7 @@ pub mod looks;
 pub mod moments;
 pub mod narrated;
 pub mod narrations;
+pub mod plans;
 pub mod previews;
 pub mod readings;
 pub mod shorts;
