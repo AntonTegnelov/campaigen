@@ -24,6 +24,7 @@ use crate::video::corrections::CorrectionsError;
 use crate::video::cuts::CutsError;
 use crate::video::guides::GuidesError;
 use crate::video::jobs::ReportError;
+use crate::video::moments::MomentsError;
 use crate::video::narrations::NarrationsError;
 use crate::video::previews::PreviewsError;
 use crate::video::readings::{FetchError, ReadingsError};
@@ -402,6 +403,19 @@ impl From<TakesError> for AppError {
             TakesError::Receive(error) => error.into(),
             TakesError::Store(error) => Self::Store(error),
             TakesError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<MomentsError> for AppError {
+    fn from(error: MomentsError) -> Self {
+        match error {
+            MomentsError::NotFound => Self::NotFound,
+            MomentsError::NoReader | MomentsError::NotReady => Self::Invalid(error.to_string()),
+            MomentsError::AlreadyWorking => {
+                Self::Conflict("The footage is being gone through already.")
+            }
+            MomentsError::Database(error) => Self::Database(error),
         }
     }
 }

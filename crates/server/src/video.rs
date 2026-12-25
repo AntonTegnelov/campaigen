@@ -6,6 +6,7 @@ pub mod cuts;
 pub mod guides;
 pub mod jobs;
 pub mod looks;
+pub mod moments;
 pub mod narrated;
 pub mod narrations;
 pub mod previews;

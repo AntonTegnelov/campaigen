@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "delete from story_videos where story_id = $1",
+  "query": "delete from story_moments where source_id = $1",
   "describe": {
     "columns": [],
     "parameters": {
@@ -10,5 +10,5 @@
     },
     "nullable": []
   },
-  "hash": "82abb67953c45bd3e419ef22f7b57d6be268f1136790d3d69a0b097466563f8a"
+  "hash": "7968e623689fdd0f78c57d9089088b51d6bad9a1e002cf6d3009b46ce81c21da"
 }

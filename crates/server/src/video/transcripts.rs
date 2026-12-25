@@ -169,10 +169,20 @@ pub async fn start(
     .execute(&mut *tx)
     .await?;
     if anew.rows_affected() > 0 {
-        // How far the old transcript was read says nothing about the new.
+        // How far the old transcript was read, and what was noted by it,
+        // says nothing about the new.
         sqlx::query!("delete from cut_searches where source_id = $1", source_id)
             .execute(&mut *tx)
             .await?;
+        sqlx::query!("delete from story_moments where source_id = $1", source_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query!(
+            "update story_videos set read_ms = 0, skipped_ms = 0 where source_id = $1",
+            source_id
+        )
+        .execute(&mut *tx)
+        .await?;
     }
     let video = (source_id, source.content_hash, source.duration_ms);
     ask(&mut tx, organisation_id, worker_id, video, language).await?;

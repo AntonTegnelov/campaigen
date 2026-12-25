@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update story_videos set read_ms = 0, skipped_ms = 0 where source_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "280a97ee6556c80ccf23837271d6f7a8bd01ed380733a1f5fc671e80357c775d"
+}

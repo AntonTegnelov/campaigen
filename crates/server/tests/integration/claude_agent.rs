@@ -14,6 +14,7 @@ use campaigen_server::clips::checks::{
 };
 use campaigen_server::contacts::{Channel, Party, PartyKind, PipelineStage};
 use campaigen_server::video::cuts::{CutFinder, CutRequest, FoundCut, SaidLine};
+use campaigen_server::video::moments::{FootageReader, FootageWindow, NotedMoment, StoryBrief};
 use serde_json::{Value, json};
 use time::macros::{date, datetime};
 use uuid::Uuid;
@@ -393,4 +394,58 @@ async fn each_term_is_concluded_from_the_numbered_observations() {
         quoted["observations"],
         json!([{ "number": 0, "second": 610, "what": "The title screen." }])
     );
+}
+
+#[tokio::test]
+async fn moments_are_noted_with_the_recording_only_as_quoted_data() {
+    let reply = json!({ "moments": [
+        { "from_second": 0, "to_second": 4, "what": "The spell kills everyone.", "worth": 3 }
+    ]});
+    let (claude, agent) = start(StatusCode::OK, "end_turn", reply).await;
+    let brief = StoryBrief {
+        brand: "Aeriasong".to_owned(),
+        title: "A spell too strong".to_owned(),
+        account: "We rebalanced it.".to_owned(),
+        length_ms: 60_000,
+    };
+    let lines = [HeardLine {
+        from_ms: 1_500,
+        text: INJECTION.to_owned(),
+    }];
+    let frames = [SeenFrame {
+        at_ms: 0,
+        jpeg: vec![0xff, 0xd8, 0xff],
+    }];
+
+    let noted = agent
+        .note(
+            &brief,
+            FootageWindow {
+                video: "Spell",
+                from_ms: 500,
+                to_ms: 9_000,
+                lines: &lines,
+                frames: &frames,
+            },
+        )
+        .await
+        .unwrap();
+
+    // It starts no earlier than the window does.
+    assert_eq!(
+        noted,
+        [NotedMoment {
+            from_ms: 500,
+            to_ms: 4_000,
+            what: "The spell kills everyone.".to_owned(),
+            worth: 3,
+        }]
+    );
+    let request = claude.lock().unwrap().requests.pop().unwrap();
+    assert!(!request["system"].to_string().contains(INJECTION));
+    let content = request["messages"][0]["content"].as_array().unwrap();
+    let quoted: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(quoted["story"]["what_was_done"], "We rebalanced it.");
+    assert_eq!(quoted["said"], json!([{ "second": 1, "text": INJECTION }]));
+    assert_eq!(content.len(), 3);
 }

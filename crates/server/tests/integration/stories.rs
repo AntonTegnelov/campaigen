@@ -15,13 +15,13 @@ const JPEG: [u8; 5] = [0xff, 0xd8, 0xff, 1, 2];
 
 /// A studio with a transcribed video of 40 minutes and one of 9 seconds
 /// without sound.
-struct Footage {
-    studio: Studio,
-    short: Uuid,
+pub struct Footage {
+    pub studio: Studio,
+    pub short: Uuid,
 }
 
 impl Footage {
-    async fn new(db: &PgPool) -> Self {
+    pub async fn new(db: &PgPool) -> Self {
         let studio = Studio::new(db).await;
         let short = sqlx::query_scalar(
             "insert into video_sources
@@ -37,14 +37,14 @@ impl Footage {
         Self { studio, short }
     }
 
-    fn story(&self) -> Value {
+    pub fn story(&self) -> Value {
         json!({
             "title": "A spell too strong", "account": "We rebalanced it for two days.",
             "length_ms": 60_000, "video_ids": [self.short, self.studio.video]
         })
     }
 
-    async fn add(&self, story: Value) -> Response {
+    pub async fn add(&self, story: Value) -> Response {
         self.studio.call("POST", "/stories", Some(story)).await
     }
 
