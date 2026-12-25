@@ -23,7 +23,7 @@
 	let error: string | null = $state(null);
 	let busy = $state(false);
 
-	$effect(() => {
+	function load() {
 		proposeSchedule(organisationId, campaignId)
 			.then((loaded) => {
 				proposal = loaded;
@@ -31,7 +31,9 @@
 			.catch((cause: unknown) => {
 				error = cause instanceof Error ? cause.message : String(cause);
 			});
-	});
+	}
+
+	$effect(load);
 
 	async function take(changes: ProposedPlacement[]) {
 		busy = true;
@@ -40,6 +42,8 @@
 			await ontake(changes.map(({ release, day, at }) => ({ release_id: release.id, day, at })));
 		} catch (cause) {
 			error = cause instanceof Error ? cause.message : String(cause);
+			// A release may have changed since it was proposed.
+			load();
 		} finally {
 			busy = false;
 		}
@@ -52,7 +56,10 @@
 		<p class="error" role="alert">{error}</p>
 	{/if}
 	{#if isOutdated}
-		<p>The campaign got another first day since its schedule was made, so its weekdays changed.</p>
+		<p>
+			The campaign got another first day since its schedule was made, which puts releases on a
+			weekend, when their platform is quiet.
+		</p>
 	{/if}
 	{#if proposal}
 		{@const taken = proposal.changes.filter((change) => !left.includes(change.release.id))}
@@ -112,7 +119,7 @@
 				<button type="button" onclick={onclose}>Close</button>
 			{/if}
 		</div>
-	{:else if error}
+	{:else if error && !isOutdated}
 		<button type="button" onclick={onclose}>Close</button>
 	{/if}
 </div>

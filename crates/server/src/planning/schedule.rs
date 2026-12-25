@@ -377,8 +377,8 @@ fn spread(count: usize, length: usize) -> Vec<usize> {
         .collect()
 }
 
-/// A campaign that got another first day since its schedule was made, for
-/// which another one is proposed.
+/// A campaign that got another first day since its schedule was made, which
+/// puts releases on days their platform is quiet on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct OutdatedSchedule {
@@ -387,7 +387,7 @@ pub struct OutdatedSchedule {
 }
 
 /// The campaigns of an organisation with an outdated schedule, by their
-/// first day. One for which nothing would change is none of them.
+/// first day: another schedule would take a release off a quiet day.
 pub async fn outdated(
     db: &PgPool,
     organisation_id: Uuid,
@@ -406,8 +406,11 @@ pub async fn outdated(
     let mut outdated = Vec::new();
     for campaign in campaigns {
         match propose(db, organisation_id, campaign.campaign_id, today).await {
-            Ok(proposal) if proposal.changes.is_empty() => {}
-            Ok(_) => outdated.push(campaign),
+            Ok(proposal) => {
+                if proposal.changes.iter().any(leaves_quiet_day) {
+                    outdated.push(campaign);
+                }
+            }
             Err(PlanningError::Database(error)) => return Err(error),
             // Nothing can be proposed: it is over, has no length, or was
             // deleted meanwhile.
@@ -415,6 +418,12 @@ pub async fn outdated(
         }
     }
     Ok(outdated)
+}
+
+fn leaves_quiet_day(change: &ProposedPlacement) -> bool {
+    let is_quiet_on =
+        |on: Option<Date>| on.is_some_and(|on| is_quiet(change.release.platform, on.weekday()));
+    is_quiet_on(change.release.due_on) && !is_quiet_on(change.on)
 }
 
 /// Places releases as a member took them from a proposal: all of them, or

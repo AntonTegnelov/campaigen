@@ -122,7 +122,7 @@ pub struct ReleaseBoard {
     /// The accepted videos of the campaign's brand, latest first.
     pub videos: Vec<AcceptedVideo>,
     /// Whether the campaign got another first day since its schedule was
-    /// made, and another one is proposed.
+    /// made, which puts releases on days their platform is quiet on.
     pub is_outdated: bool,
 }
 

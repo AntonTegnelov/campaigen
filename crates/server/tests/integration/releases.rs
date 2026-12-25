@@ -443,8 +443,12 @@ async fn a_campaign_that_gets_its_date_has_another_schedule_proposed(db: PgPool)
     };
 
     let undated = take(&placements).await;
-    // A Wednesday: the tenth and last day is a Friday, and nothing changes.
+    // A Wednesday: the tenth and last day is a Friday. A release added since
+    // would move the others, which has nothing to do with the first day.
     planned.start_campaign("2190-03-03").await;
+    let mut later = planned.input("x", &json!({ "kind": "unscheduled" }));
+    later["video_id"] = json!(planned.render("The boss", true).await);
+    planned.add(later).await;
     let on_weekdays = get(&releases).await;
     // A Thursday, so the last day is a Saturday, which is quiet on X.
     planned.start_campaign("2190-03-04").await;

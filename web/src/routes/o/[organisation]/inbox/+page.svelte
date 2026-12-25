@@ -298,7 +298,9 @@
 								campaign: outdated.campaign_id
 							})}>{outdated.campaign_name}</a
 						>
-						<span class="muted">got another first day: look at its new schedule</span>
+						<span class="muted"
+							>got another first day, which puts releases on a weekend: look at its new schedule</span
+						>
 					</li>
 				{/each}
 				{#each attention.unanswered as waiting (waiting.party_id)}
