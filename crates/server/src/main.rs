@@ -338,8 +338,7 @@ fn start_clipping(db: &PgPool, store: &Arc<dyn ObjectStore>, yt_dlp: Option<Path
 }
 
 /// Finds the cuts, checks the clips and goes through the footage members ask
-/// for, when the server has
-/// a language model. Returns whether it does.
+/// for, when the server has a language model. Returns whether it does.
 fn start_reading_videos(db: &PgPool, agent: Option<&Arc<ClaudeAgent>>) -> bool {
     let Some(agent) = agent else {
         return false;

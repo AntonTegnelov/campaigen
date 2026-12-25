@@ -227,6 +227,62 @@ async fn changing_a_story_keeps_what_was_noted_in_the_videos_that_stay(db: PgPoo
 }
 
 #[sqlx::test]
+async fn a_video_is_gone_through_only_once_it_is_transcribed(db: PgPool) {
+    let told = Told::new(&db).await;
+    told.ask().await;
+    sqlx::query("update transcripts set finished_at = null")
+        .execute(&db)
+        .await
+        .unwrap();
+    let reader = FakeReader::default();
+
+    work_on_searches(&db, &reader).await.unwrap();
+
+    assert_eq!(reader.windows().len(), 1);
+    assert_eq!(told.board().await["state"], json!({ "kind": "unread" }));
+}
+
+#[sqlx::test]
+async fn a_search_that_stopped_in_a_video_taken_out_since_is_finished(db: PgPool) {
+    let told = Told::new(&db).await;
+    told.ask().await;
+    let reader = FakeReader::answering(vec![
+        Ok(vec![moment(2, 5, "It kills everyone.")]),
+        Err(AgentError::Unavailable("overloaded".to_owned())),
+    ]);
+    work_on_searches(&db, &reader).await.unwrap();
+
+    let mut fewer = told.footage.story();
+    fewer["video_ids"] = json!([told.footage.short]);
+    let path = format!("/stories/{}", told.story);
+    told.footage.studio.call("PUT", &path, Some(fewer)).await;
+
+    assert_eq!(told.board().await["state"], json!({ "kind": "finished" }));
+}
+
+#[sqlx::test]
+async fn a_video_transcribed_anew_has_to_be_gone_through_again(db: PgPool) {
+    let told = Told::new(&db).await;
+    crate::stills::worker(&db, &told.footage.studio, "Editing machine").await;
+    told.ask().await;
+    let reader = FakeReader::answering(vec![
+        Ok(vec![moment(2, 5, "It kills everyone.")]),
+        Ok(vec![moment(10, 20, "It is drawn.")]),
+    ]);
+    work_on_searches(&db, &reader).await.unwrap();
+
+    let path = format!("/video-sources/{}/transcript", told.footage.studio.video);
+    let anew = json!({ "language": "sv" });
+    let anew = told.footage.studio.call("POST", &path, Some(anew)).await;
+    let board = told.board().await;
+
+    assert_eq!(anew.status, StatusCode::OK, "{}", anew.body);
+    assert_eq!(board["state"], json!({ "kind": "unread" }));
+    assert_eq!(board["read_ms"], 9_000);
+    assert_eq!(board["moments"].as_array().unwrap().len(), 1);
+}
+
+#[sqlx::test]
 async fn footage_nobody_looked_at_or_of_another_organisation_is_not_gone_through(db: PgPool) {
     let footage = Footage::new(&db).await;
     let added = footage.add(footage.story()).await;

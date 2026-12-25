@@ -229,10 +229,9 @@ pub async fn board(
     .await?;
     let state = match (search.status.as_deref(), search.failure) {
         (Some("waiting"), _) => MomentSearchState::Working,
+        // Also where the video it stopped in was taken out since.
+        (Some(_), _) if search.read_ms == search.footage_ms => MomentSearchState::Finished,
         (_, Some(reason)) => MomentSearchState::Stopped { reason },
-        (Some("finished"), None) if search.read_ms == search.footage_ms => {
-            MomentSearchState::Finished
-        }
         _ => MomentSearchState::Unread,
     };
     Ok(MomentBoard {
@@ -328,8 +327,8 @@ pub async fn work_on_searches(
 }
 
 async fn next_waiting(db: &PgPool) -> Result<Option<Waiting>, sqlx::Error> {
-    // A video that was added since and is not looked at yet is left for the
-    // next time a member asks.
+    // A video that was added since and is not looked at or transcribed yet is
+    // left for the next time a member asks.
     let row = sqlx::query!(
         r#"select y.id, y.title, y.account, y.length_ms,
                   coalesce((select b.name from story_videos v
@@ -346,7 +345,9 @@ async fn next_waiting(db: &PgPool) -> Result<Option<Waiting>, sqlx::Error> {
                               join video_sources s on s.id = v.source_id
                               join source_looks l
                                 on l.source_id = s.id and l.finished_at is not null
+                              left join transcripts t on t.source_id = s.id
                               where v.story_id = y.id and v.read_ms < s.duration_ms
+                                and (not s.has_sound or t.finished_at is not null)
                               order by v.position limit 1) n on true
            where q.status = 'waiting'
            order by q.asked_at limit 1"#,

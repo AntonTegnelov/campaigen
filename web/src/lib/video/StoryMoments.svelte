@@ -45,8 +45,11 @@
 		void attempt(() => getMoments(organisationId, storyId));
 	}
 
+	/** Changes when the story is made from other videos, and so has other moments. */
+	const madeFrom = $derived(videos.map((video) => video.id).join());
+
 	$effect(() => {
-		if (organisationId && storyId) {
+		if (organisationId && storyId && madeFrom) {
 			board = null;
 			load();
 		}
