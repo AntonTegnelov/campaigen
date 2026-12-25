@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select r.id, r.campaign_id, r.platform, r.title, r.text, r.due_on, r.due_day,\n                  r.at as \"at: Time\", r.pinned, r.link, r.created_at, c.starts_on,\n                  v.id as \"video_id?\", v.title as \"video_title?\", v.wide as \"wide?\"\n           from releases r\n           join campaigns c on c.id = r.campaign_id\n           left join accepted_videos v on v.id = r.video_id\n           where r.organisation_id = $1 and r.campaign_id = any($2)",
+  "query": "select r.id, r.campaign_id, r.platform, r.title, r.text, r.due_on, r.due_day,\n                  r.at as \"at: Time\", r.pinned, r.link, r.created_at, c.starts_on,\n                  v.id as \"video_id?\", v.title as \"video_title?\", v.wide as \"wide?\",\n                  v.made_from as \"made_from?\", r.strong\n           from releases r\n           join campaigns c on c.id = r.campaign_id\n           left join accepted_videos v on v.id = r.video_id\n           where r.organisation_id = $1 and r.campaign_id = any($2)",
   "describe": {
     "columns": [
       {
@@ -167,6 +167,28 @@
             "name": "wide"
           }
         }
+      },
+      {
+        "ordinal": 15,
+        "name": "made_from?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "accepted_videos",
+            "name": "made_from"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "strong",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "strong"
+          }
+        }
       }
     ],
     "parameters": {
@@ -190,8 +212,10 @@
       true,
       true,
       true,
-      true
+      true,
+      true,
+      false
     ]
   },
-  "hash": "fbfdcfdaf6937c724edc13c2364acfe38fd43c1c3407bcd0439e4edfb59f5183"
+  "hash": "09e46d348e56f161ef1a09b5326d68f389e9a649b9b4ada346f2a55263c5b0bc"
 }

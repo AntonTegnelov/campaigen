@@ -10,11 +10,11 @@ use uuid::Uuid;
 
 use super::brands::Brand;
 use super::campaigns::{self, Campaign, Timing};
-use super::days::{Days, PlanDate, days_column};
+use super::days::{PlanDate, days_column};
 use super::phases::{self, Phase};
 use super::releases::{self, Release};
 use super::tasks::{self, Attachment, Task};
-use super::{PlanningError, is_permutation};
+use super::{PlanningError, campaign_day, is_permutation};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
@@ -230,7 +230,9 @@ fn moved_to(
     campaign_starts_on: Option<Date>,
 ) -> Result<(Option<Date>, Option<i32>), PlanningError> {
     match (due_day, campaign_starts_on) {
-        (Some(_), Some(campaign_start)) => Ok((None, Some(campaign_day(campaign_start, on)?))),
+        (Some(_), Some(campaign_start)) => {
+            Ok((None, Some(days_column(campaign_day(campaign_start, on)?))))
+        }
         _ => Ok((Some(on.date()), None)),
     }
 }
@@ -299,16 +301,6 @@ pub async fn pin_release(
     .ok_or(PlanningError::NotFound)
 }
 
-/// The number of the campaign day that falls on `on`, day 1 being
-/// `campaign_start`, as stored.
-fn campaign_day(campaign_start: Date, on: PlanDate) -> Result<i32, PlanningError> {
-    let day = (on.date() - campaign_start).whole_days() + 1;
-    let day = u16::try_from(day).map_err(|_| PlanningError::OutsideCampaignDays)?;
-    Days::new(day)
-        .map(days_column)
-        .ok_or(PlanningError::OutsideCampaignDays)
-}
-
 /// Returns the task's brand.
 pub async fn pin_task(
     db: &PgPool,
@@ -373,34 +365,4 @@ pub async fn order_lane(
     .await?;
     tx.commit().await?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use time::macros::date;
-
-    use super::*;
-
-    #[test]
-    fn the_campaign_start_is_day_one() {
-        let start = date!(2027 - 03 - 01);
-
-        assert_eq!(
-            campaign_day(start, PlanDate::new(start).unwrap()).unwrap(),
-            1
-        );
-        assert_eq!(
-            campaign_day(start, PlanDate::new(date!(2027 - 03 - 10)).unwrap()).unwrap(),
-            10
-        );
-    }
-
-    #[test]
-    fn a_day_before_the_campaign_start_is_no_campaign_day() {
-        let start = date!(2027 - 03 - 01);
-
-        let before = campaign_day(start, PlanDate::new(date!(2027 - 02 - 28)).unwrap());
-
-        assert!(matches!(before, Err(PlanningError::OutsideCampaignDays)));
-    }
 }

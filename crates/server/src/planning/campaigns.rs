@@ -51,7 +51,9 @@ impl Timing {
         }
     }
 
-    fn duration_days(self) -> Option<Days> {
+    /// The campaign's length, when it is known.
+    #[must_use]
+    pub fn duration_days(self) -> Option<Days> {
         match self {
             Self::Dated { duration_days, .. } => duration_days,
             Self::DurationOnly { duration_days } => Some(duration_days),

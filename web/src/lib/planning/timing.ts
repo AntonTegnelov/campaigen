@@ -8,10 +8,21 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
 	year: 'numeric'
 });
 
+const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+
 /** Formats an ISO calendar date (`2027-03-01`) without shifting time zones. */
 export function formatDate(isoDate: string): string {
+	return dateFormat.format(localDate(isoDate));
+}
+
+/** The short name of an ISO calendar date's weekday. */
+export function formatWeekday(isoDate: string): string {
+	return weekdayFormat.format(localDate(isoDate));
+}
+
+function localDate(isoDate: string): Date {
 	const [year, month, day] = isoDate.split('-').map(Number);
-	return dateFormat.format(new Date(year, month - 1, day));
+	return new Date(year, month - 1, day);
 }
 
 function days(count: number): string {

@@ -114,6 +114,8 @@ impl From<PlanningError> for AppError {
             | PlanningError::CampaignDayWithoutCampaign
             | PlanningError::OutsideCampaignDays
             | PlanningError::NotAccepted
+            | PlanningError::WithoutLength
+            | PlanningError::CampaignOver
             | PlanningError::InvalidLink
             | PlanningError::NotEveryLaneCampaignOnce => Self::Invalid(error.to_string()),
             PlanningError::Database(error) => Self::Database(error),

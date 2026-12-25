@@ -1,13 +1,15 @@
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::{ItemPath, JsonBody, MemberOf};
 use crate::app::AppState;
 use crate::error::AppError;
 use crate::planning::releases::{self, Publication, ReleaseBoard, ReleaseInput};
+use crate::planning::schedule::{self, ScheduleProposal, TakenSchedule};
 
 /// Routes relative to `/api/v1/organisations/{organisation_id}`. Every
 /// change answers with the refreshed releases of the campaign.
@@ -17,6 +19,8 @@ pub fn router() -> Router<AppState> {
             "/campaigns/{id}/releases",
             get(get_board).post(create_release),
         )
+        .route("/campaigns/{id}/schedule-proposal", get(propose_schedule))
+        .route("/campaigns/{id}/schedule", post(take_schedule))
         .route("/releases/{id}", put(update_release).delete(delete_release))
         .route("/releases/{id}/publication", put(publish_release))
 }
@@ -79,4 +83,25 @@ async fn delete_release(
 ) -> Result<Json<ReleaseBoard>, AppError> {
     let campaign_id = releases::delete(&state.db, organisation_id, id).await?;
     fresh_board(&state, organisation_id, campaign_id).await
+}
+
+async fn propose_schedule(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<ScheduleProposal>, AppError> {
+    let today = OffsetDateTime::now_utc().date();
+    Ok(Json(
+        schedule::propose(&state.db, organisation_id, id, today).await?,
+    ))
+}
+
+async fn take_schedule(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(taken): JsonBody<TakenSchedule>,
+) -> Result<Json<ReleaseBoard>, AppError> {
+    schedule::take(&state.db, organisation_id, id, &taken).await?;
+    fresh_board(&state, organisation_id, id).await
 }

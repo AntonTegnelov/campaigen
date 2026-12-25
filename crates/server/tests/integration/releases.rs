@@ -61,7 +61,7 @@ impl Planned {
     fn input(&self, platform: &str, due: &Value) -> Value {
         json!({
             "video_id": self.video, "platform": platform, "title": "One spell", "text": "#cards",
-            "due": due, "at": "18:30"
+            "due": due, "at": "18:30", "strong": false
         })
     }
 
@@ -327,4 +327,79 @@ async fn members_of_another_organisation_do_not_reach_a_release(db: PgPool) {
 
     assert_eq!(published.status, StatusCode::NOT_FOUND);
     assert_eq!(board.status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test]
+async fn a_proposed_schedule_moves_only_what_a_member_takes_and_has_not_pinned(db: PgPool) {
+    let planned = Planned::new(&db).await;
+    // Far ahead: a schedule uses only the days after today.
+    planned.start_campaign("2190-03-01").await;
+    let pinned = planned.on_day(4).await;
+    let pin = format!("/releases/{pinned}/pinned");
+    planned.put(&pin, json!({ "pinned": true })).await;
+    for title in ["The map", "The deck"] {
+        let mut input = planned.input("youtube", &json!({ "kind": "unscheduled" }));
+        input["video_id"] = json!(planned.render(title, true).await);
+        input["title"] = json!(title);
+        input["strong"] = json!(title == "The deck");
+        planned.add(input).await;
+    }
+    let proposal = format!("/campaigns/{}/schedule-proposal", planned.campaign);
+
+    let proposed = planned.studio.call("GET", &proposal, None).await.body;
+    let changes = proposed["changes"].as_array().unwrap();
+    let placements: Vec<Value> = changes
+        .iter()
+        .map(|change| {
+            json!({ "release_id": change["release"]["id"], "day": change["day"],
+                    "at": change["at"] })
+        })
+        .collect();
+    let schedule = format!("/campaigns/{}/schedule", planned.campaign);
+    let one = json!({ "placements": placements[..1] });
+    let taken = planned.studio.call("POST", &schedule, Some(one)).await;
+    let left = planned.studio.call("GET", &proposal, None).await.body;
+    let moves_pinned = json!({ "placements": [
+        placements[1], { "release_id": pinned, "day": 1, "at": "12:00" }
+    ]});
+    let refused = planned
+        .studio
+        .call("POST", &schedule, Some(moves_pinned))
+        .await;
+    let afterwards = planned.studio.call("GET", &proposal, None).await.body;
+
+    let days: Vec<(&str, &str)> = changes
+        .iter()
+        .map(|change| {
+            let title = change["release"]["title"].as_str().unwrap();
+            (title, change["on"].as_str().unwrap())
+        })
+        .collect();
+    assert_eq!(
+        days,
+        [("The deck", "2190-03-01"), ("The map", "2190-03-10")]
+    );
+    assert_eq!(taken.body["releases"][0]["title"], "The deck");
+    assert_eq!(taken.body["releases"][0]["at"], "16:00");
+    assert_eq!(left["changes"].as_array().unwrap().len(), 1);
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    assert_eq!(afterwards, left);
+}
+
+#[sqlx::test]
+async fn a_schedule_needs_a_length_and_days_that_are_left(db: PgPool) {
+    let planned = Planned::new(&db).await;
+    planned.on_day(1).await;
+    let path = format!("/campaigns/{}/schedule-proposal", planned.campaign);
+
+    planned.start_campaign("2020-01-01").await;
+    let over = planned.studio.call("GET", &path, None).await;
+    sqlx::query("update campaigns set starts_on = null, duration_days = null")
+        .execute(&db)
+        .await
+        .unwrap();
+    let without_length = planned.studio.call("GET", &path, None).await;
+
+    assert_eq!(over.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(without_length.status, StatusCode::UNPROCESSABLE_ENTITY);
 }

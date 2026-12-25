@@ -28,6 +28,7 @@
 	let text = $state(start?.text ?? '');
 	let due: DueChoice = $state(dueChoice(start?.due));
 	let at = $state(start?.at ?? '');
+	let strong = $state(start?.strong ?? false);
 	let error: string | null = $state(null);
 	let saving = $state(false);
 
@@ -54,7 +55,8 @@
 				title,
 				text,
 				due: chosen,
-				at: at === '' ? null : at
+				at: at === '' ? null : at,
+				strong
 			});
 		} catch (cause) {
 			error = cause instanceof Error ? cause.message : String(cause);
@@ -99,6 +101,10 @@
 			<input type="time" bind:value={at} />
 		</label>
 	</div>
+	<label class="choice">
+		<input type="checkbox" bind:checked={strong} />
+		One of the strongest: a proposed schedule opens and closes with these
+	</label>
 	{#if error}
 		<p class="error" role="alert">{error}</p>
 	{/if}

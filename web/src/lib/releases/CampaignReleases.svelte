@@ -6,14 +6,17 @@
 		pinRelease,
 		publishRelease,
 		shortUrl,
+		takeSchedule,
 		updateRelease
 	} from '#lib/api/client.ts';
+	import type { Placement } from '#lib/api/generated/Placement.ts';
 	import type { Release } from '#lib/api/generated/Release.ts';
 	import type { ReleaseBoard } from '#lib/api/generated/ReleaseBoard.ts';
 	import type { ReleaseInput } from '#lib/api/generated/ReleaseInput.ts';
-	import { formatDate } from '#lib/planning/timing.ts';
 	import { platformNames } from './platforms.ts';
 	import ReleaseForm from './ReleaseForm.svelte';
+	import ScheduleProposal from './ScheduleProposal.svelte';
+	import { whenReleased } from './when.ts';
 
 	interface Props {
 		organisationId: string;
@@ -28,6 +31,7 @@
 	/** The release whose link is being noted. */
 	let publishing: string | null = $state(null);
 	let link = $state('');
+	let proposing = $state(false);
 	let busy = $state(false);
 	let error: string | null = $state(null);
 	let latestRequest = 0;
@@ -38,6 +42,8 @@
 		const next = await action();
 		if (number === latestRequest) {
 			board = next;
+			// It was made from the releases as they were.
+			proposing = false;
 		}
 	}
 
@@ -46,6 +52,7 @@
 		board = null;
 		editing = null;
 		publishing = null;
+		proposing = false;
 		error = null;
 		request(() => getReleases(organisation, campaign)).catch((cause: unknown) => {
 			error = cause instanceof Error ? cause.message : String(cause);
@@ -84,22 +91,13 @@
 			publishing = null;
 		}
 	}
-
-	function when(release: Release): string {
-		const time = release.at === null ? '' : ` at ${release.at}`;
-		if (release.due_on !== null) {
-			return `${formatDate(release.due_on)}${time}`;
-		}
-		return release.due.kind === 'campaign_day'
-			? `Campaign day ${String(release.due.day)}${time}`
-			: `No day yet${time}`;
-	}
 </script>
 
 <section>
 	<h2>Releases</h2>
 	<p class="muted">
 		Which finished video is published where and when. You publish it yourself and note the link.
+		Those without a day get one when you have a schedule proposed.
 	</p>
 	{#if error}
 		<p class="error" role="alert">{error}</p>
@@ -124,9 +122,9 @@
 								<div>
 									<strong>{release.title}</strong>
 									<div class="muted">
-										{platformNames[release.platform]}, {when(release)}{release.pinned
+										{platformNames[release.platform]}, {whenReleased(release)}{release.pinned
 											? ', pinned'
-											: ''}
+											: ''}{release.strong ? ', one of the strongest' : ''}
 									</div>
 									{#if release.text}
 										<div class="text">{release.text}</div>
@@ -215,6 +213,18 @@
 				{/each}
 			</ul>
 		{/if}
+		{#if proposing}
+			<ScheduleProposal
+				{organisationId}
+				{campaignId}
+				ontake={async (placements: Placement[]) => {
+					await request(() => takeSchedule(organisationId, campaignId, placements));
+				}}
+				onclose={() => {
+					proposing = false;
+				}}
+			/>
+		{/if}
 		{#if editing === 'new'}
 			<ReleaseForm
 				videos={board.videos}
@@ -231,6 +241,14 @@
 					editing = 'new';
 				}}>Add release</button
 			>
+			{#if !proposing && board.releases.some((release) => release.link === null)}
+				<button
+					type="button"
+					onclick={() => {
+						proposing = true;
+					}}>Propose a schedule</button
+				>
+			{/if}
 		{:else}
 			<p class="muted">Accept a finished video of the brand first.</p>
 		{/if}

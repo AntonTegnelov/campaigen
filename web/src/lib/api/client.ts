@@ -14,6 +14,8 @@ import type { Brand } from './generated/Brand';
 import type { BrandTimeline } from './generated/BrandTimeline';
 import type { ReleaseBoard } from './generated/ReleaseBoard';
 import type { ReleaseInput } from './generated/ReleaseInput';
+import type { Placement } from './generated/Placement';
+import type { ScheduleProposal } from './generated/ScheduleProposal';
 import type { BudgetLineInput } from './generated/BudgetLineInput';
 import type { BudgetOverview } from './generated/BudgetOverview';
 import type { BrandInput } from './generated/BrandInput';
@@ -383,6 +385,27 @@ export function updateRelease(
 	input: ReleaseInput
 ): Promise<ReleaseBoard> {
 	return sendJson('PUT', organisationPath(organisationId, `/releases/${id}`), input);
+}
+
+export function proposeSchedule(
+	organisationId: string,
+	campaignId: string
+): Promise<ScheduleProposal> {
+	return sendJson(
+		'GET',
+		organisationPath(organisationId, `/campaigns/${campaignId}/schedule-proposal`)
+	);
+}
+
+/** Places releases as proposed. */
+export function takeSchedule(
+	organisationId: string,
+	campaignId: string,
+	placements: Placement[]
+): Promise<ReleaseBoard> {
+	return sendJson('POST', organisationPath(organisationId, `/campaigns/${campaignId}/schedule`), {
+		placements
+	});
 }
 
 /** Notes where a release was published, or with null that it was not. */
