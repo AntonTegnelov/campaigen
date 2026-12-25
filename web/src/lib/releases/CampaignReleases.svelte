@@ -153,7 +153,7 @@
 											disabled={busy}
 											onclick={() => {
 												void change(() => publishRelease(organisationId, release.id, null));
-											}}>Not published</button
+											}}>Take the link back</button
 										>
 									{:else}
 										<button
