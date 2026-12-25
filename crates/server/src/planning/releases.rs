@@ -180,7 +180,9 @@ pub(super) async fn list(
     })
     .collect();
     releases.sort_by_key(|(release, created_at)| {
+        // The day of a campaign counts where its date is not known.
         let (_, day) = release.due.columns();
+        let day = day.filter(|_| release.due_on.is_none());
         let is_unscheduled = matches!(release.due, Due::Unscheduled);
         (is_unscheduled, release.due_on, day, release.at, *created_at)
     });
@@ -308,7 +310,8 @@ fn released_twice_or_reference(error: sqlx::Error) -> PlanningError {
 }
 
 /// Notes where a release was published, or that it was not; returns its
-/// campaign.
+/// campaign. One without a known date was due on the day it is published, so
+/// that a date its campaign gets later does not move it.
 pub async fn publish(
     db: &PgPool,
     organisation_id: Uuid,
@@ -316,7 +319,20 @@ pub async fn publish(
     publication: &Publication,
 ) -> Result<Uuid, PlanningError> {
     let link = publication.link.as_deref().map(parse_link).transpose()?;
-    sqlx::query_scalar!(
+    let mut tx = db.begin().await?;
+    if link.is_some() {
+        sqlx::query!(
+            "update releases r set due_on = current_date, due_day = null
+             from campaigns c
+             where r.organisation_id = $1 and r.id = $2 and c.id = r.campaign_id
+               and r.due_on is null and (r.due_day is null or c.starts_on is null)",
+            organisation_id,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    let campaign_id = sqlx::query_scalar!(
         "update releases
          set link = $3,
              published_at = case when $3::text is null then null
@@ -327,9 +343,11 @@ pub async fn publish(
         id,
         link.as_ref().map(Url::as_str)
     )
-    .fetch_optional(db)
+    .fetch_optional(&mut *tx)
     .await?
-    .ok_or(PlanningError::NotFound)
+    .ok_or(PlanningError::NotFound)?;
+    tx.commit().await?;
+    Ok(campaign_id)
 }
 
 /// A link to a page: anything else would run or open something when a member

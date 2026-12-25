@@ -233,6 +233,23 @@ async fn releases_move_with_their_campaign_unless_pinned_or_published(db: PgPool
 }
 
 #[sqlx::test]
+async fn a_release_published_before_its_campaign_has_a_date_was_due_that_day(db: PgPool) {
+    let planned = Planned::new(&db).await;
+    sqlx::query("update campaigns set starts_on = null")
+        .execute(&db)
+        .await
+        .unwrap();
+    let id = planned.on_day(2).await;
+
+    let published = planned.publish(&id, json!("https://youtu.be/abc")).await;
+    let timeline = planned.start_campaign("2199-04-01").await;
+
+    let today = &published.body["releases"][0]["due_on"];
+    assert!(today.is_string());
+    assert_eq!(&timeline["releases"][0]["due_on"], today);
+}
+
+#[sqlx::test]
 async fn a_published_release_has_a_web_link_and_stays_as_it_is(db: PgPool) {
     let planned = Planned::new(&db).await;
     let id = planned.on_day(1).await;
