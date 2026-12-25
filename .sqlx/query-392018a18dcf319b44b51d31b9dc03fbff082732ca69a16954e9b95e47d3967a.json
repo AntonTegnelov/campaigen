@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select y.length_ms, p.status as \"status?\", p.failure as \"failure?\"\n           from stories y left join story_plans p on p.story_id = y.id\n           where y.organisation_id = $1 and y.id = $2",
+  "query": "select y.length_ms, y.film_id, p.status as \"status?\", p.failure as \"failure?\"\n           from stories y left join story_plans p on p.story_id = y.id\n           where y.organisation_id = $1 and y.id = $2",
   "describe": {
     "columns": [
       {
@@ -16,6 +16,17 @@
       },
       {
         "ordinal": 1,
+        "name": "film_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "stories",
+            "name": "film_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "status?",
         "type_info": "Text",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "failure?",
         "type_info": "Text",
         "origin": {
@@ -46,8 +57,9 @@
     "nullable": [
       false,
       true,
+      true,
       true
     ]
   },
-  "hash": "2d10a29c86d2b0fcf67392be1a632e6ab42a80664307cf4ec82f02b73c122dc3"
+  "hash": "392018a18dcf319b44b51d31b9dc03fbff082732ca69a16954e9b95e47d3967a"
 }

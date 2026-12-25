@@ -9,7 +9,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::workers::CurrentWorker;
-use super::{guides, looks, previews, readings, shorts, stills, transcripts};
+use super::{films, guides, looks, previews, readings, shorts, stills, transcripts};
 
 /// How many claims in a row may come to nothing before the job fails.
 pub const MAX_FRUITLESS_CLAIMS: i32 = 3;
@@ -115,7 +115,8 @@ pub async fn claim(db: &PgPool, worker: CurrentWorker) -> Result<Option<ClaimedJ
         | Work::Render { .. }
         | Work::Speak { .. }
         | Work::Preview { .. }
-        | Work::Narrate { .. } => {}
+        | Work::Narrate { .. }
+        | Work::RenderStory { .. } => {}
         Work::Transcribe {
             source_id,
             from_ms,
@@ -178,6 +179,22 @@ pub async fn report(
                     Outcome::Rendered,
                 ) => {
                     if !shorts::is_finished(&mut tx, *render_id).await? {
+                        return Err(ReportError::InvalidPart);
+                    }
+                }
+                (
+                    Work::RenderStory {
+                        render_id,
+                        title,
+                        story,
+                        ..
+                    },
+                    Outcome::StoryRendered { source_id },
+                ) => {
+                    if !shorts::is_finished(&mut tx, *render_id).await?
+                        || !films::finish(&mut tx, worker, *render_id, *source_id, title, story)
+                            .await?
+                    {
                         return Err(ReportError::InvalidPart);
                     }
                 }
@@ -299,7 +316,9 @@ pub(super) async fn rendering(
     claim_id: Uuid,
 ) -> Result<Uuid, ReportError> {
     match held(db, worker, claim_id).await? {
-        Work::Render { render_id, .. } | Work::Narrate { render_id, .. } => Ok(render_id),
+        Work::Render { render_id, .. }
+        | Work::Narrate { render_id, .. }
+        | Work::RenderStory { render_id, .. } => Ok(render_id),
         _ => Err(ReportError::NotThisJob),
     }
 }

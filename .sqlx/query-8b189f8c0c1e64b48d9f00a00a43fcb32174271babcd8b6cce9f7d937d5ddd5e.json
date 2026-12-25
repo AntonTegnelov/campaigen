@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update worker_jobs j set for_worker_id = $2\n         where j.work->>'kind' = 'render_story' and j.status in ('waiting', 'claimed')\n           and j.story_id in (select story_id from story_parts where source_id = $1)\n           and not exists (select 1 from story_parts p\n                           join video_sources s on s.id = p.source_id\n                           where p.story_id = j.story_id\n                             and s.worker_id is distinct from $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8b189f8c0c1e64b48d9f00a00a43fcb32174271babcd8b6cce9f7d937d5ddd5e"
+}

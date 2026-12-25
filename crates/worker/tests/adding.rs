@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
+use campaigen_worker::films::{Film, Scene, Shown};
 use campaigen_worker::library::Library;
 use campaigen_worker::media::{self, MediaError};
 use campaigen_worker::server::{Server, ServerError};
@@ -16,6 +17,7 @@ use campaigen_worker::shorts::{FfmpegRenderer, Renderer, SpokenOver};
 use campaigen_worker::stills::{FfmpegStills, StillTaker};
 use campaigen_worker::transcribe::Stretch;
 use campaigen_worker::{AddError, add};
+use campaigen_worker_api::graphics::Graphic;
 use campaigen_worker_api::{
     FrameRate, Framing, NewSource, RegisteredSource, Rejection, SOURCES_PATH, Short, Word,
 };
@@ -511,4 +513,112 @@ async fn the_original_sound_keeps_its_place_and_its_sides_beneath_the_voice() {
     assert!(loudest(&narrated, "1", "c0") < 100);
     assert!(loudest(&narrated, "3", "c0") > 500);
     assert!(loudest(&narrated, "3", "c1") < 100);
+}
+
+#[tokio::test]
+async fn a_story_shows_its_scenes_for_their_time_with_captions_and_sound() {
+    let computer = Computer::new().await;
+    let video = computer.folder.join("grey.mp4");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "color=0x606060:size=640x360:rate=25:duration=8",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=duration=8,volume=8",
+        video.to_str().unwrap(),
+    ]);
+    let renderer = FfmpegRenderer {
+        ffmpeg: "ffmpeg".into(),
+    };
+    let footage = |from_ms, to_ms, speed| Shown::Footage {
+        file: video.clone(),
+        stretch: Stretch { from_ms, to_ms },
+        speed,
+        with_sound: true,
+    };
+    let title = Shown::Graphic(Graphic::Title {
+        title: "Two days".to_owned(),
+        subtitle: String::new(),
+    });
+    let scene = |shows, shown_ms, line: &str| Scene {
+        shows,
+        shown_ms,
+        line: line.to_owned(),
+    };
+    let film = Film {
+        wide: true,
+        scenes: vec![
+            scene(footage(1_000, 2_010, 1), 1_010, "Hello"),
+            scene(title, 2_010, ""),
+            // Past the end of the video, where its last picture stands still.
+            scene(footage(0, 10_100, 10), 1_010, ""),
+        ],
+    };
+
+    let finished = renderer.story(&film, &computer.folder).await.unwrap();
+
+    for file in [&finished.plain, &finished.captioned] {
+        let probed = media::probe(Path::new("ffprobe"), file).await.unwrap();
+        assert_eq!((probed.width, probed.height), (1920, 1080));
+        assert!(probed.duration_ms.abs_diff(4_030) < 60, "{probed:?}");
+        assert!(probed.has_sound);
+    }
+    let captions = "1920:120:0:880";
+    let lightest = |file: &Path, at: &str| *shades(file, at, captions).iter().max().unwrap();
+    assert!(lightest(&finished.captioned, "0.5") > 230);
+    assert!(lightest(&finished.plain, "0.5") < 120);
+    // The graphic is on its own dark ground, and the footage is not.
+    let corner = |at: &str| shades(&finished.captioned, at, "16:16:0:0")[0];
+    assert!((80..120).contains(&corner("0.5")));
+    assert!(corner("2") < 40);
+    assert!((80..120).contains(&corner("3.7")));
+    // Its own sound is heard only where footage runs as it was filmed.
+    assert!(loudest(&finished.captioned, "0.3", "c0") > 500);
+    assert!(loudest(&finished.captioned, "1.5", "c0") < 100);
+    assert!(loudest(&finished.captioned, "3.3", "c0") < 100);
+}
+
+#[tokio::test]
+async fn a_part_without_a_picture_fails_the_story_and_is_named() {
+    let computer = Computer::new().await;
+    let video = computer.folder.join("sound.mp4");
+    // The sound goes on for three seconds after the picture.
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "color=0x606060:size=64x64:rate=10:duration=2",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=duration=5",
+        video.to_str().unwrap(),
+    ]);
+    let renderer = FfmpegRenderer {
+        ffmpeg: "ffmpeg".into(),
+    };
+    let scene = |from_ms| Scene {
+        shows: Shown::Footage {
+            file: video.clone(),
+            stretch: Stretch {
+                from_ms,
+                to_ms: from_ms + 1_000,
+            },
+            speed: 1,
+            with_sound: true,
+        },
+        shown_ms: 1_000,
+        line: String::new(),
+    };
+    let film = Film {
+        wide: true,
+        scenes: vec![scene(0), scene(3_500)],
+    };
+
+    let failure = renderer.story(&film, &computer.folder).await.unwrap_err();
+
+    assert!(failure.starts_with("Part 2 "), "{failure}");
 }

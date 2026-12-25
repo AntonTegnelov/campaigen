@@ -1,10 +1,13 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import {
+		acceptFilm,
 		addPart,
 		deletePart,
 		getPlan,
 		graphicUrl,
 		planStory,
+		renderFilm,
 		reorderParts,
 		updatePart,
 		videoFrameUrl
@@ -15,15 +18,17 @@
 	import type { StoryPart } from '#lib/api/generated/StoryPart.ts';
 	import type { StoryVideo } from '#lib/api/generated/StoryVideo.ts';
 	import PartForm from './PartForm.svelte';
+	import RenderedVideo from './RenderedVideo.svelte';
 	import { clock } from './format.ts';
 
 	interface Props {
 		organisationId: string;
 		storyId: string;
+		title: string;
 		videos: StoryVideo[];
 	}
 
-	let { organisationId, storyId, videos }: Props = $props();
+	let { organisationId, storyId, title, videos }: Props = $props();
 
 	/** Null until loaded. */
 	let board = $state<PlanBoard | null>(null);
@@ -31,6 +36,8 @@
 	let editing: { id: string } | { content: PartContent } | null = $state.raw(null);
 	let comment = $state('');
 	let busy = $state(false);
+	/** The shape of the film that is asked for. */
+	let shape: 'upright' | 'wide' = $state('upright');
 	let error: string | null = $state(null);
 
 	const seconds = new Intl.NumberFormat(undefined, {
@@ -268,6 +275,70 @@
 				>
 			</div>
 		{/if}
+		{@const hasParts = board.parts.length > 0}
+		{#if hasParts || board.video}
+			<h3>The film</h3>
+			<RenderedVideo
+				{organisationId}
+				what="film"
+				{title}
+				video={board.video}
+				rendering={board.rendering}
+				{busy}
+				onload={load}
+				onaccept={(id: string, accepted: boolean) => {
+					void attempt(() => acceptFilm(organisationId, id, { accepted }));
+				}}
+			>
+				{#snippet form(oncancel: (() => void) | null)}
+					{#if hasParts}
+						<form
+							class="panel-form"
+							onsubmit={(event) => {
+								event.preventDefault();
+								void attempt(() => renderFilm(organisationId, storyId, { wide: shape === 'wide' }));
+							}}
+						>
+							<fieldset>
+								<legend>Picture</legend>
+								<label class="choice">
+									<input type="radio" bind:group={shape} value="upright" />
+									Upright, footage over a blurred copy of itself
+								</label>
+								<label class="choice">
+									<input type="radio" bind:group={shape} value="wide" />
+									Wide
+								</label>
+							</fieldset>
+							<p class="muted">
+								The lines are put in as captions. Footage is heard where it runs as it was filmed.
+								Rendering takes the computer that has the videos some minutes, and longer where
+								hours are shown in seconds.
+							</p>
+							<div class="actions">
+								<button type="submit" class="primary" disabled={busy}>Render the film</button>
+								{#if oncancel}
+									<button type="button" onclick={oncancel}>Cancel</button>
+								{/if}
+							</div>
+						</form>
+					{/if}
+				{/snippet}
+			</RenderedVideo>
+		{/if}
+		{#if board.film_id}
+			<p>
+				<a
+					href={resolve('/o/[organisation]/videos/[video]', {
+						organisation: organisationId,
+						video: board.film_id
+					})}>Narrate it</a
+				>
+				<span class="muted">
+					as a video of its own, without the captions and with its lines as the script
+				</span>
+			</p>
+		{/if}
 	{/if}
 </section>
 
@@ -299,6 +370,11 @@
 	section > form input {
 		box-sizing: border-box;
 		width: 100%;
+	}
+
+	h3 {
+		margin: 1rem 0 0;
+		font-size: 1rem;
 	}
 
 	ol {

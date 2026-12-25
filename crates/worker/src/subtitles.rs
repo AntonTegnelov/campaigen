@@ -75,10 +75,10 @@ struct Caption {
     text: String,
 }
 
-/// The subtitles of the part of a video from `from_ms` to `to_ms`, in which
-/// `words` are said in order; none when nothing is said.
-pub(crate) fn ass(words: &[Word], from_ms: u64, to_ms: u64, shape: Shape) -> Option<String> {
-    let captions = captions(words, from_ms, to_ms, shape.line_chars());
+/// The subtitles of the part of a video from `from_ms` to `to_ms`, in whose
+/// scenes these words are said in order; none when nothing is said.
+pub(crate) fn ass(scenes: &[Vec<Word>], from_ms: u64, to_ms: u64, shape: Shape) -> Option<String> {
+    let captions = captions(scenes, from_ms, to_ms, shape.line_chars());
     if captions.is_empty() {
         return None;
     }
@@ -107,14 +107,21 @@ pub(crate) fn ass(words: &[Word], from_ms: u64, to_ms: u64, shape: Shape) -> Opt
 }
 
 /// The words in captions of a line at most. A sentence's end and a pause
-/// end a caption, which stays until the next one or a little after its last
+/// end a caption, as does the end of a scene. It stays until the next one or a little after its last
 /// word.
-fn captions(words: &[Word], from_ms: u64, to_ms: u64, line_chars: usize) -> Vec<Caption> {
+fn captions(scenes: &[Vec<Word>], from_ms: u64, to_ms: u64, line_chars: usize) -> Vec<Caption> {
     let mut captions: Vec<Caption> = Vec::new();
-    for word in words {
+    let words = scenes.iter().flat_map(|scene| {
+        scene
+            .iter()
+            .enumerate()
+            .map(|(place, word)| (place == 0, word))
+    });
+    for (is_first, word) in words {
         let starts = word.from_ms.saturating_sub(from_ms);
         let ends = word.to_ms.min(to_ms).saturating_sub(from_ms);
-        if let Some(last) = captions.last_mut()
+        if !is_first
+            && let Some(last) = captions.last_mut()
             && starts < last.to_ms + PAUSE_MS
             && !last.text.ends_with(['.', '?', '!', '…'])
             && last.text.chars().count() + 1 + word.text.chars().count() <= line_chars
@@ -179,7 +186,7 @@ mod tests {
     }
 
     fn shown(words: &[(u64, &str)]) -> Vec<(u64, u64, String)> {
-        captions(&said(words), 10_000, 20_000, 20)
+        captions(&[said(words)], 10_000, 20_000, 20)
             .into_iter()
             .map(|caption| (caption.from_ms, caption.to_ms, caption.text))
             .collect()
@@ -218,7 +225,7 @@ mod tests {
     #[test]
     fn what_is_said_is_never_read_as_formatting() {
         let file = ass(
-            &said(&[(10_000, "{\\b0}one\nDialogue:")]),
+            &[said(&[(10_000, "{\\b0}one\nDialogue:")])],
             10_000,
             20_000,
             Shape::Upright,
@@ -230,5 +237,17 @@ mod tests {
             last,
             "Dialogue: 0,0:00:00.00,0:00:00.70,Said,,0,0,0,,(/b0)one Dialogue:"
         );
+    }
+
+    #[test]
+    fn a_caption_ends_with_its_scene() {
+        let scenes = [said(&[(0, "Two"), (300, "days")]), said(&[(600, "Done")])];
+
+        let texts: Vec<String> = captions(&scenes, 0, 2_000, 40)
+            .into_iter()
+            .map(|caption| caption.text)
+            .collect();
+
+        assert_eq!(texts, ["Two days", "Done"]);
     }
 }

@@ -240,7 +240,10 @@ pub async fn update(
         previews::forget(&mut tx, id).await?;
     }
     sqlx::query!(
-        "update narrations set title = $2, from_ms = $3, to_ms = $4, script = $5 where id = $1",
+        "update narrations
+         set title = $2, from_ms = $3, to_ms = $4, script = $5,
+             from_story = from_story and script = $5
+         where id = $1",
         id,
         input.title.as_str(),
         input.from_ms,

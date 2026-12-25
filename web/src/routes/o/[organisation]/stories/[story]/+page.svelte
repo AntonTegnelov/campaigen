@@ -210,7 +210,12 @@
 			videos={story.videos}
 			ready={story.ready}
 		/>
-		<StoryPlan organisationId={params.organisation} storyId={params.story} videos={story.videos} />
+		<StoryPlan
+			organisationId={params.organisation}
+			storyId={params.story}
+			title={story.title}
+			videos={story.videos}
+		/>
 	{:else if stories}
 		<p class="muted">This story does not exist any more.</p>
 	{/if}

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id from short_renders\n         where organisation_id = $1 and id = $2 and num_nonnulls(cut_id, narration_id, story_id) = 1\n           and size_bytes is not null",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "short_renders",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e1bc9e104f04968ec717091b2e08dcd7ebe6e3fb74a2b518c15a62451cb068ca"
+}

@@ -22,6 +22,7 @@ use crate::storage::StoreError;
 use crate::verification::ConfirmError;
 use crate::video::corrections::CorrectionsError;
 use crate::video::cuts::CutsError;
+use crate::video::films::FilmsError;
 use crate::video::guides::GuidesError;
 use crate::video::jobs::ReportError;
 use crate::video::moments::MomentsError;
@@ -417,6 +418,25 @@ impl From<MomentsError> for AppError {
                 Self::Conflict("The footage is being gone through already.")
             }
             MomentsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<FilmsError> for AppError {
+    fn from(error: FilmsError) -> Self {
+        match error {
+            FilmsError::NotFound => Self::NotFound,
+            FilmsError::InvalidLength | FilmsError::NoWorker | FilmsError::NoVideos => {
+                Self::Invalid(error.to_string())
+            }
+            FilmsError::Render(ShortsError::AlreadyWorking) => {
+                Self::Conflict("The story is being rendered already.")
+            }
+            FilmsError::Render(ShortsError::Accepted) => {
+                Self::Conflict("The film was accepted; take that back to render another.")
+            }
+            FilmsError::Render(error) => error.into(),
+            FilmsError::Database(error) => Self::Database(error),
         }
     }
 }

@@ -67,12 +67,12 @@ fn title(text: &str) -> PlannedPart {
 
 /// A story with two moments, from 2 to 5 seconds of the short video and
 /// from 10 to 410 seconds of the long one.
-struct Planned {
-    told: Told,
+pub struct Planned {
+    pub told: Told,
 }
 
 impl Planned {
-    async fn new(db: &PgPool) -> Self {
+    pub async fn new(db: &PgPool) -> Self {
         let told = Told::new(db).await;
         told.ask().await;
         let reader = FakeReader::answering(vec![
@@ -83,7 +83,7 @@ impl Planned {
         Self { told }
     }
 
-    async fn call(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+    pub async fn call(&self, method: &str, path: &str, body: Option<Value>) -> Response {
         self.told.footage.studio.call(method, path, body).await
     }
 
@@ -93,12 +93,12 @@ impl Planned {
             .await
     }
 
-    async fn board(&self) -> Value {
+    pub async fn board(&self) -> Value {
         let path = format!("/stories/{}/plan", self.told.story);
         self.call("GET", &path, None).await.body
     }
 
-    fn footage(&self, from_ms: i64, to_ms: i64, speed: i64) -> Value {
+    pub fn footage(&self, from_ms: i64, to_ms: i64, speed: i64) -> Value {
         json!({
             "content": {
                 "kind": "footage", "video_id": self.told.footage.short, "from_ms": from_ms,

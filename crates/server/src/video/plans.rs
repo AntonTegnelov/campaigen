@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use super::moments::StoryBrief;
 use super::narrations;
+use super::shorts::{self, ShortRender, VideoShort};
 use crate::agents::AgentError;
 use crate::text::Note;
 
@@ -62,7 +63,7 @@ pub enum PartContent {
 
 impl PartContent {
     /// How long it is shown.
-    fn shown_ms(&self) -> i64 {
+    pub(super) fn shown_ms(&self) -> i64 {
         match self {
             Self::Footage {
                 from_ms,
@@ -188,6 +189,12 @@ pub struct PlanBoard {
     pub shown_ms: i64,
     #[ts(type = "number")]
     pub length_ms: i64,
+    /// The finished film of it.
+    pub video: Option<VideoShort>,
+    /// The one it is being rendered as, or could not be.
+    pub rendering: Option<ShortRender>,
+    /// The film without captions as a video of its own, to be narrated.
+    pub film_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -288,7 +295,7 @@ pub async fn board(
     story_id: Uuid,
 ) -> Result<PlanBoard, PlansError> {
     let story = sqlx::query!(
-        r#"select y.length_ms, p.status as "status?", p.failure as "failure?"
+        r#"select y.length_ms, y.film_id, p.status as "status?", p.failure as "failure?"
            from stories y left join story_plans p on p.story_id = y.id
            where y.organisation_id = $1 and y.id = $2"#,
         organisation_id,
@@ -332,8 +339,12 @@ pub async fn board(
         (_, Some(reason)) => PlanState::Stopped { reason },
         (_, None) => PlanState::Finished,
     };
+    let renders = shorts::of_story(db, story_id).await?;
     Ok(PlanBoard {
         state,
+        video: renders.finished,
+        rendering: renders.unfinished,
+        film_id: story.film_id,
         shown_ms: parts.iter().map(|part| part.shown_ms).sum(),
         length_ms: story.length_ms,
         parts,
@@ -400,7 +411,7 @@ pub fn check_graphic(graphic: &Graphic) -> Result<(), PlansError> {
 }
 
 /// Locks a story of the organisation, so its parts change one at a time.
-async fn lock(
+pub(super) async fn lock(
     db: &mut PgConnection,
     organisation_id: Uuid,
     story_id: Uuid,

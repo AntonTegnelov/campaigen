@@ -7,6 +7,7 @@ use std::pin::Pin;
 use campaigen_worker_api::{Framing, Short, Word};
 use tokio::process::Command;
 
+use crate::films::{Film, Rendered};
 use crate::programs::{kept_here, run, seconds};
 use crate::subtitles::{self, Shape};
 use crate::transcribe::Stretch;
@@ -14,6 +15,8 @@ use crate::transcribe::Stretch;
 pub type RenderFuture<'a> = Pin<Box<dyn Future<Output = Result<PathBuf, String>> + Send + 'a>>;
 
 pub type VoiceFuture<'a> = Pin<Box<dyn Future<Output = Result<Voice, String>> + Send + 'a>>;
+
+pub type FilmFuture<'a> = Pin<Box<dyn Future<Output = Result<Rendered, String>> + Send + 'a>>;
 
 /// The voice of a take.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +60,9 @@ pub trait Renderer: Send + Sync {
         folder: &'a Path,
     ) -> RenderFuture<'a>;
 
+    /// Renders a story in `folder`.
+    fn story<'a>(&'a self, film: &'a Film, folder: &'a Path) -> FilmFuture<'a>;
+
     /// Makes a part of the video `file` small and silent, as an MP4 file in
     /// `folder`.
     fn preview<'a>(&'a self, file: &'a Path, part: Stretch, folder: &'a Path) -> RenderFuture<'a>;
@@ -69,13 +75,13 @@ pub struct FfmpegRenderer {
 
 /// The name of the subtitles in the folder ffmpeg runs in. A path would
 /// have to be escaped for the filter.
-const SUBTITLES: &str = "subtitles.ass";
+pub(crate) const SUBTITLES: &str = "subtitles.ass";
 
 /// The name of the short in that folder.
 const OUTPUT: &str = "short.mp4";
 
 /// How a finished video is encoded.
-const FINISHED: [&str; 22] = [
+pub(crate) const FINISHED: [&str; 22] = [
     "-fpsmax",
     "60",
     "-c:v",
@@ -103,7 +109,7 @@ const FINISHED: [&str; 22] = [
 /// Samples a second of the voice of a take, which are of 16 bits.
 const VOICE_SAMPLES: u64 = 48_000;
 
-fn write_subtitles(subtitles: Option<&str>, folder: &Path) -> Result<(), String> {
+pub(crate) fn write_subtitles(subtitles: Option<&str>, folder: &Path) -> Result<(), String> {
     if let Some(subtitles) = subtitles {
         std::fs::write(folder.join(SUBTITLES), subtitles)
             .map_err(|error| kept_here("the subtitles could not be written", &error))?;
@@ -114,7 +120,7 @@ fn write_subtitles(subtitles: Option<&str>, folder: &Path) -> Result<(), String>
 impl FfmpegRenderer {
     /// ffmpeg as it is found from another folder: a path to it is from the
     /// folder the worker runs in, and a mere name is looked up.
-    fn resolved_ffmpeg(&self) -> Result<PathBuf, String> {
+    pub(crate) fn resolved_ffmpeg(&self) -> Result<PathBuf, String> {
         if self.ffmpeg.components().count() > 1 {
             resolved(&self.ffmpeg)
         } else {
@@ -136,8 +142,12 @@ impl Renderer for FfmpegRenderer {
         folder: &'a Path,
     ) -> RenderFuture<'a> {
         Box::pin(async move {
-            let subtitles =
-                subtitles::ass(&short.words, short.from_ms, short.to_ms, Shape::Upright);
+            let subtitles = subtitles::ass(
+                std::slice::from_ref(&short.words),
+                short.from_ms,
+                short.to_ms,
+                Shape::Upright,
+            );
             write_subtitles(subtitles.as_deref(), folder)?;
             let framing = short
                 .crop_at
@@ -208,7 +218,12 @@ impl Renderer for FfmpegRenderer {
             } else {
                 Shape::Upright
             };
-            let subtitles = subtitles::ass(&spoken.words, 0, spoken.duration_ms, shape);
+            let subtitles = subtitles::ass(
+                std::slice::from_ref(&spoken.words),
+                0,
+                spoken.duration_ms,
+                shape,
+            );
             write_subtitles(subtitles.as_deref(), folder)?;
             let part_ms = spoken.part.to_ms - spoken.part.from_ms;
             let held_ms = spoken.duration_ms.saturating_sub(part_ms);
@@ -242,6 +257,10 @@ impl Renderer for FfmpegRenderer {
             .await?;
             Ok(folder.join(OUTPUT))
         })
+    }
+
+    fn story<'a>(&'a self, film: &'a Film, folder: &'a Path) -> FilmFuture<'a> {
+        Box::pin(self.film(film, folder))
     }
 
     fn preview<'a>(&'a self, file: &'a Path, part: Stretch, folder: &'a Path) -> RenderFuture<'a> {
@@ -281,10 +300,9 @@ fn voice(offset_ms: u64) -> String {
     )
 }
 
-/// The filters that make the picture, called `[short]`. Its last frame is
-/// held for `held_ms`.
-fn picture(framing: Framing, held_ms: u64, with_subtitles: bool) -> String {
-    let framed = match framing {
+/// The filters that frame a picture.
+pub(crate) fn framed(framing: Framing) -> String {
+    match framing {
         Framing::Cropped { at } => format!(
             "scale=1080:1920:force_original_aspect_ratio=increase,\
              crop=1080:1920:(iw-ow)*{at}/1000:(ih-oh)*{at}/1000"
@@ -299,7 +317,13 @@ fn picture(framing: Framing, held_ms: u64, with_subtitles: bool) -> String {
         Framing::Wide => "scale=1920:1080:force_original_aspect_ratio=decrease,\
              pad=1920:1080:(ow-iw)/2:(oh-ih)/2"
             .to_owned(),
-    };
+    }
+}
+
+/// The filters that make the picture, called `[short]`. Its last frame is
+/// held for `held_ms`.
+fn picture(framing: Framing, held_ms: u64, with_subtitles: bool) -> String {
+    let framed = framed(framing);
     let held = if held_ms > 0 {
         format!(",tpad=stop_mode=clone:stop_duration={}", seconds(held_ms))
     } else {

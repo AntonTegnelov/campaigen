@@ -1,6 +1,7 @@
 //! The video worker: claims jobs from a Campaigen server and does them on
 //! the machine it runs on.
 
+pub mod films;
 pub mod library;
 pub mod media;
 mod programs;
@@ -20,10 +21,12 @@ use base64::engine::general_purpose::STANDARD;
 use campaigen_worker_api::alignment::corrected;
 use campaigen_worker_api::{
     ClaimedJob, MAX_GUIDE_BYTES, MAX_PREVIEW_BYTES, MAX_SHORT_BYTES, Narrated, NewSource, Outcome,
-    Part, REPORT_PERIOD, Report, StillAt, Work, clip_path, preview_path, short_path, take_path,
+    Part, REPORT_PERIOD, Report, Shows, StillAt, Storyline, Work, clip_path, preview_path,
+    short_path, take_path,
 };
 use uuid::Uuid;
 
+use films::{Film, Scene, Shown};
 use library::{Library, LibraryError};
 use media::MediaError;
 use programs::{ScratchFolder, kept_here};
@@ -44,6 +47,22 @@ const REPORT_ATTEMPTS: u32 = 6;
 
 /// How far apart the still frames of a clip are.
 const FRAME_EVERY_MS: u64 = 10_000;
+
+/// A title as the name of a file, on any system.
+fn file_name(title: &str) -> String {
+    let name: String = title
+        .chars()
+        .map(|letter| {
+            if letter.is_alphanumeric() || matches!(letter, ' ' | '-') {
+                letter
+            } else {
+                '_'
+            }
+        })
+        .take(80)
+        .collect();
+    format!("Story {}", name.trim())
+}
 
 /// How long a narrated video goes on after the last word.
 const AFTER_SPEECH_MS: u64 = 700;
@@ -113,6 +132,8 @@ pub struct Worker {
     /// Where a short is kept until it is uploaded, and a clip while it is
     /// gone through.
     pub scratch: PathBuf,
+    /// Where rendered stories stay, without their captions.
+    pub films: PathBuf,
 }
 
 /// A video that is listened to, stretch by stretch.
@@ -279,6 +300,17 @@ impl Worker {
                 let to = (short_path(job.claim_id), MAX_SHORT_BYTES);
                 self.upload(&rendered, to).await?;
                 Ok(Outcome::Rendered)
+            }
+            Work::RenderStory {
+                render_id,
+                title,
+                brand,
+                story,
+            } => {
+                let source_id = self
+                    .render_story(job, *render_id, (title, brand), story)
+                    .await?;
+                Ok(Outcome::StoryRendered { source_id })
             }
             Work::Narrate {
                 source_id,
@@ -464,6 +496,101 @@ impl Worker {
         let rendered = self.renderer.narrate(file, &spoken, folder).await?;
         let to = (short_path(job.claim_id), MAX_SHORT_BYTES);
         self.upload(&rendered, to).await
+    }
+
+    /// Renders a story, uploads it, and registers it without its captions as
+    /// a video of its own, which stays on this computer. Returns its id.
+    async fn render_story(
+        &self,
+        job: &ClaimedJob,
+        render_id: Uuid,
+        (title, brand): (&str, &str),
+        story: &Storyline,
+    ) -> Result<Uuid, Stopped> {
+        let mut scenes = Vec::new();
+        for piece in &story.pieces {
+            let shows = match &piece.shows {
+                Shows::Footage {
+                    source_id,
+                    content_hash,
+                    has_sound,
+                    from_ms,
+                    to_ms,
+                    speed,
+                } => Shown::Footage {
+                    file: self.video(*source_id, content_hash).await?,
+                    stretch: Stretch {
+                        from_ms: *from_ms,
+                        to_ms: *to_ms,
+                    },
+                    speed: *speed,
+                    with_sound: *has_sound,
+                },
+                Shows::Graphic { graphic } => Shown::Graphic(graphic.clone()),
+            };
+            scenes.push(Scene {
+                shows,
+                shown_ms: piece.shown_ms,
+                line: piece.line.clone(),
+            });
+        }
+        let film = Film {
+            wide: story.wide,
+            scenes,
+        };
+        self.delete_old_films().await?;
+        let folder = self.folder(render_id)?;
+        let rendered = self.renderer.story(&film, folder.path()).await?;
+        // Kept and registered first: once it is uploaded it counts as
+        // finished.
+        let source_id = self
+            .keep_film(&rendered.plain, render_id, (title, brand))
+            .await?;
+        let to = (short_path(job.claim_id), MAX_SHORT_BYTES);
+        self.upload(&rendered.captioned, to).await?;
+        Ok(source_id)
+    }
+
+    /// Keeps a film in the worker's own folder and registers it as a video.
+    async fn keep_film(
+        &self,
+        film: &Path,
+        render_id: Uuid,
+        (title, brand): (&str, &str),
+    ) -> Result<Uuid, Stopped> {
+        let folder = self.films.join(render_id.to_string());
+        std::fs::create_dir_all(&folder)
+            .map_err(|error| kept_here("the worker's folder cannot be written to", &error))?;
+        let kept = folder.join(format!("{}.mp4", file_name(title)));
+        std::fs::copy(film, &kept)
+            .map_err(|error| kept_here("the story could not be kept", &error))?;
+        let registered = add(&self.server, &self.library, &self.ffprobe, &kept, brand).await;
+        registered.map_err(|error| match error {
+            AddError::Server(error) => Stopped::sending(error),
+            error => Stopped::Failed(kept_here("the story could not be registered", &error)),
+        })
+    }
+
+    /// Deletes the films in the worker's own folder that the server forgot,
+    /// so those that were replaced do not fill the disk.
+    async fn delete_old_films(&self) -> Result<(), Stopped> {
+        let known = self.server.sources().await.map_err(Stopped::sending)?;
+        let films = std::path::absolute(&self.films)
+            .map_err(|error| kept_here("the worker's folder cannot be found", &error))?;
+        let gone = self
+            .library
+            .open()
+            .and_then(|list| list.forget_others(&films, &known))
+            .map_err(|error| kept_here("the worker's list of videos cannot be read", &error))?;
+        for film in gone {
+            // Each is alone in its folder. One that is left is in nobody's
+            // way but the disk's.
+            let folder = film.parent().expect("a film is in a folder");
+            if let Err(error) = std::fs::remove_dir_all(folder) {
+                tracing::warn!(film = %film.display(), %error, "an old film was left");
+            }
+        }
+        Ok(())
     }
 
     async fn send_stills(

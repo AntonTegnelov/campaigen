@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id from short_renders where num_nonnulls(cut_id, narration_id) = 0",
+  "query": "insert into short_renders (organisation_id, story_id, wide) values ($1, $2, $3)\n         returning id",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,15 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "b2b25a6ec8be8c3266205b37133c902b72f23768b8797b2b37deea87e5746130"
+  "hash": "277256e8a92eebbf93d0d424f6e11a37e55b13ffcdc72c0f2ddf0ce777a0a414"
 }

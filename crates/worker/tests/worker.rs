@@ -15,17 +15,21 @@ use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use campaigen_worker::Worker;
+use campaigen_worker::films::{Film, Rendered};
 use campaigen_worker::library::Library;
 use campaigen_worker::media::content_hash;
 use campaigen_worker::server::{Server, ServerError};
-use campaigen_worker::shorts::{RenderFuture, Renderer, SpokenOver, Voice, VoiceFuture};
+use campaigen_worker::shorts::{
+    FilmFuture, RenderFuture, Renderer, SpokenOver, Voice, VoiceFuture,
+};
 use campaigen_worker::speak::{Speaker, Spoken, SpokenFuture};
 use campaigen_worker::stills::{StillFuture, StillTaker};
 use campaigen_worker::tools::{InstalledTools, Tools};
 use campaigen_worker::transcribe::{Heard, HeardFuture, Stretch, Transcriber, WhisperCli};
+use campaigen_worker_api::graphics::Graphic;
 use campaigen_worker_api::{
-    CLAIM_PATH, ClaimedJob, Framing, Narrated, Outcome, Part, Report, Short, SpokenLine, StillAt,
-    Tool, Word, Work,
+    CLAIM_PATH, ClaimedJob, Framing, Narrated, NewSource, Outcome, Part, RegisteredSource, Report,
+    SOURCES_PATH, Short, Shows, SpokenLine, StillAt, StoryPiece, Storyline, Tool, Word, Work,
 };
 use uuid::Uuid;
 
@@ -42,7 +46,12 @@ struct Fake {
     /// The shorts uploaded.
     shorts: Vec<Vec<u8>>,
     refuses: bool,
+    /// The videos registered.
+    registered: Vec<NewSource>,
 }
+
+/// The id every registered video gets.
+const FILM: Uuid = Uuid::from_u128(7);
 
 type Shared = Arc<Mutex<Fake>>;
 
@@ -67,6 +76,21 @@ async fn report(
     let mut fake = fake.lock().unwrap();
     fake.reports.push(report);
     fake.answers.pop_front().unwrap_or(StatusCode::NO_CONTENT)
+}
+
+/// Knows no video but those registered here.
+async fn sources(State(fake): State<Shared>) -> Json<Vec<Uuid>> {
+    let registered = fake.lock().unwrap().registered.len();
+    Json(vec![FILM; registered.min(1)])
+}
+
+async fn register(
+    State(fake): State<Shared>,
+    Json(source): Json<NewSource>,
+) -> Json<RegisteredSource> {
+    let mut fake = fake.lock().unwrap();
+    fake.registered.push(source);
+    Json(RegisteredSource { id: FILM })
 }
 
 async fn clip(State(fake): State<Shared>, headers: HeaderMap) -> Vec<u8> {
@@ -96,6 +120,7 @@ async fn start(fake: Fake, tools: FakeTools) -> (Shared, Worker) {
         .route("/api/worker/v1/claims/{claim_id}/preview", put(upload))
         .route("/api/worker/v1/claims/{claim_id}/clip", get(clip))
         .route("/api/worker/v1/claims/{claim_id}/take", get(clip))
+        .route(SOURCES_PATH, get(sources).post(register))
         .with_state(Arc::clone(&shared));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -116,6 +141,7 @@ async fn start(fake: Fake, tools: FakeTools) -> (Shared, Worker) {
         speaker: Box::new(MinuteALine),
         ffprobe: "ffprobe".into(),
         scratch: folder(),
+        films: folder(),
     };
     (shared, worker)
 }
@@ -176,6 +202,26 @@ impl Renderer for Naming {
             let told = format!("{voice}: {} for {}", words.join(" "), spoken.duration_ms);
             std::fs::write(&rendered, told).unwrap();
             Ok(rendered)
+        })
+    }
+
+    fn story<'a>(&'a self, film: &'a Film, folder: &'a FilePath) -> FilmFuture<'a> {
+        Box::pin(async move {
+            let (plain, captioned) = (folder.join("plain.mp4"), folder.join("captioned.mp4"));
+            let status = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+                .arg("color=size=64x64:rate=10:duration=1")
+                .arg(&plain)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let lines: Vec<&str> = film
+                .scenes
+                .iter()
+                .map(|scene| scene.line.as_str())
+                .collect();
+            std::fs::write(&captioned, lines.join("|")).unwrap();
+            Ok(Rendered { plain, captioned })
         })
     }
 
@@ -996,4 +1042,71 @@ async fn looking_ends_well_where_the_picture_ends_before_the_sound() {
             outcome: Outcome::Looked
         }]
     );
+}
+
+#[tokio::test]
+async fn a_story_is_uploaded_and_stays_without_captions_as_a_video_of_its_own() {
+    let (fake, worker) = start(Fake::default(), READY).await;
+    let (_, work) = registered(&worker, "en", 0);
+    let Work::Transcribe {
+        source_id,
+        content_hash,
+        ..
+    } = work
+    else {
+        unreachable!("it is work to transcribe");
+    };
+    let piece = |shows, line: &str| StoryPiece {
+        shows,
+        shown_ms: 2_000,
+        line: line.to_owned(),
+    };
+    let footage = Shows::Footage {
+        source_id,
+        content_hash,
+        has_sound: true,
+        from_ms: 0,
+        to_ms: 2_000,
+        speed: 1,
+    };
+    let graphic = Graphic::Title {
+        title: "Two days".to_owned(),
+        subtitle: String::new(),
+    };
+    let old = worker.films.join("old/Story.mp4");
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    std::fs::write(&old, "a film that was replaced").unwrap();
+    let list = worker.library.open().unwrap();
+    list.remember(Uuid::new_v4(), old.to_str().unwrap())
+        .unwrap();
+    fake.lock().unwrap().work = Some(Work::RenderStory {
+        render_id: Uuid::new_v4(),
+        title: "Too strong? A/B".to_owned(),
+        brand: "Aeriasong".to_owned(),
+        story: Storyline {
+            wide: true,
+            pieces: vec![
+                piece(footage, "Look."),
+                piece(Shows::Graphic { graphic }, "Later"),
+            ],
+        },
+    });
+
+    worker.work_once().await.unwrap();
+
+    let fake = fake.lock().unwrap();
+    assert_eq!(fake.shorts, [b"Look.|Later"]);
+    assert_eq!(
+        fake.reports,
+        [Report::Done {
+            outcome: Outcome::StoryRendered { source_id: FILM }
+        }]
+    );
+    assert_eq!(fake.registered[0].name, "Story Too strong_ A_B");
+    assert_eq!(fake.registered[0].brand, "Aeriasong");
+    let kept = worker.library.find(FILM).unwrap().unwrap();
+    assert!(kept.starts_with(&worker.films) && kept.is_file());
+    assert!(!old.exists());
+    // Only films of its own are deleted.
+    assert!(worker.library.find(source_id).unwrap().unwrap().is_file());
 }

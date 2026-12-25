@@ -26,7 +26,7 @@ use crate::video::narrated::{self, NarratedInput};
 use crate::video::narrations::{self, Narration, NarrationInput};
 use crate::video::previews;
 use crate::video::readings;
-use crate::video::shorts::{self, ShortAcceptance, ShortInput};
+use crate::video::shorts::{self, Accepted, ShortAcceptance, ShortInput, ShortsError};
 use crate::video::sources::{self, VideoSource};
 use crate::video::stills;
 use crate::video::takes::{self, NewTake, TakesError};
@@ -89,7 +89,7 @@ pub fn router() -> Router<AppState> {
 pub fn worker_router() -> Router<AppState> {
     Router::new()
         .route(CLAIM_PATH, post(claim))
-        .route(SOURCES_PATH, post(register_source))
+        .route(SOURCES_PATH, get(sources_of_worker).post(register_source))
         .route("/api/worker/v1/claims/{claim_id}", post(report))
         .route("/api/worker/v1/claims/{claim_id}/short", put(receive_short))
         .route(
@@ -214,6 +214,13 @@ async fn delete_source(
 ) -> Result<Json<Vec<VideoSource>>, AppError> {
     sources::delete(&state.db, organisation_id, id).await?;
     Ok(Json(sources::list(&state.db, organisation_id).await?))
+}
+
+async fn sources_of_worker(
+    State(state): State<AppState>,
+    worker: CurrentWorker,
+) -> Result<Json<Vec<Uuid>>, AppError> {
+    Ok(Json(sources::of_worker(&state.db, worker).await?))
 }
 
 async fn register_source(
@@ -368,8 +375,11 @@ async fn accept_narrated(
     Path(ItemPath { id }): Path<ItemPath>,
     JsonBody(acceptance): JsonBody<ShortAcceptance>,
 ) -> Result<Json<Vec<Narration>>, AppError> {
-    let source_id =
+    let accepted =
         shorts::accept(&state.db, organisation_id, id, session.user_id, acceptance).await?;
+    let Accepted::OfVideo(source_id) = accepted else {
+        return Err(ShortsError::NotFound.into());
+    };
     Ok(Json(
         narrations::of_source(&state.db, organisation_id, source_id).await?,
     ))
@@ -560,8 +570,11 @@ async fn accept_short(
     Path(ItemPath { id }): Path<ItemPath>,
     JsonBody(acceptance): JsonBody<ShortAcceptance>,
 ) -> Result<Json<CutBoard>, AppError> {
-    let source_id =
+    let accepted =
         shorts::accept(&state.db, organisation_id, id, session.user_id, acceptance).await?;
+    let Accepted::OfVideo(source_id) = accepted else {
+        return Err(ShortsError::NotFound.into());
+    };
     Ok(Json(
         cuts::board(&state.db, organisation_id, source_id).await?,
     ))
