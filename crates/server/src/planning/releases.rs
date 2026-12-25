@@ -10,9 +10,9 @@ use ts_rs::TS;
 use url::Url;
 use uuid::Uuid;
 
-use super::campaigns;
 use super::tasks::Due;
 use super::{PlanningError, missing_reference_or_database};
+use super::{campaigns, schedule};
 use crate::db::violates;
 use crate::text::{Name, Note};
 
@@ -121,12 +121,16 @@ pub struct ReleaseBoard {
     pub releases: Vec<Release>,
     /// The accepted videos of the campaign's brand, latest first.
     pub videos: Vec<AcceptedVideo>,
+    /// Whether the campaign got another first day since its schedule was
+    /// made, and another one is proposed.
+    pub is_outdated: bool,
 }
 
 pub async fn board(
     db: &PgPool,
     organisation_id: Uuid,
     campaign_id: Uuid,
+    today: Date,
 ) -> Result<ReleaseBoard, PlanningError> {
     let campaign = campaigns::get(db, organisation_id, campaign_id).await?;
     let videos = sqlx::query_as!(
@@ -143,6 +147,10 @@ pub async fn board(
     Ok(ReleaseBoard {
         releases: list(db, organisation_id, &[campaign_id]).await?,
         videos,
+        is_outdated: schedule::outdated(db, organisation_id, today)
+            .await?
+            .iter()
+            .any(|outdated| outdated.campaign_id == campaign_id),
     })
 }
 
@@ -204,6 +212,57 @@ pub(super) async fn list(
         (is_unscheduled, release.due_on, day, release.at, *created_at)
     });
     Ok(releases.into_iter().map(|(release, _)| release).collect())
+}
+
+/// A release a member is to publish today, or should have before.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct ReleaseDue {
+    pub release_id: Uuid,
+    pub campaign_id: Uuid,
+    pub campaign_name: String,
+    pub platform: Platform,
+    pub title: String,
+    #[ts(type = "string")]
+    pub due_on: Date,
+    #[serde(with = "clock::option")]
+    #[ts(type = "string | null")]
+    pub at: Option<Time>,
+    pub overdue: bool,
+}
+
+/// The releases that are not published and due on `today` or before,
+/// earliest first.
+pub async fn due(
+    db: &PgPool,
+    organisation_id: Uuid,
+    today: Date,
+) -> Result<Vec<ReleaseDue>, sqlx::Error> {
+    let due = sqlx::query!(
+        r#"select r.id, r.campaign_id, c.name, r.platform, r.title, r.at as "at: Time",
+                  coalesce(r.due_on, c.starts_on + (r.due_day - 1)) as "due_on!"
+           from releases r join campaigns c on c.id = r.campaign_id
+           where r.organisation_id = $1 and r.link is null
+             and coalesce(r.due_on, c.starts_on + (r.due_day - 1)) <= $2
+           order by 7, r.at, r.id"#,
+        organisation_id,
+        today
+    )
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .map(|row| ReleaseDue {
+        release_id: row.id,
+        campaign_id: row.campaign_id,
+        campaign_name: row.name,
+        platform: Platform::stored(&row.platform),
+        title: row.title,
+        due_on: row.due_on,
+        at: row.at,
+        overdue: row.due_on < today,
+    })
+    .collect();
+    Ok(due)
 }
 
 pub async fn create(

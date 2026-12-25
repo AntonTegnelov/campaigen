@@ -11,6 +11,8 @@ use uuid::Uuid;
 use crate::ads::pacing::{self, AdsOverPlan};
 use crate::contacts::Channel;
 use crate::contracts::{self, ContractStatus, DeliverableStatus};
+use crate::planning::releases::{self, ReleaseDue};
+use crate::planning::schedule::{self, OutdatedSchedule};
 use crate::verification::{self, DeliverableProposal};
 
 /// How far ahead a deliverable counts as due soon.
@@ -65,6 +67,10 @@ pub struct Attention {
     pub proposals: Vec<DeliverableProposal>,
     /// Ads that still run although nothing is left of their plan.
     pub ads_over_plan: Vec<AdsOverPlan>,
+    /// Earliest due first.
+    pub releases_due: Vec<ReleaseDue>,
+    /// Campaigns whose first day changed since their schedule was made.
+    pub outdated_schedules: Vec<OutdatedSchedule>,
     /// By name.
     pub not_contacted: Vec<NotContacted>,
 }
@@ -141,6 +147,8 @@ pub async fn of_organisation(
         deliverables_due,
         proposals,
         ads_over_plan: pacing::ads_over_plan(db, organisation_id, today).await?,
+        releases_due: releases::due(db, organisation_id, today).await?,
+        outdated_schedules: schedule::outdated(db, organisation_id, today).await?,
         not_contacted,
     })
 }

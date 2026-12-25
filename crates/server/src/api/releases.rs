@@ -2,7 +2,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::{ItemPath, JsonBody, MemberOf};
@@ -25,13 +25,17 @@ pub fn router() -> Router<AppState> {
         .route("/releases/{id}/publication", put(publish_release))
 }
 
+fn today() -> Date {
+    OffsetDateTime::now_utc().date()
+}
+
 async fn fresh_board(
     state: &AppState,
     organisation_id: Uuid,
     campaign_id: Uuid,
 ) -> Result<Json<ReleaseBoard>, AppError> {
     Ok(Json(
-        releases::board(&state.db, organisation_id, campaign_id).await?,
+        releases::board(&state.db, organisation_id, campaign_id, today()).await?,
     ))
 }
 
@@ -90,9 +94,8 @@ async fn propose_schedule(
     MemberOf(organisation_id): MemberOf,
     Path(ItemPath { id }): Path<ItemPath>,
 ) -> Result<Json<ScheduleProposal>, AppError> {
-    let today = OffsetDateTime::now_utc().date();
     Ok(Json(
-        schedule::propose(&state.db, organisation_id, id, today).await?,
+        schedule::propose(&state.db, organisation_id, id, today()).await?,
     ))
 }
 

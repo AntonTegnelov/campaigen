@@ -9,11 +9,13 @@
 	interface Props {
 		organisationId: string;
 		campaignId: string;
+		/** Whether it is proposed because the campaign's first day changed. */
+		isOutdated: boolean;
 		ontake: (placements: Placement[]) => Promise<void>;
 		onclose: () => void;
 	}
 
-	let { organisationId, campaignId, ontake, onclose }: Props = $props();
+	let { organisationId, campaignId, isOutdated, ontake, onclose }: Props = $props();
 
 	let proposal: ScheduleProposal | null = $state(null);
 	/** The releases a member leaves where they are. */
@@ -48,6 +50,9 @@
 	<h3>Proposed schedule</h3>
 	{#if error}
 		<p class="error" role="alert">{error}</p>
+	{/if}
+	{#if isOutdated}
+		<p>The campaign got another first day since its schedule was made, so its weekdays changed.</p>
 	{/if}
 	{#if proposal}
 		{@const taken = proposal.changes.filter((change) => !left.includes(change.release.id))}
@@ -99,7 +104,13 @@
 					onclick={() => void take(taken)}>Use this schedule</button
 				>
 			{/if}
-			<button type="button" onclick={onclose}>Close</button>
+			{#if isOutdated}
+				<button type="button" disabled={busy} onclick={() => void take([])}
+					>Keep the schedule as it is</button
+				>
+			{:else}
+				<button type="button" onclick={onclose}>Close</button>
+			{/if}
 		</div>
 	{:else if error}
 		<button type="button" onclick={onclose}>Close</button>
