@@ -70,12 +70,21 @@ impl FfmpegRenderer {
             let to_ms = from_ms + scene.shown_ms;
             let frames = frame_at(to_ms) - frame_at(from_ms);
             let name = format!("scene{place}.mov");
-            self.scene(film.wide, scene, frames, &folder.join(&name), folder)
+            let drawn = self
+                .scene(film.wide, scene, frames, &folder.join(&name), folder)
                 .await?;
+            // ffmpeg does not mind a scene without any.
+            if drawn != frames {
+                return Err(format!(
+                    "Part {} of the story shows nothing: its video has no picture there. Choose \
+                     another stretch.",
+                    place + 1
+                ));
+            }
             list.push_str("file ");
             list.push_str(&name);
             list.push('\n');
-            words.extend(captioned(&scene.line, from_ms, to_ms));
+            words.push(captioned(&scene.line, from_ms, to_ms));
             from_ms = to_ms;
         }
         std::fs::write(folder.join("scenes.txt"), list)
@@ -115,7 +124,8 @@ impl FfmpegRenderer {
         })
     }
 
-    /// Renders one scene as so many frames, with as much sound.
+    /// Renders one scene as so many frames, with as much sound. Returns how
+    /// many frames there are.
     async fn scene(
         &self,
         wide: bool,
@@ -123,7 +133,7 @@ impl FfmpegRenderer {
         frames: u64,
         into: &Path,
         folder: &Path,
-    ) -> Result<(), String> {
+    ) -> Result<u64, String> {
         let mut command = Command::new(&self.ffmpeg);
         command.args(["-v", "error", "-nostdin", "-y"]);
         let samples = frames * SAMPLES / FRAMES;
@@ -169,9 +179,10 @@ impl FfmpegRenderer {
             "{picture},tpad=stop=-1:stop_mode=clone,trim=end_frame={frames},setsar=1,\
              format=yuv420p[picture];{sound}"
         );
-        run(
+        let said = run(
             "ffmpeg",
             command
+                .args(["-progress", "pipe:1"])
                 .args(["-filter_complex", &filter])
                 .args([
                     "-map",
@@ -187,8 +198,18 @@ impl FfmpegRenderer {
                 .arg(into),
         )
         .await?;
-        Ok(())
+        Ok(frames_in(&said))
     }
+}
+
+/// How many frames ffmpeg says it wrote, by the last of its progress.
+fn frames_in(progress: &[u8]) -> u64 {
+    String::from_utf8_lossy(progress)
+        .lines()
+        .filter_map(|line| line.strip_prefix("frame="))
+        .filter_map(|count| count.trim().parse().ok())
+        .next_back()
+        .unwrap_or(0)
 }
 
 /// Draws a graphic while it moves, a picture for each frame, into a folder

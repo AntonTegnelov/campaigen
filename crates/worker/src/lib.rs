@@ -538,21 +538,59 @@ impl Worker {
             wide: story.wide,
             scenes,
         };
+        self.delete_old_films().await?;
         let folder = self.folder(render_id)?;
         let rendered = self.renderer.story(&film, folder.path()).await?;
+        // Kept and registered first: once it is uploaded it counts as
+        // finished.
+        let source_id = self
+            .keep_film(&rendered.plain, render_id, (title, brand))
+            .await?;
         let to = (short_path(job.claim_id), MAX_SHORT_BYTES);
         self.upload(&rendered.captioned, to).await?;
-        let kept = self.films.join(render_id.to_string());
-        std::fs::create_dir_all(&kept)
+        Ok(source_id)
+    }
+
+    /// Keeps a film in the worker's own folder and registers it as a video.
+    async fn keep_film(
+        &self,
+        film: &Path,
+        render_id: Uuid,
+        (title, brand): (&str, &str),
+    ) -> Result<Uuid, Stopped> {
+        let folder = self.films.join(render_id.to_string());
+        std::fs::create_dir_all(&folder)
             .map_err(|error| kept_here("the worker's folder cannot be written to", &error))?;
-        let kept = kept.join(format!("{}.mp4", file_name(title)));
-        std::fs::copy(&rendered.plain, &kept)
+        let kept = folder.join(format!("{}.mp4", file_name(title)));
+        std::fs::copy(film, &kept)
             .map_err(|error| kept_here("the story could not be kept", &error))?;
         let registered = add(&self.server, &self.library, &self.ffprobe, &kept, brand).await;
         registered.map_err(|error| match error {
             AddError::Server(error) => Stopped::sending(error),
             error => Stopped::Failed(kept_here("the story could not be registered", &error)),
         })
+    }
+
+    /// Deletes the films in the worker's own folder that the server forgot,
+    /// so those that were replaced do not fill the disk.
+    async fn delete_old_films(&self) -> Result<(), Stopped> {
+        let known = self.server.sources().await.map_err(Stopped::sending)?;
+        let films = std::path::absolute(&self.films)
+            .map_err(|error| kept_here("the worker's folder cannot be found", &error))?;
+        let gone = self
+            .library
+            .open()
+            .and_then(|list| list.forget_others(&films, &known))
+            .map_err(|error| kept_here("the worker's list of videos cannot be read", &error))?;
+        for film in gone {
+            // Each is alone in its folder. One that is left is in nobody's
+            // way but the disk's.
+            let folder = film.parent().expect("a film is in a folder");
+            if let Err(error) = std::fs::remove_dir_all(folder) {
+                tracing::warn!(film = %film.display(), %error, "an old film was left");
+            }
+        }
+        Ok(())
     }
 
     async fn send_stills(

@@ -241,9 +241,9 @@ pub fn preview_path(claim_id: Uuid) -> String {
 /// they are made with, and some room.
 pub const MAX_PREVIEW_BYTES: u64 = 60_000_000;
 
-/// How large a rendered short is at most: three minutes at the highest bit
+/// How large a rendered video is at most: five minutes at the highest bit
 /// rate they are rendered with, and some room.
-pub const MAX_SHORT_BYTES: u64 = 400_000_000;
+pub const MAX_SHORT_BYTES: u64 = 500_000_000;
 
 /// A still frame of a cut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -358,7 +358,8 @@ pub struct Tool {
 }
 
 /// Where a [`NewSource`] is registered; answers with a
-/// [`RegisteredSource`], or `422` with what is wrong with it.
+/// [`RegisteredSource`], or `422` with what is wrong with it. A `GET` answers
+/// with the ids of the worker's videos.
 pub const SOURCES_PATH: &str = "/api/worker/v1/sources";
 
 /// A video on the worker's computer.

@@ -189,6 +189,102 @@ async fn another_film_takes_the_place_of_the_last_unless_somebody_recorded_for_i
 }
 
 #[sqlx::test]
+async fn a_film_somebody_made_a_short_of_is_kept(db: PgPool) {
+    let filmed = Filmed::new(&db).await;
+    filmed.ask(true).await;
+    let first = filmed.render("e1").await;
+    sqlx::query(
+        "insert into video_cuts (organisation_id, source_id, from_ms, to_ms, title, why, status,
+                                 decided_by, decided_at)
+         select s.organisation_id, s.id, 0, 5000, 'Look', 'Why', 'approved', u.id, now()
+         from video_sources s, users u where s.id = $1::uuid limit 1",
+    )
+    .bind(&first)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    filmed.ask(true).await;
+    filmed.render("e2").await;
+
+    assert!(filmed.videos().await.contains(&first));
+}
+
+#[sqlx::test]
+async fn the_script_follows_the_storys_lines_until_a_member_writes_another(db: PgPool) {
+    let filmed = Filmed::new(&db).await;
+    let planned = &filmed.planned;
+    let first = planned.board().await["parts"][0]["id"].clone();
+    let part = format!("/story-parts/{}", first.as_str().unwrap());
+    let say = |line: &str| {
+        let mut part = planned.footage(0, 4_000, 1);
+        part["line"] = json!(line);
+        part
+    };
+    let script = async |film: &str| {
+        let path = format!("/video-sources/{film}/narrations");
+        planned.call("GET", &path, None).await.body[0].clone()
+    };
+
+    filmed.ask(true).await;
+    filmed.render("e1").await;
+    planned
+        .call("PUT", &part, Some(say("Far too strong.")))
+        .await;
+    filmed.ask(true).await;
+    // The same pictures are the same video.
+    let film = filmed.render("e1").await;
+    let followed = script(&film).await;
+    let own = json!({ "title": "Mine", "from_ms": 0, "to_ms": 8_000, "script": "My words." });
+    let path = format!("/narrations/{}", followed["id"].as_str().unwrap());
+    planned.call("PUT", &path, Some(own)).await;
+    filmed.ask(true).await;
+    filmed.render("e1").await;
+
+    assert_eq!(followed["lines"][0]["text"], "Far too strong.");
+    assert_eq!(script(&film).await["lines"][0]["text"], "My words.");
+}
+
+#[sqlx::test]
+async fn a_waiting_film_follows_its_videos_to_another_computer(db: PgPool) {
+    let filmed = Filmed::new(&db).await;
+    filmed.ask(true).await;
+    let input = json!({ "name": "Laptop" });
+    let laptop = filmed.planned.call("POST", "/workers", Some(input)).await;
+    let laptop = laptop.body["token"].as_str().unwrap().to_owned();
+    // Its first job is to check its programs.
+    filmed
+        .member()
+        .call_with_token(&laptop, CLAIM_PATH, None)
+        .await;
+    let before = filmed
+        .member()
+        .call_with_token(&laptop, CLAIM_PATH, None)
+        .await;
+
+    let source = json!({
+        "brand": "Aeriasong", "name": "Spell", "content_hash": "cd".repeat(32),
+        "duration_ms": 9_000, "width": 1920, "height": 1080,
+        "frame_rate": { "numerator": 25, "denominator": 1 }, "has_sound": false
+    });
+    filmed
+        .member()
+        .call_with_token(&laptop, SOURCES_PATH, Some(source))
+        .await;
+    sqlx::query("delete from worker_jobs where work->>'kind' in ('stills', 'look', 'transcribe')")
+        .execute(&db)
+        .await
+        .unwrap();
+    let after = filmed
+        .member()
+        .call_with_token(&laptop, CLAIM_PATH, None)
+        .await;
+
+    assert_eq!(before.status, StatusCode::NO_CONTENT);
+    assert_eq!(after.body["work"]["kind"], "render_story");
+}
+
+#[sqlx::test]
 async fn a_story_is_rendered_only_where_all_its_videos_are_and_at_a_length_there_is(db: PgPool) {
     let filmed = Filmed::new(&db).await;
     let planned = &filmed.planned;
@@ -212,6 +308,23 @@ async fn a_story_is_rendered_only_where_all_its_videos_are_and_at_a_length_there
         .await
         .unwrap();
     let empty = filmed.ask(true).await;
+    let title = json!({ "line": "", "content": { "kind": "graphic", "duration_ms": 4_000,
+        "graphic": { "kind": "title", "title": "Alone", "subtitle": "" }
+    }});
+    planned.call("POST", &path, Some(title)).await;
+    let drawn = filmed.ask(true).await;
+    // Any computer can draw it, so none has to be on.
+    let nobodys: bool = sqlx::query_scalar(
+        "select for_worker_id is null from worker_jobs where work->>'kind' = 'render_story'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    sqlx::query("delete from story_videos")
+        .execute(&db)
+        .await
+        .unwrap();
+    let without_brand = filmed.ask(true).await;
 
     assert_eq!(scattered.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(
@@ -221,6 +334,9 @@ async fn a_story_is_rendered_only_where_all_its_videos_are_and_at_a_length_there
             .contains("computer")
     );
     assert_eq!(empty.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(drawn.status, StatusCode::OK, "{}", drawn.body);
+    assert!(nobodys);
+    assert_eq!(without_brand.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[sqlx::test]

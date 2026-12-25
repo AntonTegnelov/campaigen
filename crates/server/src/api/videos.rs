@@ -89,7 +89,7 @@ pub fn router() -> Router<AppState> {
 pub fn worker_router() -> Router<AppState> {
     Router::new()
         .route(CLAIM_PATH, post(claim))
-        .route(SOURCES_PATH, post(register_source))
+        .route(SOURCES_PATH, get(sources_of_worker).post(register_source))
         .route("/api/worker/v1/claims/{claim_id}", post(report))
         .route("/api/worker/v1/claims/{claim_id}/short", put(receive_short))
         .route(
@@ -214,6 +214,13 @@ async fn delete_source(
 ) -> Result<Json<Vec<VideoSource>>, AppError> {
     sources::delete(&state.db, organisation_id, id).await?;
     Ok(Json(sources::list(&state.db, organisation_id).await?))
+}
+
+async fn sources_of_worker(
+    State(state): State<AppState>,
+    worker: CurrentWorker,
+) -> Result<Json<Vec<Uuid>>, AppError> {
+    Ok(Json(sources::of_worker(&state.db, worker).await?))
 }
 
 async fn register_source(

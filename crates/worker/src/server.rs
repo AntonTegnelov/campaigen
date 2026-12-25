@@ -136,6 +136,15 @@ impl Server {
         Ok(registered.id)
     }
 
+    /// The videos this worker has, as the server knows them.
+    pub(crate) async fn sources(&self) -> Result<Vec<Uuid>, ServerError> {
+        self.send(self.http.get(self.url(SOURCES_PATH)))
+            .await?
+            .json()
+            .await
+            .map_err(|error| ServerError::Unreachable(error.to_string()))
+    }
+
     fn url(&self, path: &str) -> Url {
         self.base
             .join(path)

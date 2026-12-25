@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::transcripts::{TranscriptState, TranscriptSummary};
 use super::workers::CurrentWorker;
-use super::{stills, stories};
+use super::{films, stills, stories};
 use crate::text::Name;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -179,6 +179,7 @@ pub async fn register(
     )
     .execute(&mut *tx)
     .await?;
+    films::follow(&mut tx, worker, id).await?;
     // Stills and what a story needs may have waited for a worker that has
     // the video.
     stills::ask(&mut tx, worker.organisation_id, id).await?;
@@ -193,6 +194,16 @@ pub async fn register(
     }
     tx.commit().await?;
     Ok(id)
+}
+
+/// The videos a worker has.
+pub async fn of_worker(db: &PgPool, worker: CurrentWorker) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "select id from video_sources where worker_id = $1",
+        worker.id
+    )
+    .fetch_all(db)
+    .await
 }
 
 /// Forgets a video. The file on the worker's computer is not touched.

@@ -580,3 +580,45 @@ async fn a_story_shows_its_scenes_for_their_time_with_captions_and_sound() {
     assert!(loudest(&finished.captioned, "1.5", "c0") < 100);
     assert!(loudest(&finished.captioned, "3.3", "c0") < 100);
 }
+
+#[tokio::test]
+async fn a_part_without_a_picture_fails_the_story_and_is_named() {
+    let computer = Computer::new().await;
+    let video = computer.folder.join("sound.mp4");
+    // The sound goes on for three seconds after the picture.
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "color=0x606060:size=64x64:rate=10:duration=2",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=duration=5",
+        video.to_str().unwrap(),
+    ]);
+    let renderer = FfmpegRenderer {
+        ffmpeg: "ffmpeg".into(),
+    };
+    let scene = |from_ms| Scene {
+        shows: Shown::Footage {
+            file: video.clone(),
+            stretch: Stretch {
+                from_ms,
+                to_ms: from_ms + 1_000,
+            },
+            speed: 1,
+            with_sound: true,
+        },
+        shown_ms: 1_000,
+        line: String::new(),
+    };
+    let film = Film {
+        wide: true,
+        scenes: vec![scene(0), scene(3_500)],
+    };
+
+    let failure = renderer.story(&film, &computer.folder).await.unwrap_err();
+
+    assert!(failure.starts_with("Part 2 "), "{failure}");
+}

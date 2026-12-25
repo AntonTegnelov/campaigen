@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from video_sources s\n         using stories y join short_renders r on r.story_id = y.id\n         where r.id = $1 and s.id = y.film_id and s.id <> $2\n           and not exists (select 1 from video_cuts\n                           where source_id = s.id and status = 'approved')\n           and not exists (select 1 from story_videos where source_id = s.id)\n           and not exists (select 1 from narrations n\n                           where n.source_id = s.id\n                             and (not n.from_story\n                                  or exists (select 1 from narration_takes\n                                             where narration_id = n.id)))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a509fab85e37627ab19c56c9e9284148a6c2b7b11f423384e1eab0581490038f"
+}

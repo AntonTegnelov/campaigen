@@ -12,6 +12,7 @@ use sqlx::{PgConnection, PgPool};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::guides;
 use super::plans::{PartContent, PlansError, lock};
 use super::shorts::{Owner, ShortsError, make_room, moment};
 use super::workers::CurrentWorker;
@@ -39,6 +40,8 @@ pub enum FilmsError {
         "no computer has every video of the plan; add them all on one with campaigen-worker add"
     )]
     NoWorker,
+    #[error("choose the videos the story is made from first")]
+    NoVideos,
     #[error(transparent)]
     Render(#[from] ShortsError),
     #[error(transparent)]
@@ -61,34 +64,36 @@ pub async fn ask(
             _ => FilmsError::NotFound,
         })?;
     let story = sqlx::query!(
-        r#"select y.title,
-                  coalesce((select b.name from story_videos v
-                            join video_sources s on s.id = v.source_id
-                            join brands b on b.id = s.brand_id
-                            where v.story_id = y.id limit 1), '') as "brand!"
-           from stories y where y.id = $1"#,
+        "select y.title, b.name as brand
+         from stories y
+         join story_videos v on v.story_id = y.id
+         join video_sources s on s.id = v.source_id
+         join brands b on b.id = s.brand_id
+         where y.id = $1 limit 1",
         story_id
     )
-    .fetch_one(&mut *tx)
-    .await?;
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(FilmsError::NoVideos)?;
     let (pieces, workers) = pieces(&mut tx, story_id).await?;
     let length_ms: u64 = pieces.iter().map(|piece| piece.shown_ms).sum();
     if !LENGTH_MS.contains(&length_ms) {
         return Err(FilmsError::InvalidLength);
     }
-    let worker_id =
-        match workers.len() {
-            1 => workers.into_iter().next(),
-            // Graphics alone can be rendered on any computer.
-            0 => sqlx::query_scalar!(
-                r#"select id as "id!" from equipped_workers where organisation_id = $1 limit 1"#,
-                organisation_id
-            )
-            .fetch_optional(&mut *tx)
-            .await?,
-            _ => None,
-        }
+    let worker_id = workers.iter().next().copied();
+    if workers.len() > 1 {
+        return Err(FilmsError::NoWorker);
+    }
+    if worker_id.is_none() {
+        // Graphics alone can be rendered on any computer.
+        sqlx::query_scalar!(
+            "select id from equipped_workers where organisation_id = $1 limit 1",
+            organisation_id
+        )
+        .fetch_optional(&mut *tx)
+        .await?
         .ok_or(FilmsError::NoWorker)?;
+    }
     make_room(&mut tx, Owner::Story(story_id)).await?;
     let render_id = sqlx::query_scalar!(
         "insert into short_renders (organisation_id, story_id, wide) values ($1, $2, $3)
@@ -168,10 +173,33 @@ async fn pieces(
     Ok((pieces, workers))
 }
 
+/// Gives an open film to a worker that by now has every video of its plan,
+/// one of which it just added.
+pub(super) async fn follow(
+    db: &mut PgConnection,
+    worker: CurrentWorker,
+    source_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "update worker_jobs j set for_worker_id = $2
+         where j.work->>'kind' = 'render_story' and j.status in ('waiting', 'claimed')
+           and j.story_id in (select story_id from story_parts where source_id = $1)
+           and not exists (select 1 from story_parts p
+                           join video_sources s on s.id = p.source_id
+                           where p.story_id = j.story_id
+                             and s.worker_id is distinct from $2)",
+        source_id,
+        worker.id
+    )
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Takes in that a film was rendered and is the video `source_id` on the
 /// worker's computer. That gets a narration with the story's lines as its
-/// script, and takes the place of the last film's video, unless somebody
-/// recorded a take for that. Returns whether there is such a video.
+/// script. The video of the film before is forgotten, unless a member made
+/// something of it. Returns whether there is such a video.
 pub(super) async fn finish(
     db: &mut PgConnection,
     worker: CurrentWorker,
@@ -196,9 +224,14 @@ pub(super) async fn finish(
         "delete from video_sources s
          using stories y join short_renders r on r.story_id = y.id
          where r.id = $1 and s.id = y.film_id and s.id <> $2
+           and not exists (select 1 from video_cuts
+                           where source_id = s.id and status = 'approved')
+           and not exists (select 1 from story_videos where source_id = s.id)
            and not exists (select 1 from narrations n
-                           join narration_takes t on t.narration_id = n.id
-                           where n.source_id = s.id)",
+                           where n.source_id = s.id
+                             and (not n.from_story
+                                  or exists (select 1 from narration_takes
+                                             where narration_id = n.id)))",
         render_id,
         source_id
     )
@@ -218,19 +251,65 @@ pub(super) async fn finish(
         .map(|piece| piece.line.trim())
         .filter(|line| !line.is_empty())
         .collect();
-    if !script.is_empty() {
-        sqlx::query!(
-            "insert into narrations (organisation_id, source_id, title, from_ms, to_ms, script)
-             select $1, $2, $3, 0, $4, $5
-             where not exists (select 1 from narrations where source_id = $2)",
-            worker.organisation_id,
-            source_id,
-            title,
-            duration_ms.min(NARRATED_MS),
-            script.join("\n")
-        )
-        .execute(db)
-        .await?;
-    }
+    write_script(
+        db,
+        worker,
+        source_id,
+        (title, &script.join("\n")),
+        duration_ms,
+    )
+    .await?;
     Ok(true)
+}
+
+/// Gives a film's video a narration with the story's lines, or the lines to
+/// the one it has from before. One that a member wrote or recorded for is
+/// left alone.
+async fn write_script(
+    db: &mut PgConnection,
+    worker: CurrentWorker,
+    source_id: Uuid,
+    (title, script): (&str, &str),
+    duration_ms: i64,
+) -> Result<(), sqlx::Error> {
+    if script.is_empty() {
+        return Ok(());
+    }
+    let before = sqlx::query!(
+        "select id, script from narrations
+         where source_id = $1 and from_story
+           and not exists (select 1 from narration_takes where narration_id = narrations.id)
+         for no key update",
+        source_id
+    )
+    .fetch_optional(&mut *db)
+    .await?;
+    if let Some(before) = before {
+        if before.script != script {
+            guides::forget(db, before.id).await?;
+            sqlx::query!(
+                "update narrations set title = $2, script = $3 where id = $1",
+                before.id,
+                title,
+                script
+            )
+            .execute(db)
+            .await?;
+        }
+        return Ok(());
+    }
+    sqlx::query!(
+        "insert into narrations
+             (organisation_id, source_id, title, from_ms, to_ms, script, from_story)
+         select $1, $2, $3, 0, $4, $5, true
+         where not exists (select 1 from narrations where source_id = $2)",
+        worker.organisation_id,
+        source_id,
+        title,
+        duration_ms.min(NARRATED_MS),
+        script
+    )
+    .execute(db)
+    .await?;
+    Ok(())
 }

@@ -426,7 +426,9 @@ impl From<FilmsError> for AppError {
     fn from(error: FilmsError) -> Self {
         match error {
             FilmsError::NotFound => Self::NotFound,
-            FilmsError::InvalidLength | FilmsError::NoWorker => Self::Invalid(error.to_string()),
+            FilmsError::InvalidLength | FilmsError::NoWorker | FilmsError::NoVideos => {
+                Self::Invalid(error.to_string())
+            }
             FilmsError::Render(ShortsError::AlreadyWorking) => {
                 Self::Conflict("The story is being rendered already.")
             }

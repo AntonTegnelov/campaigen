@@ -24,10 +24,11 @@
 	interface Props {
 		organisationId: string;
 		storyId: string;
+		title: string;
 		videos: StoryVideo[];
 	}
 
-	let { organisationId, storyId, videos }: Props = $props();
+	let { organisationId, storyId, title, videos }: Props = $props();
 
 	/** Null until loaded. */
 	let board = $state<PlanBoard | null>(null);
@@ -274,12 +275,13 @@
 				>
 			</div>
 		{/if}
-		{#if board.parts.length > 0}
+		{@const hasParts = board.parts.length > 0}
+		{#if hasParts || board.video}
 			<h3>The film</h3>
 			<RenderedVideo
 				{organisationId}
 				what="film"
-				title={board.parts[0].line || 'Story'}
+				{title}
 				video={board.video}
 				rendering={board.rendering}
 				{busy}
@@ -289,51 +291,53 @@
 				}}
 			>
 				{#snippet form(oncancel: (() => void) | null)}
-					<form
-						class="panel-form"
-						onsubmit={(event) => {
-							event.preventDefault();
-							void attempt(() => renderFilm(organisationId, storyId, { wide: shape === 'wide' }));
-						}}
-					>
-						<fieldset>
-							<legend>Picture</legend>
-							<label class="choice">
-								<input type="radio" bind:group={shape} value="upright" />
-								Upright, footage over a blurred copy of itself
-							</label>
-							<label class="choice">
-								<input type="radio" bind:group={shape} value="wide" />
-								Wide
-							</label>
-						</fieldset>
-						<p class="muted">
-							The lines are put in as captions. Footage is heard where it runs as it was filmed.
-							Rendering takes the computer that has the videos some minutes, and longer where hours
-							are shown in seconds.
-						</p>
-						<div class="actions">
-							<button type="submit" class="primary" disabled={busy}>Render the film</button>
-							{#if oncancel}
-								<button type="button" onclick={oncancel}>Cancel</button>
-							{/if}
-						</div>
-					</form>
+					{#if hasParts}
+						<form
+							class="panel-form"
+							onsubmit={(event) => {
+								event.preventDefault();
+								void attempt(() => renderFilm(organisationId, storyId, { wide: shape === 'wide' }));
+							}}
+						>
+							<fieldset>
+								<legend>Picture</legend>
+								<label class="choice">
+									<input type="radio" bind:group={shape} value="upright" />
+									Upright, footage over a blurred copy of itself
+								</label>
+								<label class="choice">
+									<input type="radio" bind:group={shape} value="wide" />
+									Wide
+								</label>
+							</fieldset>
+							<p class="muted">
+								The lines are put in as captions. Footage is heard where it runs as it was filmed.
+								Rendering takes the computer that has the videos some minutes, and longer where
+								hours are shown in seconds.
+							</p>
+							<div class="actions">
+								<button type="submit" class="primary" disabled={busy}>Render the film</button>
+								{#if oncancel}
+									<button type="button" onclick={oncancel}>Cancel</button>
+								{/if}
+							</div>
+						</form>
+					{/if}
 				{/snippet}
 			</RenderedVideo>
-			{#if board.film_id}
-				<p>
-					<a
-						href={resolve('/o/[organisation]/videos/[video]', {
-							organisation: organisationId,
-							video: board.film_id
-						})}>Narrate it</a
-					>
-					<span class="muted">
-						as a video of its own, without the captions and with its lines as the script
-					</span>
-				</p>
-			{/if}
+		{/if}
+		{#if board.film_id}
+			<p>
+				<a
+					href={resolve('/o/[organisation]/videos/[video]', {
+						organisation: organisationId,
+						video: board.film_id
+					})}>Narrate it</a
+				>
+				<span class="muted">
+					as a video of its own, without the captions and with its lines as the script
+				</span>
+			</p>
 		{/if}
 	{/if}
 </section>

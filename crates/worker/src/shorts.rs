@@ -142,8 +142,12 @@ impl Renderer for FfmpegRenderer {
         folder: &'a Path,
     ) -> RenderFuture<'a> {
         Box::pin(async move {
-            let subtitles =
-                subtitles::ass(&short.words, short.from_ms, short.to_ms, Shape::Upright);
+            let subtitles = subtitles::ass(
+                std::slice::from_ref(&short.words),
+                short.from_ms,
+                short.to_ms,
+                Shape::Upright,
+            );
             write_subtitles(subtitles.as_deref(), folder)?;
             let framing = short
                 .crop_at
@@ -214,7 +218,12 @@ impl Renderer for FfmpegRenderer {
             } else {
                 Shape::Upright
             };
-            let subtitles = subtitles::ass(&spoken.words, 0, spoken.duration_ms, shape);
+            let subtitles = subtitles::ass(
+                std::slice::from_ref(&spoken.words),
+                0,
+                spoken.duration_ms,
+                shape,
+            );
             write_subtitles(subtitles.as_deref(), folder)?;
             let part_ms = spoken.part.to_ms - spoken.part.from_ms;
             let held_ms = spoken.duration_ms.saturating_sub(part_ms);

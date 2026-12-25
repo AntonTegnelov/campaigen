@@ -78,6 +78,12 @@ async fn report(
     fake.answers.pop_front().unwrap_or(StatusCode::NO_CONTENT)
 }
 
+/// Knows no video but those registered here.
+async fn sources(State(fake): State<Shared>) -> Json<Vec<Uuid>> {
+    let registered = fake.lock().unwrap().registered.len();
+    Json(vec![FILM; registered.min(1)])
+}
+
 async fn register(
     State(fake): State<Shared>,
     Json(source): Json<NewSource>,
@@ -114,7 +120,7 @@ async fn start(fake: Fake, tools: FakeTools) -> (Shared, Worker) {
         .route("/api/worker/v1/claims/{claim_id}/preview", put(upload))
         .route("/api/worker/v1/claims/{claim_id}/clip", get(clip))
         .route("/api/worker/v1/claims/{claim_id}/take", get(clip))
-        .route(SOURCES_PATH, post(register))
+        .route(SOURCES_PATH, get(sources).post(register))
         .with_state(Arc::clone(&shared));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -1067,6 +1073,12 @@ async fn a_story_is_uploaded_and_stays_without_captions_as_a_video_of_its_own() 
         title: "Two days".to_owned(),
         subtitle: String::new(),
     };
+    let old = worker.films.join("old/Story.mp4");
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    std::fs::write(&old, "a film that was replaced").unwrap();
+    let list = worker.library.open().unwrap();
+    list.remember(Uuid::new_v4(), old.to_str().unwrap())
+        .unwrap();
     fake.lock().unwrap().work = Some(Work::RenderStory {
         render_id: Uuid::new_v4(),
         title: "Too strong? A/B".to_owned(),
@@ -1094,4 +1106,7 @@ async fn a_story_is_uploaded_and_stays_without_captions_as_a_video_of_its_own() 
     assert_eq!(fake.registered[0].brand, "Aeriasong");
     let kept = worker.library.find(FILM).unwrap().unwrap();
     assert!(kept.starts_with(&worker.films) && kept.is_file());
+    assert!(!old.exists());
+    // Only films of its own are deleted.
+    assert!(worker.library.find(source_id).unwrap().unwrap().is_file());
 }
