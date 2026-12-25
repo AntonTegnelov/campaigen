@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from story_parts where story_id = $1 and source_id <> all($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cfd544e1d6e947b9a3d79fa45239234b06ea388989858d849f24eff97e6d5dfd"
+}

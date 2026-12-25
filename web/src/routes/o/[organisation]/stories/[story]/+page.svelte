@@ -17,6 +17,7 @@
 	import { clock } from '#lib/video/format.ts';
 	import StoryForm from '#lib/video/StoryForm.svelte';
 	import StoryMoments from '#lib/video/StoryMoments.svelte';
+	import StoryPlan from '#lib/video/StoryPlan.svelte';
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();
@@ -209,6 +210,7 @@
 			videos={story.videos}
 			ready={story.ready}
 		/>
+		<StoryPlan organisationId={params.organisation} storyId={params.story} videos={story.videos} />
 	{:else if stories}
 		<p class="muted">This story does not exist any more.</p>
 	{/if}

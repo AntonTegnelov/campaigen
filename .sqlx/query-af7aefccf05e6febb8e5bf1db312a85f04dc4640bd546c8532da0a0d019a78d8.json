@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into story_parts (story_id, position, content, source_id, line, edited)\n         select $1, coalesce(max(position) + 1, 0), $2, $3, $4, true\n         from story_parts where story_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "af7aefccf05e6febb8e5bf1db312a85f04dc4640bd546c8532da0a0d019a78d8"
+}

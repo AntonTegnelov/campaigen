@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select y.title, y.account, y.length_ms, p.comment,\n                      coalesce((select b.name from story_videos v\n                                join video_sources s on s.id = v.source_id\n                                join brands b on b.id = s.brand_id\n                                where v.story_id = y.id limit 1), '') as \"brand!\"\n               from story_plans p join stories y on y.id = p.story_id\n               where p.status = 'waiting' and y.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stories",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "account",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stories",
+            "name": "account"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "length_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "stories",
+            "name": "length_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "comment",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "story_plans",
+            "name": "comment"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "brand!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "3b174af48771b5ea62f1621f308dd2a4a6ce0582818f5fc0811b5630014421f0"
+}

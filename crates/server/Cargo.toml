@@ -10,7 +10,7 @@ anthropic = { version = "0.3.0", default-features = false, features = ["rustls"]
 axum = { version = "0.8.9", features = ["multipart"] }
 axum-extra = { version = "0.12.6", features = ["cookie"] }
 base64 = "0.23.1"
-campaigen-worker-api = { path = "../worker-api" }
+campaigen-worker-api = { path = "../worker-api", features = ["ts"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 futures-util = { version = "0.3.34", default-features = false }
 mailparse = "0.19.0"

@@ -283,6 +283,13 @@ async fn set_videos(
     story_id: Uuid,
     video_ids: &[Uuid],
 ) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "delete from story_parts where story_id = $1 and source_id <> all($2)",
+        story_id,
+        video_ids
+    )
+    .execute(&mut *db)
+    .await?;
     // Those that stay keep what was noted in them.
     sqlx::query!(
         "delete from story_videos where story_id = $1 and source_id <> all($2)",

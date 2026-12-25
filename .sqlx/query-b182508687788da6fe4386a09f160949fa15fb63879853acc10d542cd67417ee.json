@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update story_parts set position = $2 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b182508687788da6fe4386a09f160949fa15fb63879853acc10d542cd67417ee"
+}

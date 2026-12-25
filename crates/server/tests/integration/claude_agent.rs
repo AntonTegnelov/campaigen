@@ -15,6 +15,10 @@ use campaigen_server::clips::checks::{
 use campaigen_server::contacts::{Channel, Party, PartyKind, PipelineStage};
 use campaigen_server::video::cuts::{CutFinder, CutRequest, FoundCut, SaidLine};
 use campaigen_server::video::moments::{FootageReader, FootageWindow, NotedMoment, StoryBrief};
+use campaigen_server::video::plans::{
+    LastPart, PartContent, PlanRequest, PlannedPart, StoryEditor, UsableMoment,
+};
+use campaigen_worker_api::graphics::Graphic;
 use serde_json::{Value, json};
 use time::macros::{date, datetime};
 use uuid::Uuid;
@@ -448,4 +452,95 @@ async fn moments_are_noted_with_the_recording_only_as_quoted_data() {
     assert_eq!(quoted["story"]["what_was_done"], "We rebalanced it.");
     assert_eq!(quoted["said"], json!([{ "second": 1, "text": INJECTION }]));
     assert_eq!(content.len(), 3);
+}
+
+#[tokio::test]
+async fn a_story_is_planned_from_numbered_moments_and_kept_parts() {
+    let change = json!({
+        "kind": "change", "title": "Damage", "from": 900, "to": 120.5, "unit": "hp"
+    });
+    let reply = json!({ "parts": [
+        { "kind": "footage", "moment": 0, "from_second": 2, "to_second": 5, "speed": 1,
+          "line": "It killed everyone." },
+        { "kind": "graphic", "graphic": change, "seconds": 3, "line": "" },
+        { "kind": "again", "number": 0 }
+    ]});
+    let (claude, agent) = start(StatusCode::OK, "end_turn", reply).await;
+    let brief = StoryBrief {
+        brand: "Aeriasong".to_owned(),
+        title: "A spell too strong".to_owned(),
+        account: "We rebalanced it.".to_owned(),
+        length_ms: 60_000,
+    };
+    let video_id = Uuid::new_v4();
+    let moments = [UsableMoment {
+        video_id,
+        video: "Spell".to_owned(),
+        from_ms: 2_000,
+        to_ms: 5_000,
+        what: INJECTION.to_owned(),
+        worth: 3,
+    }];
+    let last = [LastPart {
+        id: Uuid::new_v4(),
+        content: PartContent::Footage {
+            video_id,
+            from_ms: 0,
+            to_ms: 2_000,
+            speed: 1,
+        },
+        video: Some("Spell".to_owned()),
+        line: "Look.".to_owned(),
+        edited: true,
+    }];
+
+    let planned = agent
+        .plan(PlanRequest {
+            brief: &brief,
+            moments: &moments,
+            last: &last,
+            comment: "Shorter",
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(
+        planned,
+        [
+            PlannedPart::Moment {
+                moment: 0,
+                from_ms: 2_000,
+                to_ms: 5_000,
+                speed: 1,
+                line: "It killed everyone.".to_owned(),
+            },
+            PlannedPart::Graphic {
+                graphic: Graphic::Change {
+                    title: "Damage".to_owned(),
+                    from: 900.0,
+                    to: 120.5,
+                    unit: "hp".to_owned(),
+                },
+                duration_ms: 3_000,
+                line: String::new(),
+            },
+            PlannedPart::Last(0),
+        ]
+    );
+    let request = claude.lock().unwrap().requests.pop().unwrap();
+    assert!(!request["system"].to_string().contains(INJECTION));
+    let content = match &request["messages"][0]["content"] {
+        Value::String(text) => text.clone(),
+        blocks => blocks[0]["text"].as_str().unwrap().to_owned(),
+    };
+    let quoted: Value = serde_json::from_str(&content).unwrap();
+    assert_eq!(quoted["moments"][0]["what"], INJECTION);
+    assert_eq!(
+        quoted["last_plan"][0],
+        json!({
+            "number": 0, "line": "Look.", "changed_by_the_person": true,
+            "shows": { "recording": "Spell", "from_second": 0, "to_second": 2, "speed": 1 }
+        })
+    );
+    assert_eq!(quoted["what_should_be_different"], "Shorter");
 }

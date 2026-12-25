@@ -26,6 +26,7 @@ use crate::video::guides::GuidesError;
 use crate::video::jobs::ReportError;
 use crate::video::moments::MomentsError;
 use crate::video::narrations::NarrationsError;
+use crate::video::plans::PlansError;
 use crate::video::previews::PreviewsError;
 use crate::video::readings::{FetchError, ReadingsError};
 use crate::video::shorts::ShortsError;
@@ -416,6 +417,25 @@ impl From<MomentsError> for AppError {
                 Self::Conflict("The footage is being gone through already.")
             }
             MomentsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<PlansError> for AppError {
+    fn from(error: PlansError) -> Self {
+        match error {
+            PlansError::NotFound => Self::NotFound,
+            PlansError::NoEditor
+            | PlansError::NoMoments
+            | PlansError::InvalidFootage
+            | PlansError::InvalidGraphic
+            | PlansError::InvalidLine
+            | PlansError::TooManyParts => Self::Invalid(error.to_string()),
+            PlansError::AlreadyWorking => Self::Conflict("A plan is being made already."),
+            PlansError::OtherParts => {
+                Self::Conflict("The parts changed meanwhile. Look at them again.")
+            }
+            PlansError::Database(error) => Self::Database(error),
         }
     }
 }

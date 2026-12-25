@@ -389,6 +389,7 @@ name = "campaigen-worker-api"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "ts-rs",
  "uuid",
 ]
 

@@ -3,6 +3,7 @@
 //! it, and ends it as done or failed.
 
 pub mod alignment;
+pub mod graphics;
 
 use std::time::Duration;
 
