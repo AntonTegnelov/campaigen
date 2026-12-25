@@ -10,9 +10,12 @@ use uuid::Uuid;
 
 use super::{AtQuery, ItemPath, JsonBody, MemberOf, jpeg};
 use crate::app::AppState;
+use crate::auth::CurrentSession;
 use crate::error::AppError;
+use crate::video::films::{self, FilmInput};
 use crate::video::moments::{self, MomentBoard, MomentDecision, MomentsError};
 use crate::video::plans::{self, PartInput, PartOrder, PlanBoard, PlanInput, PlansError};
+use crate::video::shorts::{self, Accepted, ShortAcceptance, ShortsError};
 use crate::video::stories::{self, Story, StoryInput};
 
 /// Routes relative to `/api/v1/organisations/{organisation_id}`. Every
@@ -31,6 +34,8 @@ pub fn router() -> Router<AppState> {
         .route("/stories/{id}/plan", get(plan_board).post(plan_story))
         .route("/stories/{id}/plan/order", put(reorder_parts))
         .route("/stories/{id}/parts", post(add_part))
+        .route("/stories/{id}/film", post(render_film))
+        .route("/story-films/{id}/acceptance", put(accept_film))
         .route("/story-parts/{id}", put(update_part).delete(delete_part))
         .route("/video-sources/{id}/frame", get(video_frame))
         .route("/graphic", get(graphic_picture))
@@ -176,6 +181,32 @@ async fn delete_part(
     Path(ItemPath { id }): Path<ItemPath>,
 ) -> Result<Json<PlanBoard>, AppError> {
     let story_id = plans::delete_part(&state.db, organisation_id, id).await?;
+    fresh_plan(&state, organisation_id, story_id).await
+}
+
+/// Has the story rendered from its plan, and answers with the plan.
+async fn render_film(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(input): JsonBody<FilmInput>,
+) -> Result<Json<PlanBoard>, AppError> {
+    films::ask(&state.db, organisation_id, id, input).await?;
+    fresh_plan(&state, organisation_id, id).await
+}
+
+async fn accept_film(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    session: CurrentSession,
+    Path(ItemPath { id }): Path<ItemPath>,
+    JsonBody(acceptance): JsonBody<ShortAcceptance>,
+) -> Result<Json<PlanBoard>, AppError> {
+    let accepted =
+        shorts::accept(&state.db, organisation_id, id, session.user_id, acceptance).await?;
+    let Accepted::OfStory(story_id) = accepted else {
+        return Err(ShortsError::NotFound.into());
+    };
     fresh_plan(&state, organisation_id, story_id).await
 }
 

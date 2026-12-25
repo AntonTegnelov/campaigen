@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id from short_renders where num_nonnulls(cut_id, narration_id) = 0",
+  "query": "select id from short_renders\n         where organisation_id = $1 and id = $2 and num_nonnulls(cut_id, narration_id, story_id) = 1\n           and size_bytes is not null",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,14 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "b2b25a6ec8be8c3266205b37133c902b72f23768b8797b2b37deea87e5746130"
+  "hash": "e1bc9e104f04968ec717091b2e08dcd7ebe6e3fb74a2b518c15a62451cb068ca"
 }

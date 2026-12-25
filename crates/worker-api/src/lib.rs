@@ -10,6 +10,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::graphics::Graphic;
+
 /// Where a job is claimed; answers `200` with a [`ClaimedJob`], or `204`
 /// when there is none.
 pub const CLAIM_PATH: &str = "/api/worker/v1/claim";
@@ -29,7 +31,7 @@ pub const SILENCE_LIMIT: Duration = Duration::from_mins(3);
 pub const REPORT_PERIOD: Duration = Duration::from_secs(45);
 
 /// A job a worker holds.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClaimedJob {
     /// Names this claim, not the job: a job claimed again has another.
     pub claim_id: Uuid,
@@ -37,7 +39,7 @@ pub struct ClaimedJob {
 }
 
 /// What there is to do.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Work {
     /// Find the programs that work on videos on the worker's machine.
@@ -88,6 +90,15 @@ pub enum Work {
         every_ms: u64,
         from_ms: u64,
     },
+    /// Render a story, upload it as a short, and register it without its
+    /// captions as a video of its own. Ends as [`Outcome::StoryRendered`].
+    RenderStory {
+        render_id: Uuid,
+        title: String,
+        /// The name of the brand it is about.
+        brand: String,
+        story: Storyline,
+    },
     /// Lay a take of a narration, fetched from [`take_path`], over its part
     /// of a video and upload it as a short. Ends as [`Outcome::Rendered`].
     Narrate {
@@ -130,6 +141,40 @@ pub fn clip_path(claim_id: Uuid) -> String {
 #[must_use]
 pub fn take_path(claim_id: Uuid) -> String {
     format!("/api/worker/v1/claims/{claim_id}/take")
+}
+
+/// A story as it is rendered: its pieces in order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Storyline {
+    /// Whether it is 16 to 9 in place of upright.
+    pub wide: bool,
+    pub pieces: Vec<StoryPiece>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoryPiece {
+    pub shows: Shows,
+    pub shown_ms: u64,
+    /// What is said over it; may be empty.
+    pub line: String,
+}
+
+/// What a piece of a story shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Shows {
+    Footage {
+        source_id: Uuid,
+        content_hash: String,
+        has_sound: bool,
+        from_ms: u64,
+        to_ms: u64,
+        /// How many times faster than it was filmed.
+        speed: u32,
+    },
+    Graphic {
+        graphic: Graphic,
+    },
 }
 
 /// How a picture is framed.
@@ -241,6 +286,10 @@ pub enum Outcome {
     StillsTaken,
     /// The short or the preview was uploaded.
     Rendered,
+    /// The story was uploaded, and registered as this video.
+    StoryRendered {
+        source_id: Uuid,
+    },
     /// Every part of a clip was sent.
     ClipRead,
     /// Every frame of a video was sent.

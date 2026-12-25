@@ -26,7 +26,7 @@ use crate::video::narrated::{self, NarratedInput};
 use crate::video::narrations::{self, Narration, NarrationInput};
 use crate::video::previews;
 use crate::video::readings;
-use crate::video::shorts::{self, ShortAcceptance, ShortInput};
+use crate::video::shorts::{self, Accepted, ShortAcceptance, ShortInput, ShortsError};
 use crate::video::sources::{self, VideoSource};
 use crate::video::stills;
 use crate::video::takes::{self, NewTake, TakesError};
@@ -368,8 +368,11 @@ async fn accept_narrated(
     Path(ItemPath { id }): Path<ItemPath>,
     JsonBody(acceptance): JsonBody<ShortAcceptance>,
 ) -> Result<Json<Vec<Narration>>, AppError> {
-    let source_id =
+    let accepted =
         shorts::accept(&state.db, organisation_id, id, session.user_id, acceptance).await?;
+    let Accepted::OfVideo(source_id) = accepted else {
+        return Err(ShortsError::NotFound.into());
+    };
     Ok(Json(
         narrations::of_source(&state.db, organisation_id, source_id).await?,
     ))
@@ -560,8 +563,11 @@ async fn accept_short(
     Path(ItemPath { id }): Path<ItemPath>,
     JsonBody(acceptance): JsonBody<ShortAcceptance>,
 ) -> Result<Json<CutBoard>, AppError> {
-    let source_id =
+    let accepted =
         shorts::accept(&state.db, organisation_id, id, session.user_id, acceptance).await?;
+    let Accepted::OfVideo(source_id) = accepted else {
+        return Err(ShortsError::NotFound.into());
+    };
     Ok(Json(
         cuts::board(&state.db, organisation_id, source_id).await?,
     ))

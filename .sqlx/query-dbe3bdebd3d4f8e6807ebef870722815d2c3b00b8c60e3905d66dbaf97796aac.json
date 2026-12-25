@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select coalesce(r.cut_id, r.narration_id) as \"owner_id!\", r.id, r.crop_at, r.wide,\n                  r.original_sound, r.size_bytes, r.accepted_at is not null as \"accepted!\",\n                  j.id as \"job?\", j.failure as \"failure?\"\n           from short_renders r\n           left join video_cuts c on c.id = r.cut_id\n           left join narrations n on n.id = r.narration_id\n           left join worker_jobs j\n             on j.work->>'kind' in ('render', 'narrate') and j.work->>'render_id' = r.id::text\n           where c.source_id = $1 or n.source_id = $1",
+  "query": "select coalesce(r.cut_id, r.narration_id, r.story_id) as \"owner_id!\", r.id, r.crop_at,\n                  r.wide, r.original_sound, r.size_bytes,\n                  r.accepted_at is not null as \"accepted!\", j.id as \"job?\",\n                  j.failure as \"failure?\"\n           from short_renders r\n           left join video_cuts c on c.id = r.cut_id\n           left join narrations n on n.id = r.narration_id\n           left join worker_jobs j\n             on j.work->>'kind' in ('render', 'narrate', 'render_story')\n            and j.work->>'render_id' = r.id::text\n           where c.source_id = $1 or n.source_id = $1 or r.story_id = $2",
   "describe": {
     "columns": [
       {
@@ -95,6 +95,7 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
@@ -110,5 +111,5 @@
       true
     ]
   },
-  "hash": "79c798ff8efd2c1a5cce5f1a3360c7a2aecb9014708289834a3b5060fbb81385"
+  "hash": "dbe3bdebd3d4f8e6807ebef870722815d2c3b00b8c60e3905d66dbaf97796aac"
 }

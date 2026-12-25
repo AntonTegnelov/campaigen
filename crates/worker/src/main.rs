@@ -135,6 +135,7 @@ async fn run(cli: Cli) -> Result<(), CliError> {
                 }),
                 ffprobe: cli.ffprobe.clone(),
                 scratch: folder.join("scratch"),
+                films: folder.join("stories"),
                 transcriber: Box::new(WhisperCli {
                     ffmpeg: cli.ffmpeg.clone(),
                     whisper: cli.whisper.clone(),

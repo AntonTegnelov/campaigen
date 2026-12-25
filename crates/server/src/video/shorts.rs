@@ -34,7 +34,8 @@ pub struct ShortAcceptance {
     pub accepted: bool,
 }
 
-/// The finished short of a cut, or the narrated video of a narration.
+/// The finished short of a cut, narrated video of a narration or film of a
+/// story.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct VideoShort {
@@ -62,7 +63,7 @@ pub struct ShortRender {
     pub failure: Option<String>,
 }
 
-/// What a cut or a narration was and is rendered as.
+/// What a cut, a narration or a story was and is rendered as.
 #[derive(Debug, Default)]
 pub(super) struct Renders {
     pub finished: Option<VideoShort>,
@@ -173,14 +174,16 @@ pub async fn ask(
 pub(super) enum Owner {
     Cut(Uuid),
     Narration(Uuid),
+    Story(Uuid),
 }
 
 impl Owner {
-    /// The cut or the narration.
-    fn ids(self) -> (Option<Uuid>, Option<Uuid>) {
+    /// The cut, the narration or the story.
+    fn ids(self) -> (Option<Uuid>, Option<Uuid>, Option<Uuid>) {
         match self {
-            Self::Cut(id) => (Some(id), None),
-            Self::Narration(id) => (None, Some(id)),
+            Self::Cut(id) => (Some(id), None, None),
+            Self::Narration(id) => (None, Some(id), None),
+            Self::Story(id) => (None, None, Some(id)),
         }
     }
 }
@@ -188,15 +191,17 @@ impl Owner {
 /// Drops what failed to render before, for another to be rendered. Not
 /// while one is, or when one was accepted.
 pub(super) async fn make_room(db: &mut PgConnection, owner: Owner) -> Result<(), ShortsError> {
-    let (cut_id, narration_id) = owner.ids();
+    let (cut_id, narration_id, story_id) = owner.ids();
     let others = sqlx::query!(
         r#"select r.accepted_at is not null as "accepted!",
                   exists (select 1 from worker_jobs j
-                          where j.work->>'kind' in ('render', 'narrate') and j.work->>'render_id' = r.id::text
+                          where j.work->>'kind' in ('render', 'narrate', 'render_story') and j.work->>'render_id' = r.id::text
                             and j.status in ('waiting', 'claimed')) as "working!"
-           from short_renders r where r.cut_id = $1 or r.narration_id = $2 for update"#,
+           from short_renders r where r.cut_id = $1 or r.narration_id = $2 or r.story_id = $3
+           for update"#,
         cut_id,
-        narration_id
+        narration_id,
+        story_id
     )
     .fetch_all(&mut *db)
     .await?;
@@ -243,17 +248,34 @@ pub(super) async fn of_source(
     db: &PgPool,
     source_id: Uuid,
 ) -> Result<HashMap<Uuid, Renders>, sqlx::Error> {
+    renders(db, Some(source_id), None).await
+}
+
+/// What a story is rendered as.
+pub(super) async fn of_story(db: &PgPool, story_id: Uuid) -> Result<Renders, sqlx::Error> {
+    let mut renders = renders(db, None, Some(story_id)).await?;
+    Ok(renders.remove(&story_id).unwrap_or_default())
+}
+
+async fn renders(
+    db: &PgPool,
+    source_id: Option<Uuid>,
+    story_id: Option<Uuid>,
+) -> Result<HashMap<Uuid, Renders>, sqlx::Error> {
     let rows = sqlx::query!(
-        r#"select coalesce(r.cut_id, r.narration_id) as "owner_id!", r.id, r.crop_at, r.wide,
-                  r.original_sound, r.size_bytes, r.accepted_at is not null as "accepted!",
-                  j.id as "job?", j.failure as "failure?"
+        r#"select coalesce(r.cut_id, r.narration_id, r.story_id) as "owner_id!", r.id, r.crop_at,
+                  r.wide, r.original_sound, r.size_bytes,
+                  r.accepted_at is not null as "accepted!", j.id as "job?",
+                  j.failure as "failure?"
            from short_renders r
            left join video_cuts c on c.id = r.cut_id
            left join narrations n on n.id = r.narration_id
            left join worker_jobs j
-             on j.work->>'kind' in ('render', 'narrate') and j.work->>'render_id' = r.id::text
-           where c.source_id = $1 or n.source_id = $1"#,
-        source_id
+             on j.work->>'kind' in ('render', 'narrate', 'render_story')
+            and j.work->>'render_id' = r.id::text
+           where c.source_id = $1 or n.source_id = $1 or r.story_id = $2"#,
+        source_id,
+        story_id
     )
     .fetch_all(db)
     .await?;
@@ -309,23 +331,25 @@ pub(super) async fn drop_for_cut(db: &mut PgConnection, cut_id: Uuid) -> Result<
 /// job from the worker. The job goes first: a worker that uploads locks it
 /// first too.
 async fn drop_unfinished(db: &mut PgConnection, owner: Owner) -> Result<(), sqlx::Error> {
-    let (cut_id, narration_id) = owner.ids();
+    let (cut_id, narration_id, story_id) = owner.ids();
     sqlx::query!(
         "delete from worker_jobs
-         where work->>'kind' in ('render', 'narrate')
+         where work->>'kind' in ('render', 'narrate', 'render_story')
            and work->>'render_id' in (select id::text from short_renders
-                                      where (cut_id = $1 or narration_id = $2)
+                                      where (cut_id = $1 or narration_id = $2 or story_id = $3)
                                         and size_bytes is null)",
         cut_id,
-        narration_id
+        narration_id,
+        story_id
     )
     .execute(&mut *db)
     .await?;
     sqlx::query!(
-        "update short_renders set cut_id = null, narration_id = null
-         where (cut_id = $1 or narration_id = $2) and size_bytes is null",
+        "update short_renders set cut_id = null, narration_id = null, story_id = null
+         where (cut_id = $1 or narration_id = $2 or story_id = $3) and size_bytes is null",
         cut_id,
-        narration_id
+        narration_id,
+        story_id
     )
     .execute(db)
     .await?;
@@ -356,10 +380,11 @@ pub async fn receive(
     }
     store.put(&key(render_id), upload.path()).await?;
     sqlx::query!(
-        "update short_renders old set cut_id = null, narration_id = null
+        "update short_renders old set cut_id = null, narration_id = null, story_id = null
          from short_renders new
          where new.id = $1 and old.size_bytes is not null
-           and (old.cut_id = new.cut_id or old.narration_id = new.narration_id)",
+           and (old.cut_id = new.cut_id or old.narration_id = new.narration_id
+                or old.story_id = new.story_id)",
         render_id
     )
     .execute(&mut *tx)
@@ -389,7 +414,15 @@ pub(super) async fn is_finished(
     .await
 }
 
-/// Accepts a finished short, or takes that back; returns its video. Another
+/// What a render that was accepted is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Accepted {
+    /// A cut or a narration of this video.
+    OfVideo(Uuid),
+    OfStory(Uuid),
+}
+
+/// Accepts a finished short, or takes that back; returns what it is of. Another
 /// that is being rendered for its cut is dropped when it is accepted.
 pub async fn accept(
     db: &PgPool,
@@ -397,10 +430,10 @@ pub async fn accept(
     id: Uuid,
     user_id: Uuid,
     acceptance: ShortAcceptance,
-) -> Result<Uuid, ShortsError> {
+) -> Result<Accepted, ShortsError> {
     let mut tx = db.begin().await?;
     let render = sqlx::query!(
-        "select cut_id, narration_id from short_renders
+        "select cut_id, narration_id, story_id from short_renders
          where organisation_id = $1 and id = $2 and size_bytes is not null",
         organisation_id,
         id
@@ -412,6 +445,7 @@ pub async fn accept(
         .cut_id
         .map(Owner::Cut)
         .or(render.narration_id.map(Owner::Narration))
+        .or(render.story_id.map(Owner::Story))
         .ok_or(ShortsError::NotFound)?;
     if acceptance.accepted {
         drop_unfinished(&mut tx, owner).await?;
@@ -421,7 +455,7 @@ pub async fn accept(
     let changed = sqlx::query!(
         "update short_renders
          set accepted_by = $2, accepted_at = case when $2::uuid is null then null else now() end
-         where id = $1 and num_nonnulls(cut_id, narration_id) = 1",
+         where id = $1 and num_nonnulls(cut_id, narration_id, story_id) = 1",
         id,
         acceptance.accepted.then_some(user_id)
     )
@@ -431,7 +465,7 @@ pub async fn accept(
         return Err(ShortsError::NotFound);
     }
     let source_id = sqlx::query_scalar!(
-        r#"select coalesce(c.source_id, n.source_id) as "source_id!"
+        r#"select coalesce(c.source_id, n.source_id)
            from short_renders r
            left join video_cuts c on c.id = r.cut_id
            left join narrations n on n.id = r.narration_id
@@ -441,7 +475,10 @@ pub async fn accept(
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(source_id)
+    source_id
+        .map(Accepted::OfVideo)
+        .or(render.story_id.map(Accepted::OfStory))
+        .ok_or(ShortsError::NotFound)
 }
 
 /// The file of a rendered short.
@@ -454,7 +491,7 @@ pub async fn open(
 ) -> Result<Object, ShortsError> {
     let id = sqlx::query_scalar!(
         "select id from short_renders
-         where organisation_id = $1 and id = $2 and num_nonnulls(cut_id, narration_id) = 1
+         where organisation_id = $1 and id = $2 and num_nonnulls(cut_id, narration_id, story_id) = 1
            and size_bytes is not null",
         organisation_id,
         id
@@ -470,7 +507,7 @@ pub async fn open(
 pub async fn delete_dropped(db: &PgPool, store: &dyn ObjectStore) -> Result<usize, sqlx::Error> {
     // Also those without a size: an upload may have been cut short.
     let dropped = sqlx::query_scalar!(
-        "select id from short_renders where num_nonnulls(cut_id, narration_id) = 0"
+        "select id from short_renders where num_nonnulls(cut_id, narration_id, story_id) = 0"
     )
     .fetch_all(db)
     .await?;

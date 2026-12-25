@@ -332,6 +332,7 @@ async fn the_worker_program_does_the_servers_job(db: PgPool) {
             ffmpeg: "ffmpeg".into(),
         }),
         ffprobe: "ffprobe".into(),
+        films: folder.join("stories"),
         scratch: folder,
     };
 

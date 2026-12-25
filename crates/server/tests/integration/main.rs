@@ -20,6 +20,7 @@ mod corrections;
 mod cuts;
 mod discord;
 mod discovery;
+mod films;
 mod gmail;
 mod google;
 mod google_ads;

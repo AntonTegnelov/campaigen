@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select y.title,\n                  coalesce((select b.name from story_videos v\n                            join video_sources s on s.id = v.source_id\n                            join brands b on b.id = s.brand_id\n                            where v.story_id = y.id limit 1), '') as \"brand!\"\n           from stories y where y.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stories",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "brand!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "a4c9140a4076b9c03fcd596c3c95edd3c8903e30c101c21acb6094c34fb67564"
+}
