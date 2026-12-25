@@ -109,6 +109,19 @@ pub async fn list(db: &PgPool, organisation_id: Uuid) -> Result<Vec<Story>, sqlx
     Ok(stories)
 }
 
+/// One of the organisation's stories.
+pub(super) async fn find(
+    db: &PgPool,
+    organisation_id: Uuid,
+    id: Uuid,
+) -> Result<Story, StoriesError> {
+    list(db, organisation_id)
+        .await?
+        .into_iter()
+        .find(|story| story.id == id)
+        .ok_or(StoriesError::NotFound)
+}
+
 async fn videos_of(db: &PgPool, story_id: Uuid) -> Result<Vec<StoryVideo>, sqlx::Error> {
     let rows = sqlx::query!(
         r#"select s.id, s.name, s.duration_ms, s.has_sound, w.name as "worker?",
@@ -270,12 +283,18 @@ async fn set_videos(
     story_id: Uuid,
     video_ids: &[Uuid],
 ) -> Result<(), sqlx::Error> {
-    sqlx::query!("delete from story_videos where story_id = $1", story_id)
-        .execute(&mut *db)
-        .await?;
+    // Those that stay keep what was noted in them.
+    sqlx::query!(
+        "delete from story_videos where story_id = $1 and source_id <> all($2)",
+        story_id,
+        video_ids
+    )
+    .execute(&mut *db)
+    .await?;
     sqlx::query!(
         "insert into story_videos (story_id, source_id, position)
-         select $1, id, place::integer - 1 from unnest($2::uuid[]) with ordinality as v (id, place)",
+         select $1, id, place::integer - 1 from unnest($2::uuid[]) with ordinality as v (id, place)
+         on conflict (story_id, source_id) do update set position = excluded.position",
         story_id,
         video_ids
     )

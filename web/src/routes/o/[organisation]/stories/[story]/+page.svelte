@@ -16,6 +16,7 @@
 	import { session } from '#lib/session.svelte.ts';
 	import { clock } from '#lib/video/format.ts';
 	import StoryForm from '#lib/video/StoryForm.svelte';
+	import StoryMoments from '#lib/video/StoryMoments.svelte';
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();
@@ -202,6 +203,12 @@
 				{/if}
 			</div>
 		</section>
+		<StoryMoments
+			organisationId={params.organisation}
+			storyId={params.story}
+			videos={story.videos}
+			ready={story.ready}
+		/>
 	{:else if stories}
 		<p class="muted">This story does not exist any more.</p>
 	{/if}

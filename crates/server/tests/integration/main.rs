@@ -29,6 +29,7 @@ mod helix_directory;
 mod inbox;
 mod mail;
 mod mail_connection;
+mod moments;
 mod money;
 mod narrated;
 mod narrations;

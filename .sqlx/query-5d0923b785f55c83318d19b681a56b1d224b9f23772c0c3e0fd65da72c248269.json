@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select f.jpeg from source_frames f join video_sources s on s.id = f.source_id\n         where s.organisation_id = $1 and s.id = $2 and f.at_ms = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "jpeg",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "source_frames",
+            "name": "jpeg"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5d0923b785f55c83318d19b681a56b1d224b9f23772c0c3e0fd65da72c248269"
+}

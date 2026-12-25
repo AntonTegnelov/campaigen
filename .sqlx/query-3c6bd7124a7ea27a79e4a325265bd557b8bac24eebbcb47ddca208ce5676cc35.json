@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select at_ms, jpeg from source_frames\n         where source_id = $1 and at_ms >= $2 and at_ms < $3 order by at_ms",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "source_frames",
+            "name": "at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "jpeg",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "source_frames",
+            "name": "jpeg"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "3c6bd7124a7ea27a79e4a325265bd557b8bac24eebbcb47ddca208ce5676cc35"
+}

@@ -28,6 +28,7 @@ use campaigen_server::discovery::{NoStreamDirectory, StreamDirectory, sampling};
 use campaigen_server::storage::ObjectStore;
 use campaigen_server::storage::local::LocalDirectory;
 use campaigen_server::video::cuts::{self, CutFinder};
+use campaigen_server::video::moments::{self, FootageReader};
 use campaigen_server::video::uploads;
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
@@ -336,7 +337,8 @@ fn start_clipping(db: &PgPool, store: &Arc<dyn ObjectStore>, yt_dlp: Option<Path
     }
 }
 
-/// Finds the cuts and checks the clips members ask for, when the server has
+/// Finds the cuts, checks the clips and goes through the footage members ask
+/// for, when the server has
 /// a language model. Returns whether it does.
 fn start_reading_videos(db: &PgPool, agent: Option<&Arc<ClaudeAgent>>) -> bool {
     let Some(agent) = agent else {
@@ -346,6 +348,8 @@ fn start_reading_videos(db: &PgPool, agent: Option<&Arc<ClaudeAgent>>) -> bool {
     tokio::spawn(cuts::keep_searching(db.clone(), finder));
     let reviewer: Arc<dyn ClipReviewer> = Arc::<ClaudeAgent>::clone(agent);
     tokio::spawn(checks::keep_checking(db.clone(), reviewer));
+    let reader: Arc<dyn FootageReader> = Arc::<ClaudeAgent>::clone(agent);
+    tokio::spawn(moments::keep_searching(db.clone(), reader));
     true
 }
 
@@ -359,7 +363,7 @@ fn claude_agent(api_key: Option<String>) -> Result<Option<Arc<ClaudeAgent>>, Cli
         )?))
     } else {
         tracing::warn!(
-            "ANTHROPIC_API_KEY is not set: the daily planning run drafts no messages, no cuts are found in videos, and no clips are checked"
+            "ANTHROPIC_API_KEY is not set: the daily planning run drafts no messages, no cuts are found in videos, no clips are checked, and no footage is gone through"
         );
         None
     })

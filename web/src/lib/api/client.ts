@@ -35,6 +35,8 @@ import type { YouTubeSuggestions } from './generated/YouTubeSuggestions';
 import type { TwitchCategory } from './generated/TwitchCategory';
 import type { GroupInput } from './generated/GroupInput';
 import type { GuideInput } from './generated/GuideInput';
+import type { MomentBoard } from './generated/MomentBoard';
+import type { MomentDecision } from './generated/MomentDecision';
 import type { NarratedInput } from './generated/NarratedInput';
 import type { Narration } from './generated/Narration';
 import type { NarrationInput } from './generated/NarrationInput';
@@ -1013,6 +1015,34 @@ export function updateStory(
 
 export function deleteStory(organisationId: string, storyId: string): Promise<Story[]> {
 	return sendJson('DELETE', organisationPath(organisationId, `/stories/${storyId}`));
+}
+
+/** The moments noted in a story's footage. */
+export function getMoments(organisationId: string, storyId: string): Promise<MomentBoard> {
+	return sendJson('GET', organisationPath(organisationId, `/stories/${storyId}/moments`));
+}
+
+/** Has a story's footage gone through; returns its moments. */
+export function searchMoments(organisationId: string, storyId: string): Promise<MomentBoard> {
+	return sendJson('POST', organisationPath(organisationId, `/stories/${storyId}/moments`));
+}
+
+/** Strikes a moment out or takes that back; returns the story's moments. */
+export function decideMoment(
+	organisationId: string,
+	momentId: string,
+	decision: MomentDecision
+): Promise<MomentBoard> {
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/story-moments/${momentId}/decision`),
+		decision
+	);
+}
+
+/** Where a frame of a video that was looked at is served. */
+export function videoFrameUrl(organisationId: string, videoId: string, atMs: number): string {
+	return organisationPath(organisationId, `/video-sources/${videoId}/frame?at=${String(atMs)}`);
 }
 
 /** Tries again what could not be done with a story's videos; returns the stories. */
