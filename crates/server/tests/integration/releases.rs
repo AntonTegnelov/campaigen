@@ -332,6 +332,8 @@ async fn members_of_another_organisation_do_not_reach_a_release(db: PgPool) {
 #[sqlx::test]
 async fn a_proposed_schedule_moves_only_what_a_member_takes_and_has_not_pinned(db: PgPool) {
     let planned = Planned::new(&db).await;
+    // Far ahead: a schedule uses only the days after today.
+    planned.start_campaign("2190-03-01").await;
     let pinned = planned.on_day(4).await;
     let pin = format!("/releases/{pinned}/pinned");
     planned.put(&pin, json!({ "pinned": true })).await;
@@ -375,7 +377,7 @@ async fn a_proposed_schedule_moves_only_what_a_member_takes_and_has_not_pinned(d
         .collect();
     assert_eq!(
         days,
-        [("The deck", "2027-03-01"), ("The map", "2027-03-10")]
+        [("The deck", "2190-03-01"), ("The map", "2190-03-10")]
     );
     assert_eq!(taken.body["releases"][0]["title"], "The deck");
     assert_eq!(taken.body["releases"][0]["at"], "16:00");

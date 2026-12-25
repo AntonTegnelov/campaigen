@@ -9,6 +9,7 @@
 		takeSchedule,
 		updateRelease
 	} from '#lib/api/client.ts';
+	import type { Placement } from '#lib/api/generated/Placement.ts';
 	import type { Release } from '#lib/api/generated/Release.ts';
 	import type { ReleaseBoard } from '#lib/api/generated/ReleaseBoard.ts';
 	import type { ReleaseInput } from '#lib/api/generated/ReleaseInput.ts';
@@ -41,6 +42,8 @@
 		const next = await action();
 		if (number === latestRequest) {
 			board = next;
+			// It was made from the releases as they were.
+			proposing = false;
 		}
 	}
 
@@ -214,9 +217,8 @@
 			<ScheduleProposal
 				{organisationId}
 				{campaignId}
-				ontake={async (placements) => {
+				ontake={async (placements: Placement[]) => {
 					await request(() => takeSchedule(organisationId, campaignId, placements));
-					proposing = false;
 				}}
 				onclose={() => {
 					proposing = false;

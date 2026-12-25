@@ -9,7 +9,7 @@ select r.id, r.organisation_id, r.wide, r.accepted_at,
        coalesce(cs.brand_id, ns.brand_id, fs.brand_id,
                 (select s.brand_id from story_videos v join video_sources s on s.id = v.source_id
                  where v.story_id = y.id limit 1)) as brand_id,
-       coalesce(c.source_id, n.source_id, y.id) as made_from
+       coalesce(c.source_id, n.source_id, y.film_id, y.id) as made_from
 from short_renders r
 left join video_cuts c on c.id = r.cut_id
 left join video_sources cs on cs.id = c.source_id

@@ -82,12 +82,12 @@
 				{/each}
 			</ul>
 		{/if}
-		{#if proposal.without_room > 0}
+		{#if proposal.without_room.length > 0}
 			<p>
-				{proposal.without_room === 1
-					? 'One release has'
-					: `${String(proposal.without_room)} releases have`} no room: a platform gets three a day at
-				most.
+				No room, as a platform gets three a day at most:
+				{proposal.without_room
+					.map((release) => `${platformNames[release.platform]}: ${release.title}`)
+					.join(', ')}.
 			</p>
 		{/if}
 		<div class="actions">

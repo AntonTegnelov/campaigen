@@ -26,7 +26,7 @@ const A_DAY: usize = 3;
 /// How many days further away a day the platform is quiet on counts.
 const QUIET_DAYS: u16 = 2;
 
-/// When a platform's releases of a day are published, the first first.
+/// When a platform's releases of a day are published, the best time first.
 fn times(platform: Platform) -> [Time; A_DAY] {
     match platform {
         Platform::Youtube => [time!(16:00), time!(19:00), time!(12:00)],
@@ -63,8 +63,8 @@ pub struct ScheduleProposal {
     /// What changes, by day and time. Empty when every release is where it
     /// would be placed.
     pub changes: Vec<ProposedPlacement>,
-    /// How many releases have no room in the campaign.
-    pub without_room: usize,
+    /// The releases without room in the campaign. They stay as they are.
+    pub without_room: Vec<Release>,
 }
 
 /// The parts of a proposal a member takes.
@@ -85,7 +85,7 @@ pub struct Placement {
 }
 
 /// Proposes a schedule for the releases of a campaign that are neither
-/// pinned nor published, on its days after `today`.
+/// pinned nor published, on its days after `today`. What is due today stays.
 pub async fn propose(
     db: &PgPool,
     organisation_id: Uuid,
@@ -117,7 +117,7 @@ pub async fn propose(
     }
     let mut proposal = ScheduleProposal {
         changes: Vec::new(),
-        without_room: 0,
+        without_room: Vec::new(),
     };
     for (platform, releases) in of_platform {
         let window = Window {
@@ -126,9 +126,10 @@ pub async fn propose(
             first,
             last,
         };
-        let (movable, others): (Vec<Release>, Vec<Release>) = releases
-            .into_iter()
-            .partition(|release| !release.pinned && release.link.is_none());
+        let (movable, others): (Vec<Release>, Vec<Release>) =
+            releases.into_iter().partition(|release| {
+                !release.pinned && release.link.is_none() && release.due_on != Some(today)
+            });
         let movable: Vec<Release> = movable
             .into_iter()
             .filter(|release| release.video.is_some())
@@ -139,13 +140,19 @@ pub async fn propose(
                 Some(Fixed {
                     day: day_of(release, starts_on)?,
                     at: release.at,
-                    made_from: release.video.as_ref().map(|video| video.made_from),
+                    made_from: made_from(release),
+                    strong: release.strong,
                 })
             })
-            .filter(|fixed| (first..=last).contains(&fixed.day))
+            .filter(|fixed| fixed.day <= last)
             .collect();
         let placed = place(&window, fixed, &movable);
-        proposal.without_room += movable.len() - placed.len();
+        let without_room = movable
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| placed.iter().all(|(placed, _, _)| placed != index))
+            .map(|(_, release)| release.clone());
+        proposal.without_room.extend(without_room);
         for (index, day, at) in placed {
             let release = &movable[index];
             if day_of(release, starts_on) != Some(day) || release.at != Some(at) {
@@ -199,11 +206,12 @@ impl Window {
     }
 }
 
-/// A release that stays where it is.
+/// A release that stays where it is, in the window or before it.
 struct Fixed {
     day: Days,
     at: Option<Time>,
     made_from: Option<Uuid>,
+    strong: bool,
 }
 
 /// Places one platform's releases around those that stay: which of them, on
@@ -212,32 +220,29 @@ struct Fixed {
 fn place(window: &Window, mut fixed: Vec<Fixed>, movable: &[Release]) -> Vec<(usize, Days, Time)> {
     fixed.sort_by_key(|fixed| (fixed.day, fixed.at));
     let days = free_days(window, &fixed, movable.len());
-    let strong = movable.iter().filter(|release| release.strong).count();
-    let for_strong = spread(strong.min(days.len()), days.len());
+    let for_strong = strong_positions(&days, &fixed, movable);
     let mut left: Vec<usize> = (0..movable.len()).collect();
-    let mut placed: Vec<(usize, Days, Time)> = Vec::new();
+    let mut order: Vec<usize> = Vec::new();
     for (position, &day) in days.iter().enumerate() {
         let is_strong = for_strong.contains(&position);
         // What is published right before it and, if it stays, right after.
-        let before = placed
+        let placed_before = order
             .last()
-            .map(|&(index, placed_on, _)| (placed_on, made_from(&movable[index])));
-        let neighbours = [
-            fixed
-                .iter()
-                .rev()
-                .find(|fixed| fixed.day <= day)
-                .map(|fixed| (fixed.day, fixed.made_from))
-                .into_iter()
-                .chain(before)
-                .max_by_key(|(placed_on, _)| *placed_on)
-                .and_then(|(_, made_from)| made_from),
-            fixed
-                .iter()
-                .find(|fixed| fixed.day > day)
-                .filter(|fixed| days.get(position + 1).is_none_or(|&next| fixed.day <= next))
-                .and_then(|fixed| fixed.made_from),
-        ];
+            .map(|&index| (days[position - 1], made_from(&movable[index])));
+        let before = fixed
+            .iter()
+            .rev()
+            .find(|fixed| fixed.day <= day)
+            .map(|fixed| (fixed.day, fixed.made_from))
+            .into_iter()
+            .chain(placed_before)
+            .max_by_key(|(on, _)| *on)
+            .and_then(|(_, made_from)| made_from);
+        let after = fixed
+            .iter()
+            .find(|fixed| fixed.day > day)
+            .filter(|fixed| days.get(position + 1).is_none_or(|&next| fixed.day <= next))
+            .and_then(|fixed| fixed.made_from);
         let next = left
             .iter()
             .copied()
@@ -248,28 +253,62 @@ fn place(window: &Window, mut fixed: Vec<Fixed>, movable: &[Release]) -> Vec<(us
                     .iter()
                     .filter(|&&other| made_from(&movable[other]) == source)
                     .count();
-                (neighbours.contains(&source), Reverse(as_many), index)
+                ([before, after].contains(&source), Reverse(as_many), index)
             })
             .expect("there are as many strong releases as days for them, and enough others");
         left.retain(|&index| index != next);
-        let taken: Vec<Time> = fixed
-            .iter()
-            .filter(|fixed| fixed.day == day)
-            .filter_map(|fixed| fixed.at)
-            .chain(
-                placed
-                    .iter()
-                    .filter(|(_, placed_on, _)| *placed_on == day)
-                    .map(|&(_, _, at)| at),
-            )
-            .collect();
-        let at = times(window.platform)
-            .into_iter()
-            .find(|at| !taken.contains(at))
-            .expect("a day gets no more releases than there are times");
-        placed.push((next, day, at));
+        order.push(next);
     }
-    placed
+    let at = times_on(window.platform, &days, &fixed);
+    order
+        .into_iter()
+        .zip(days)
+        .zip(at)
+        .map(|((index, day), at)| (index, day, at))
+        .collect()
+}
+
+/// Which of the free days get a strong release: the first and the last,
+/// unless a strong one that stays is before or after them, and the others
+/// evenly between.
+fn strong_positions(days: &[Days], fixed: &[Fixed], movable: &[Release]) -> Vec<usize> {
+    let stays = |is_there: &dyn Fn(Days) -> bool| {
+        usize::from(
+            fixed
+                .iter()
+                .any(|fixed| fixed.strong && is_there(fixed.day)),
+        )
+    };
+    let opened = stays(&|day| days.first().is_some_and(|&first| day <= first));
+    let closed = stays(&|day| days.last().is_some_and(|&last| day > last));
+    let strong = movable.iter().filter(|release| release.strong).count();
+    let strong = strong.min(days.len());
+    spread(opened + strong + closed, opened + days.len() + closed)
+        .into_iter()
+        .skip(opened)
+        .take(strong)
+        .map(|position| position - opened)
+        .collect()
+}
+
+/// The times for releases on these days, which are in order: the best times
+/// of each day that are not taken, the earliest first.
+fn times_on(platform: Platform, days: &[Days], fixed: &[Fixed]) -> Vec<Time> {
+    days.chunk_by(|day, next| day == next)
+        .flat_map(|of_day| {
+            let mut at: Vec<Time> = times(platform)
+                .into_iter()
+                .filter(|&at| {
+                    fixed
+                        .iter()
+                        .all(|fixed| fixed.day != of_day[0] || fixed.at != Some(at))
+                })
+                .take(of_day.len())
+                .collect();
+            at.sort_unstable();
+            at
+        })
+        .collect()
 }
 
 fn made_from(release: &Release) -> Option<Uuid> {
@@ -281,26 +320,30 @@ fn made_from(release: &Release) -> Option<Uuid> {
 /// get the second ones.
 fn free_days(window: &Window, fixed: &[Fixed], wanted: usize) -> Vec<Days> {
     let length = window.len();
+    let taken: Vec<usize> = fixed
+        .iter()
+        .filter(|fixed| fixed.day >= window.first)
+        .map(|fixed| usize::from(fixed.day.get() - window.first.get()))
+        .collect();
     let mut load = vec![0_usize; length];
-    for fixed in fixed {
-        load[usize::from(fixed.day.get() - window.first.get())] += 1;
+    for &day in &taken {
+        load[day] += 1;
     }
     let room: usize = load
         .iter()
         .map(|&on_day| A_DAY.saturating_sub(on_day))
         .sum();
     let wanted = wanted.min(room);
-    let total = wanted + fixed.len();
+    let total = wanted + taken.len();
     let mut ideal: Vec<usize> = if total <= length {
         spread(total, length)
     } else {
         (0..total).map(|index| index % length).collect()
     };
     // A fixed release stands for the ideal day it is nearest to.
-    for fixed in fixed {
-        let at = usize::from(fixed.day.get() - window.first.get());
+    for &day in &taken {
         let nearest = (0..ideal.len())
-            .min_by_key(|&index| ideal[index].abs_diff(at))
+            .min_by_key(|&index| ideal[index].abs_diff(day))
             .expect("there is an ideal day for each fixed release");
         ideal.remove(nearest);
     }
@@ -412,6 +455,7 @@ mod tests {
             day: days(day),
             at: Some(time!(16:00)),
             made_from: Some(Uuid::from_u128(source)),
+            strong: false,
         }
     }
 
@@ -438,6 +482,36 @@ mod tests {
 
         let order: Vec<usize> = placed.iter().map(|&(index, _, _)| index).collect();
         assert_eq!(order, [2, 0, 1, 3, 4]);
+    }
+
+    #[test]
+    fn a_campaign_that_opened_with_a_strong_video_keeps_one_for_its_close() {
+        let mut releases: Vec<Release> = (0..3).map(|source| release(source, false)).collect();
+        releases[0].strong = true;
+        let mut window = window(Platform::Youtube, 14);
+        window.first = days(3);
+        let opening = Fixed {
+            strong: true,
+            ..fixed(1, 1)
+        };
+
+        let placed = place(&window, vec![opening], &releases);
+
+        // The one from the same footage as the opening does not follow it.
+        let order: Vec<usize> = placed.iter().map(|&(index, _, _)| index).collect();
+        assert_eq!(order, [2, 1, 0]);
+        assert_eq!(placed_days(&placed), [3, 9, 14]);
+    }
+
+    #[test]
+    fn the_releases_of_a_day_are_published_in_the_order_they_are_placed_in() {
+        let mut releases: Vec<Release> = (0..3).map(|source| release(source, false)).collect();
+        releases[1].strong = true;
+
+        let placed = place(&window(Platform::Instagram, 1), Vec::new(), &releases);
+
+        assert_eq!(placed[0].0, 1);
+        assert!(placed.is_sorted_by_key(|&(_, _, at)| at));
     }
 
     #[test]
@@ -475,7 +549,10 @@ mod tests {
         let placed = place(&window(Platform::Youtube, 3), Vec::new(), &releases);
 
         assert_eq!(placed_days(&placed), [1, 1, 2, 2, 3]);
-        assert_ne!(placed[0].2, placed[1].2);
+        let times: Vec<Time> = placed.iter().map(|&(_, _, at)| at).collect();
+        // In the order they were placed in.
+        assert_eq!(times[..2], [time!(16:00), time!(19:00)]);
+        assert_eq!(times[4], time!(16:00));
     }
 
     #[test]
