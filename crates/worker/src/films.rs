@@ -70,17 +70,17 @@ impl FfmpegRenderer {
             let to_ms = from_ms + scene.shown_ms;
             let frames = frame_at(to_ms) - frame_at(from_ms);
             let name = format!("scene{place}.mov");
-            let drawn = self
-                .scene(film.wide, scene, frames, &folder.join(&name), folder)
-                .await?;
-            // ffmpeg does not mind a scene without any.
-            if drawn != frames {
+            if let Shown::Footage { file, stretch, .. } = &scene.shows
+                && !self.has_picture(file, *stretch).await?
+            {
                 return Err(format!(
                     "Part {} of the story shows nothing: its video has no picture there. Choose \
                      another stretch.",
                     place + 1
                 ));
             }
+            self.scene(film.wide, scene, frames, &folder.join(&name), folder)
+                .await?;
             list.push_str("file ");
             list.push_str(&name);
             list.push('\n');
@@ -124,8 +124,24 @@ impl FfmpegRenderer {
         })
     }
 
-    /// Renders one scene as so many frames, with as much sound. Returns how
-    /// many frames there are.
+    /// Whether a stretch has a picture. The sound of a video may go on after
+    /// its last one.
+    async fn has_picture(&self, file: &Path, stretch: Stretch) -> Result<bool, String> {
+        let picture = run(
+            "ffmpeg",
+            Command::new(&self.ffmpeg)
+                .args(["-v", "error", "-nostdin"])
+                .args(["-ss", &seconds(stretch.from_ms)])
+                .args(["-t", &seconds(stretch.to_ms - stretch.from_ms), "-i"])
+                .arg(file)
+                .args(["-map", "0:V:0", "-frames:v", "1", "-vf", "scale=16:16"])
+                .args(["-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"]),
+        )
+        .await?;
+        Ok(!picture.is_empty())
+    }
+
+    /// Renders one scene as so many frames, with as much sound.
     async fn scene(
         &self,
         wide: bool,
@@ -133,7 +149,7 @@ impl FfmpegRenderer {
         frames: u64,
         into: &Path,
         folder: &Path,
-    ) -> Result<u64, String> {
+    ) -> Result<(), String> {
         let mut command = Command::new(&self.ffmpeg);
         command.args(["-v", "error", "-nostdin", "-y"]);
         let samples = frames * SAMPLES / FRAMES;
@@ -179,10 +195,9 @@ impl FfmpegRenderer {
             "{picture},tpad=stop=-1:stop_mode=clone,trim=end_frame={frames},setsar=1,\
              format=yuv420p[picture];{sound}"
         );
-        let said = run(
+        run(
             "ffmpeg",
             command
-                .args(["-progress", "pipe:1"])
                 .args(["-filter_complex", &filter])
                 .args([
                     "-map",
@@ -198,18 +213,8 @@ impl FfmpegRenderer {
                 .arg(into),
         )
         .await?;
-        Ok(frames_in(&said))
+        Ok(())
     }
-}
-
-/// How many frames ffmpeg says it wrote, by the last of its progress.
-fn frames_in(progress: &[u8]) -> u64 {
-    String::from_utf8_lossy(progress)
-        .lines()
-        .filter_map(|line| line.strip_prefix("frame="))
-        .filter_map(|count| count.trim().parse().ok())
-        .next_back()
-        .unwrap_or(0)
 }
 
 /// Draws a graphic while it moves, a picture for each frame, into a folder
