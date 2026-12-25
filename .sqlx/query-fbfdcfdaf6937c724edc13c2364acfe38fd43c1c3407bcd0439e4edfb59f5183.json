@@ -1,0 +1,197 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select r.id, r.campaign_id, r.platform, r.title, r.text, r.due_on, r.due_day,\n                  r.at as \"at: Time\", r.pinned, r.link, r.created_at, c.starts_on,\n                  v.id as \"video_id?\", v.title as \"video_title?\", v.wide as \"wide?\"\n           from releases r\n           join campaigns c on c.id = r.campaign_id\n           left join accepted_videos v on v.id = r.video_id\n           where r.organisation_id = $1 and r.campaign_id = any($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "campaign_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "campaign_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "platform",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "platform"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "due_on",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "due_on"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "due_day",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "due_day"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "at: Time",
+        "type_info": "Time",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "pinned",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "pinned"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "link",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "link"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "starts_on",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "campaigns",
+            "name": "starts_on"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "video_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "accepted_videos",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "video_title?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accepted_videos",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "wide?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "accepted_videos",
+            "name": "wide"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "fbfdcfdaf6937c724edc13c2364acfe38fd43c1c3407bcd0439e4edfb59f5183"
+}

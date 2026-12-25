@@ -69,3 +69,9 @@ Google has no Rust client library for the Google Ads API, and its gRPC interface
 An account reached through a manager account can only be read when the request names that manager, so the manager's id is kept inside the grant, which only the adapter reads. Every account carries its own copy of the sealed refresh token, so accounts connected by different members never depend on one another.
 
 The adapter is tested against a fake Google Ads API on localhost that answers in the documented shapes; nothing was captured from the live API (question 9 of [questions.md](questions.md)). The documentation does not show whether a refused REST request puts its status in an `error` envelope, as other Google APIs do, so both are read. That is the first thing to check in the live run.
+
+## Releases: published by the member, at the time on their own clock
+
+Publishing through the platforms' own interfaces needs an app review at each of them (YouTube locks uploads from unreviewed apps to private, and TikTok's direct posting has the same rule), and the vision asks for a schedule, not for uploads. So a release tells the member what to publish and when, gives them the file and the text to copy, and keeps the link.
+
+The time of a release is a wall-clock time without a time zone, read as the time where the members are. A campaign without a date has days but no dates, so an instant cannot be kept, and the studio's members share one zone. A studio spread over several would need a zone on the organisation.

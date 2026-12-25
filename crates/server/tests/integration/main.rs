@@ -41,6 +41,7 @@ mod planning_run;
 mod plans;
 mod readings;
 mod received_whispers;
+mod releases;
 mod sampling;
 mod scanning;
 mod search;

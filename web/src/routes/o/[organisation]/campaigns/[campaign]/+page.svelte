@@ -18,6 +18,7 @@
 	import GroupForm from '#lib/planning/GroupForm.svelte';
 	import PhaseForm from '#lib/planning/PhaseForm.svelte';
 	import { describePhase, describeTiming } from '#lib/planning/timing.ts';
+	import CampaignReleases from '#lib/releases/CampaignReleases.svelte';
 	import { session } from '#lib/session.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -297,6 +298,8 @@
 				>
 			{/if}
 		</section>
+
+		<CampaignReleases organisationId={params.organisation} campaignId={params.campaign} />
 	{/if}
 {/if}
 

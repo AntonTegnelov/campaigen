@@ -1,4 +1,5 @@
 import type { Campaign } from '#lib/api/generated/Campaign.ts';
+import type { Due } from '#lib/api/generated/Due.ts';
 import type { Phase } from '#lib/api/generated/Phase.ts';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, {
@@ -47,4 +48,33 @@ export function describePhase(phase: Phase): string {
 	return phase.length_days === null
 		? 'Not placed yet'
 		: `${days(phase.length_days)}, not placed yet`;
+}
+
+/** What a form holds of when something is due, the fields not shown too. */
+export interface DueChoice {
+	kind: Due['kind'];
+	on: string;
+	day: number | null;
+}
+
+export function dueChoice(due: Due = { kind: 'unscheduled' }): DueChoice {
+	return {
+		kind: due.kind,
+		on: due.kind === 'date' ? due.on : '',
+		day: due.kind === 'campaign_day' ? due.day : null
+	};
+}
+
+/** When it is due as chosen; null while that is not filled in. */
+export function chosenDue({ kind, on, day }: DueChoice): Due | null {
+	switch (kind) {
+		case 'unscheduled':
+			return { kind };
+		case 'date':
+			return on === '' ? null : { kind, on };
+		case 'campaign_day':
+			return day !== null && Number.isInteger(day) && day >= 1 && day <= 65535
+				? { kind, day }
+				: null;
+	}
 }

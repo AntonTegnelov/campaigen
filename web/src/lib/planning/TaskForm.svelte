@@ -5,11 +5,12 @@
 	import type { Brand } from '#lib/api/generated/Brand.ts';
 	import type { Campaign } from '#lib/api/generated/Campaign.ts';
 	import type { CampaignDetail } from '#lib/api/generated/CampaignDetail.ts';
-	import type { Due } from '#lib/api/generated/Due.ts';
 	import type { Member } from '#lib/api/generated/Member.ts';
 	import type { Task } from '#lib/api/generated/Task.ts';
 	import type { TaskInput } from '#lib/api/generated/TaskInput.ts';
 	import { nonBlank } from '#lib/text.ts';
+	import DueFields from './DueFields.svelte';
+	import { chosenDue, dueChoice, type DueChoice } from './timing.ts';
 
 	interface Props {
 		organisationId: string;
@@ -42,9 +43,7 @@
 	);
 	let title = $state(start?.title ?? '');
 	let notes = $state(start?.notes ?? '');
-	let dueKind: Due['kind'] = $state(start?.due.kind ?? 'unscheduled');
-	let dueOn = $state(start?.due.kind === 'date' ? start.due.on : '');
-	let dueDay: number | null = $state(start?.due.kind === 'campaign_day' ? start.due.day : null);
+	let due: DueChoice = $state(dueChoice(start?.due));
 	let assigneeId = $state(start?.assignee?.user_id ?? '');
 	let error: string | null = $state(null);
 	let saving = $state(false);
@@ -79,8 +78,8 @@
 	function onAttachedToChange() {
 		phaseId = '';
 		groupId = '';
-		if (campaignId === null && dueKind === 'campaign_day') {
-			dueKind = 'unscheduled';
+		if (campaignId === null && due.kind === 'campaign_day') {
+			due.kind = 'unscheduled';
 		}
 	}
 
@@ -99,28 +98,15 @@
 		return null;
 	}
 
-	function due(): Due | null {
-		switch (dueKind) {
-			case 'unscheduled':
-				return { kind: 'unscheduled' };
-			case 'date':
-				return dueOn === '' ? null : { kind: 'date', on: dueOn };
-			case 'campaign_day':
-				return dueDay !== null && Number.isInteger(dueDay) && dueDay >= 1 && dueDay <= 65535
-					? { kind: 'campaign_day', day: dueDay }
-					: null;
-		}
-	}
-
 	async function onsubmit(event: SubmitEvent) {
 		event.preventDefault();
 		const chosenAttachment = attachment();
-		const chosenDue = due();
+		const dueWhen = chosenDue(due);
 		if (chosenAttachment === null) {
 			error = 'Choose the brand or campaign the task is for.';
 			return;
 		}
-		if (chosenDue === null) {
+		if (dueWhen === null) {
 			error = 'Enter when the task is due.';
 			return;
 		}
@@ -131,7 +117,7 @@
 				attachment: chosenAttachment,
 				title,
 				notes,
-				due: chosenDue,
+				due: dueWhen,
 				assignee_id: assigneeId === '' ? null : assigneeId
 			});
 		} catch (cause) {
@@ -182,27 +168,7 @@
 		</div>
 	{/if}
 	<div class="pair">
-		<label>
-			Due
-			<select bind:value={dueKind}>
-				<option value="unscheduled">Not scheduled</option>
-				<option value="date">On a date</option>
-				{#if campaignId !== null}
-					<option value="campaign_day">On a campaign day</option>
-				{/if}
-			</select>
-		</label>
-		{#if dueKind === 'date'}
-			<label>
-				Date
-				<input type="date" bind:value={dueOn} required min="2000-01-01" max="2200-12-31" />
-			</label>
-		{:else if dueKind === 'campaign_day'}
-			<label>
-				Campaign day
-				<input type="number" bind:value={dueDay} required min="1" max="65535" />
-			</label>
-		{/if}
+		<DueFields label="Due" bind:choice={due} inCampaign={campaignId !== null} />
 	</div>
 	<label>
 		Assigned to

@@ -101,12 +101,20 @@ impl From<PlanningError> for AppError {
                 Self::Conflict("A group with that name already exists in the campaign.")
             }
             PlanningError::Pinned => Self::Conflict("It is pinned; unpin it to move it."),
+            PlanningError::Published => {
+                Self::Conflict("It is published; take that back to change or move it.")
+            }
+            PlanningError::ReleasedTwice => {
+                Self::Conflict("The campaign releases that video on that platform already.")
+            }
             PlanningError::ChangedMeanwhile => {
                 Self::Conflict("It changed while you moved it. Try again.")
             }
             PlanningError::NotEveryPhaseOnce
             | PlanningError::CampaignDayWithoutCampaign
             | PlanningError::OutsideCampaignDays
+            | PlanningError::NotAccepted
+            | PlanningError::InvalidLink
             | PlanningError::NotEveryLaneCampaignOnce => Self::Invalid(error.to_string()),
             PlanningError::Database(error) => Self::Database(error),
         }
@@ -344,6 +352,9 @@ impl From<ShortsError> for AppError {
             | ShortsError::NoTake => Self::Invalid(error.to_string()),
             ShortsError::NotApproved => {
                 Self::Conflict("Only an approved moment is rendered; it was taken back meanwhile.")
+            }
+            ShortsError::Planned => {
+                Self::Conflict("A campaign releases this video; take the release out first.")
             }
             ShortsError::AlreadyWorking => Self::Conflict("The short is being rendered already."),
             ShortsError::Accepted => {
