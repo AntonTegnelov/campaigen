@@ -429,6 +429,7 @@ impl From<PlansError> for AppError {
             | PlansError::NoMoments
             | PlansError::InvalidFootage
             | PlansError::InvalidGraphic
+            | PlansError::UnknownLetter(_)
             | PlansError::InvalidLine
             | PlansError::TooManyParts => Self::Invalid(error.to_string()),
             PlansError::AlreadyWorking => Self::Conflict("A plan is being made already."),

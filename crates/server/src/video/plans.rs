@@ -10,6 +10,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use campaigen_graphics::unwritable;
 use campaigen_worker_api::graphics::Graphic;
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
@@ -230,6 +231,8 @@ pub enum PlansError {
          values that are compared are 2 to 6 and not below zero"
     )]
     InvalidGraphic,
+    #[error("graphics cannot be written with \"{0}\"; their font has no such letter")]
+    UnknownLetter(char),
     #[error("a line has at most {MAX_LINE_CHARS} characters")]
     InvalidLine,
     #[error("a story has at most {MAX_PARTS} parts")]
@@ -346,9 +349,10 @@ async fn check(
 ) -> Result<(), PlansError> {
     match content {
         PartContent::Graphic { graphic, .. } => {
-            if !graphic.can_be_drawn() || !SHOWN_MS.contains(&content.shown_ms()) {
+            if !SHOWN_MS.contains(&content.shown_ms()) {
                 return Err(PlansError::InvalidGraphic);
             }
+            check_graphic(graphic)?;
         }
         PartContent::Footage {
             video_id,
@@ -385,6 +389,14 @@ fn as_said(line: &str) -> Option<String> {
     let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
     let fits = line.chars().count() <= MAX_LINE_CHARS && !line.chars().any(char::is_control);
     fits.then_some(line)
+}
+
+/// Whether a graphic can be drawn, with letters its font has.
+pub fn check_graphic(graphic: &Graphic) -> Result<(), PlansError> {
+    if !graphic.can_be_drawn() {
+        return Err(PlansError::InvalidGraphic);
+    }
+    unwritable(graphic).map_or(Ok(()), |letter| Err(PlansError::UnknownLetter(letter)))
 }
 
 /// Locks a story of the organisation, so its parts change one at a time.
@@ -778,9 +790,7 @@ fn usable(planned: &[PlannedPart], request: PlanRequest<'_>) -> Option<Vec<Place
                 duration_ms,
                 line,
             } => {
-                if !graphic.can_be_drawn() {
-                    return None;
-                }
+                check_graphic(graphic).ok()?;
                 let content = PartContent::Graphic {
                     graphic: graphic.clone(),
                     duration_ms: *duration_ms,

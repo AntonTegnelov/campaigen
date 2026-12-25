@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { graphicUrl } from '#lib/api/client.ts';
 	import type { Graphic } from '#lib/api/generated/Graphic.ts';
 	import type { PartContent } from '#lib/api/generated/PartContent.ts';
 	import type { PartInput } from '#lib/api/generated/PartInput.ts';
@@ -8,6 +9,7 @@
 	import { moment, parseMoment } from './format.ts';
 
 	interface Props {
+		organisationId: string;
 		/** What the part shows at first. */
 		content: PartContent;
 		line: string;
@@ -30,6 +32,18 @@
 	let graphic = $state.raw<Graphic | null>(start.kind === 'graphic' ? start.graphic : null);
 	let seconds = $state(start.kind === 'graphic' ? start.duration_ms / 1000 : 3);
 	let error: string | null = $state(null);
+	/** The graphic that is shown: the one typed, once typing rests. */
+	let shown = $state.raw<Graphic | null>(untrack(() => graphic));
+
+	$effect(() => {
+		const typed = graphic;
+		const rest = setTimeout(() => {
+			shown = typed;
+		}, 500);
+		return () => {
+			clearTimeout(rest);
+		};
+	});
 	let saving = $state(false);
 
 	/** What the fields say; null when a moment cannot be read. */
@@ -68,6 +82,18 @@
 
 <form class="panel-form" {onsubmit}>
 	{#if graphic}
+		{#if shown}
+			{#key shown}
+				<img
+					src={graphicUrl(props.organisationId, shown)}
+					alt="How the graphic will look"
+					onerror={(event: Event) => {
+						// It cannot be drawn yet, such as before its words are typed.
+						(event.currentTarget as HTMLImageElement).hidden = true;
+					}}
+				/>
+			{/key}
+		{/if}
 		<GraphicFields
 			{graphic}
 			onchange={(changed: Graphic) => {
@@ -114,3 +140,11 @@
 		<button type="button" onclick={props.oncancel}>Cancel</button>
 	</div>
 </form>
+
+<style>
+	img {
+		width: min(100%, 24rem);
+		aspect-ratio: 16 / 9;
+		border-radius: 0.25rem;
+	}
+</style>

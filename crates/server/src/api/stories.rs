@@ -1,8 +1,11 @@
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
-use axum::response::Response;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use campaigen_graphics::{MOVING_MS, Shape};
+use campaigen_worker_api::graphics::Graphic;
+use serde::Deserialize;
 use uuid::Uuid;
 
 use super::{AtQuery, ItemPath, JsonBody, MemberOf, jpeg};
@@ -30,6 +33,7 @@ pub fn router() -> Router<AppState> {
         .route("/stories/{id}/parts", post(add_part))
         .route("/story-parts/{id}", put(update_part).delete(delete_part))
         .route("/video-sources/{id}/frame", get(video_frame))
+        .route("/graphic", get(graphic_picture))
 }
 
 async fn fresh(state: &AppState, organisation_id: Uuid) -> Result<Json<Vec<Story>>, AppError> {
@@ -173,6 +177,38 @@ async fn delete_part(
 ) -> Result<Json<PlanBoard>, AppError> {
     let story_id = plans::delete_part(&state.db, organisation_id, id).await?;
     fresh_plan(&state, organisation_id, story_id).await
+}
+
+/// How wide the picture of a graphic on a page is.
+const GRAPHIC_WIDTH: u32 = 960;
+
+#[derive(Deserialize)]
+struct GraphicQuery {
+    /// The graphic as JSON.
+    of: String,
+}
+
+/// A graphic as it looks once it stands still. What it shows is all in the
+/// address, but how it is drawn may change, so a browser keeps it only for a
+/// while.
+async fn graphic_picture(
+    MemberOf(_): MemberOf,
+    Query(query): Query<GraphicQuery>,
+) -> Result<Response, AppError> {
+    let graphic: Graphic =
+        serde_json::from_str(&query.of).map_err(|_| PlansError::InvalidGraphic)?;
+    plans::check_graphic(&graphic)?;
+    let png = tokio::task::spawn_blocking(move || {
+        campaigen_graphics::paint(&graphic, Shape::Wide, MOVING_MS, GRAPHIC_WIDTH).png()
+    })
+    .await
+    .expect("painting a graphic that can be drawn does not panic");
+    let headers = [
+        (header::CONTENT_TYPE, "image/png"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::CACHE_CONTROL, "private, max-age=300"),
+    ];
+    Ok((headers, png).into_response())
 }
 
 /// A frame of a video from the moment asked for.

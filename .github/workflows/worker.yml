@@ -8,6 +8,7 @@ on:
     paths:
       - crates/worker/**
       - crates/worker-api/**
+      - crates/graphics/**
       - Cargo.toml
       - Cargo.lock
       - mise.toml

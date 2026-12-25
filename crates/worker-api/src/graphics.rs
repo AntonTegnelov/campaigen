@@ -15,8 +15,10 @@ pub const MAX_COMPARED: usize = 6;
 pub const MAX_CURVE_VALUES: usize = 12;
 pub const MAX_STEPS: usize = 5;
 
-/// How large a number is at most either way.
+/// How large a number is at most either way, and how close to zero one that
+/// is not zero.
 const MAX_VALUE: f64 = 1e12;
+const MIN_VALUE: f64 = 1e-9;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -62,7 +64,11 @@ impl Graphic {
         let text = |text: &str| fits(text, MAX_LABEL_CHARS);
         let named = |name: &str| text(name) && !name.trim().is_empty();
         let unit = |unit: &str| fits(unit, MAX_UNIT_CHARS);
-        let number = |value: f64| value.is_finite() && value.abs() <= MAX_VALUE;
+        let number = |value: f64| {
+            value.is_finite()
+                && value.abs() <= MAX_VALUE
+                && (value == 0.0 || value.abs() >= MIN_VALUE)
+        };
         let all = |values: &[Labelled]| {
             values
                 .iter()
@@ -109,6 +115,31 @@ impl Graphic {
 
 fn fits(text: &str, limit: usize) -> bool {
     text.chars().count() <= limit && !text.chars().any(char::is_control)
+}
+
+impl Graphic {
+    /// Every text in it, also units.
+    pub fn texts(&self) -> impl Iterator<Item = &str> {
+        let (title, others): (&String, Vec<&String>) = match self {
+            Self::Title { title, subtitle } => (title, vec![subtitle]),
+            Self::Change { title, unit, .. } => (title, vec![unit]),
+            Self::Comparison {
+                title,
+                values,
+                unit,
+            }
+            | Self::Curve {
+                title,
+                values,
+                unit,
+            } => {
+                let labels = values.iter().map(|value| &value.label);
+                (title, labels.chain([unit]).collect())
+            }
+            Self::Steps { title, steps } => (title, steps.iter().collect()),
+        };
+        std::iter::once(title).chain(others).map(String::as_str)
+    }
 }
 
 #[cfg(test)]
