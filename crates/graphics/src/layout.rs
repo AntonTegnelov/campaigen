@@ -14,6 +14,9 @@ const ACCENT: &str = "#7c94f5";
 const REGULAR: u32 = 400;
 const BOLD: u32 = 600;
 
+/// How wide a space is, in sizes of its letters.
+const SPACE: f32 = 0.27;
+
 /// How far apart two lines of a text are, in sizes of its letters.
 const LINE_HEIGHT: f32 = 1.2;
 
@@ -235,16 +238,19 @@ fn titled(canvas: &mut Canvas, area: Area, title: &str, subtitle: &str, at_ms: u
     canvas.add(format_args!("</g>"));
 }
 
-/// How many digits after the point a number is written with.
+/// How many digits after the point a number is written with: as many as it
+/// has up to two, and more where two would say another number.
 fn decimals(value: f64) -> usize {
+    let off_by = |digits: usize| {
+        let rounded: f64 = format!("{value:.digits$}")
+            .parse()
+            .expect("a number that was written is a number");
+        (rounded - value).abs() / value.abs().max(f64::MIN_POSITIVE)
+    };
     (0..2)
-        .find(|digits| {
-            let rounded: f64 = format!("{value:.digits$}")
-                .parse()
-                .expect("a number that was written is a number");
-            (rounded - value).abs() < 1e-9 * value.abs().max(1.0)
-        })
-        .unwrap_or(2)
+        .find(|digits| off_by(*digits) < 1e-9)
+        .or_else(|| (2..12).find(|digits| off_by(*digits) < 0.01))
+        .unwrap_or(12)
 }
 
 /// A number as people read it: thousands apart, and a real minus.
@@ -271,15 +277,41 @@ fn written(value: f64, decimals: usize) -> String {
     number
 }
 
-/// A number with its unit, which stands close when it is a sign.
+/// A number with its unit.
 fn measured(value: f64, decimals: usize, unit: &str) -> String {
-    let unit = unit.trim();
-    let gap = if unit.is_empty() || !unit.starts_with(char::is_alphanumeric) {
-        ""
-    } else {
-        "\u{a0}"
-    };
-    format!("{}{gap}{unit}", written(value, decimals))
+    let gap = if is_apart(unit) { "\u{a0}" } else { "" };
+    format!("{}{gap}{}", written(value, decimals), unit.trim())
+}
+
+/// Whether a unit stands apart from its number. A sign such as % does not.
+fn is_apart(unit: &str) -> bool {
+    unit.trim().starts_with(char::is_alphanumeric)
+}
+
+/// Where the letters of a number are, in sizes of its letters from its
+/// start, and how wide it is. Every digit takes the same room, so a number
+/// that counts does not shake.
+fn even_places(number: &str) -> (Vec<f32>, f32) {
+    let width = |letter: char| text_width(&letter.to_string(), BOLD) / 100.0;
+    let digit = ('0'..='9').map(width).fold(0.0, f32::max);
+    let mut end = 0.0;
+    let places = number
+        .chars()
+        .map(|letter| {
+            let start = end;
+            if letter.is_ascii_digit() {
+                end += digit;
+                start + (digit - width(letter)) / 2.0
+            } else if letter.is_whitespace() {
+                end += SPACE;
+                start
+            } else {
+                end += width(letter);
+                start
+            }
+        })
+        .collect();
+    (places, end)
 }
 
 fn change(canvas: &mut Canvas, area: Area, (from, to): (f64, f64), unit: &str, at_ms: u32) {
@@ -291,28 +323,30 @@ fn change(canvas: &mut Canvas, area: Area, (from, to): (f64, f64), unit: &str, a
         size: 70.0,
         lines: 1,
     };
-    let large = Style {
-        weight: BOLD,
-        color: ACCENT,
-        size: 240.0,
-        lines: 1,
-    };
-    // As large as the wider of both numbers allows, so it does not jump.
-    let widest = [from, to]
-        .map(|value| measured(value, digits, unit))
-        .into_iter()
-        .max_by(|one, other| {
-            let width = |text: &str| text_width(text, BOLD);
-            width(one).total_cmp(&width(other))
-        })
-        .expect("there are two");
-    let (_, size) = Canvas::fitted(&widest, area.width, large);
+    let unit = unit.trim();
+    let gap = if is_apart(unit) { SPACE } else { 0.0 };
+    // As large as the longest number on the way allows, so it keeps its
+    // size.
+    let farthest = from.abs().max(to.abs());
+    let longest = written(from.min(to).signum() * farthest, digits);
+    let wide = even_places(&longest).1 + gap + text_width(unit, BOLD) / 100.0;
+    let size = (area.width / wide).min(240.0);
     let top = area.top + (area.height - size * LINE_HEIGHT - 110.0).max(0.0) / 2.0;
     let before = format!("From {}", measured(from, digits, unit));
     let below = canvas.text(&before, Anchor::Left(area.left), top, area.width, small) + 10.0;
-    let style = Style { size, ..large };
-    let now = measured(now, digits, unit);
-    canvas.text(&now, Anchor::Left(area.left), below, area.width, style);
+    let base = below + size * 0.95;
+    let number = written(now, digits);
+    let (places, end) = even_places(&number);
+    let places = places
+        .iter()
+        .map(|place| format!("{:.1}", area.left + place * size))
+        .collect::<Vec<_>>()
+        .join(" ");
+    canvas.add(format_args!(
+        r#"<g font-size="{size:.1}" font-weight="{BOLD}" fill="{ACCENT}"><text x="{places}" y="{base:.1}">{number}</text><text x="{:.1}" y="{base:.1}">{}</text></g>"#,
+        area.left + (end + gap) * size,
+        escaped(unit)
+    ));
 }
 
 /// The digits after the point that all the values are written with.
@@ -356,7 +390,10 @@ fn comparison(canvas: &mut Canvas, area: Area, values: &[Labelled], unit: &str, 
             ..name
         };
         let amount = measured(value.value, digits, unit);
-        let room = text_width(&amount, BOLD) * text / 100.0 + 40.0;
+        // Its name has more than half of the room, however long it is.
+        let most_room = area.width * 0.45;
+        let (_, size) = Canvas::fitted(&amount, most_room, number);
+        let room = text_width(&amount, BOLD) * size / 100.0 + 40.0;
         canvas.text(
             &value.label,
             Anchor::Left(area.left),
@@ -368,7 +405,7 @@ fn comparison(canvas: &mut Canvas, area: Area, values: &[Labelled], unit: &str, 
             &amount,
             Anchor::Right(area.left + area.width),
             top,
-            area.width,
+            most_room,
             number,
         );
         let part = if most > 0.0 {
@@ -465,7 +502,10 @@ fn curve(canvas: &mut Canvas, area: Area, values: &[Labelled], unit: &str, at_ms
         } else {
             eased(at_ms, MOVING_MS - 400, 400)
         };
-        canvas.add(format_args!(r#"<g opacity="{shown:.3}">"#));
+        // Edged with the ground, since the curve may pass behind it.
+        canvas.add(format_args!(
+            r#"<g opacity="{shown:.3}" stroke="{GROUND}" stroke-width="20" stroke-linejoin="round" paint-order="stroke">"#
+        ));
         let above = points[place].1 - text * 1.2 * LINE_HEIGHT - 24.0;
         let amount = measured(value.value, digits, unit);
         canvas.text(&amount, anchor, above, half, number);
@@ -533,6 +573,8 @@ mod tests {
             (-3.25, "", "\u{2212}3.25"),
             (0.1, "", "0.1"),
             (2.0 / 3.0, "", "0.67"),
+            (0.004, "s", "0.004\u{a0}s"),
+            (0.001_234, "", "0.00123"),
         ] {
             assert_eq!(measured(value, decimals(value), unit), wanted);
         }
@@ -549,5 +591,13 @@ mod tests {
         assert!(eased(800, 300, 1_000) > 0.5);
         assert!(close(eased(1_300, 300, 1_000), 1.0));
         assert!(close(eased(u32::MAX, 300, 1_000), 1.0));
+    }
+
+    #[test]
+    fn every_number_of_as_many_digits_is_as_wide() {
+        let width = |number: &str| even_places(number).1;
+
+        assert!((width("1\u{a0}111.1") - width("8\u{a0}888.8")).abs() < 1e-6);
+        assert!(width("\u{2212}11") > width("88"));
     }
 }

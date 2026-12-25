@@ -7,6 +7,7 @@ mod layout;
 use campaigen_worker_api::graphics::Graphic;
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{Font, FontData, FontKey, FontResolver, Options, Resolvers, Tree};
+use skrifa::{FontRef, MetadataProvider};
 
 /// How long a graphic moves before it stands still, in milliseconds.
 pub const MOVING_MS: u32 = 1_500;
@@ -36,6 +37,26 @@ struct Inter;
 const REGULAR: FontKey = FontKey(0);
 const BOLD: FontKey = FontKey(1);
 
+const REGULAR_FILE: &[u8] = include_bytes!("../fonts/Inter-Regular.ttf");
+const BOLD_FILE: &[u8] = include_bytes!("../fonts/Inter-SemiBold.ttf");
+
+/// The first letter in a graphic that its font does not have, such as an
+/// emoji or one of a script it does not cover. Both weights have the same.
+///
+/// # Panics
+///
+/// Never: the font is part of the program.
+#[must_use]
+pub fn unwritable(graphic: &Graphic) -> Option<char> {
+    let letters = FontRef::new(REGULAR_FILE)
+        .expect("the font is a font")
+        .charmap();
+    graphic
+        .texts()
+        .flat_map(str::chars)
+        .find(|letter| !letter.is_whitespace() && letters.map(*letter).is_none())
+}
+
 impl FontResolver for Inter {
     fn select_font(&self, font: &Font) -> Option<FontKey> {
         Some(if font.weight() < 600 { REGULAR } else { BOLD })
@@ -46,12 +67,10 @@ impl FontResolver for Inter {
     }
 
     fn load(&self, key: FontKey) -> Option<FontData> {
-        let file: &'static [u8] = if key == BOLD {
-            include_bytes!("../fonts/Inter-SemiBold.ttf")
-        } else {
-            include_bytes!("../fonts/Inter-Regular.ttf")
-        };
-        Some(FontData::new(file, 0))
+        Some(FontData::new(
+            if key == BOLD { BOLD_FILE } else { REGULAR_FILE },
+            0,
+        ))
     }
 }
 

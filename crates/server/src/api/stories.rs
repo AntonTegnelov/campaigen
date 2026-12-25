@@ -1,6 +1,6 @@
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
-use axum::response::Response;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use campaigen_graphics::{MOVING_MS, Shape};
@@ -8,7 +8,7 @@ use campaigen_worker_api::graphics::Graphic;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::{AtQuery, ItemPath, JsonBody, MemberOf, jpeg, picture};
+use super::{AtQuery, ItemPath, JsonBody, MemberOf, jpeg};
 use crate::app::AppState;
 use crate::error::AppError;
 use crate::video::moments::{self, MomentBoard, MomentDecision, MomentsError};
@@ -189,22 +189,26 @@ struct GraphicQuery {
 }
 
 /// A graphic as it looks once it stands still. What it shows is all in the
-/// address, so a browser may keep it.
+/// address, but how it is drawn may change, so a browser keeps it only for a
+/// while.
 async fn graphic_picture(
     MemberOf(_): MemberOf,
     Query(query): Query<GraphicQuery>,
 ) -> Result<Response, AppError> {
     let graphic: Graphic =
         serde_json::from_str(&query.of).map_err(|_| PlansError::InvalidGraphic)?;
-    if !graphic.can_be_drawn() {
-        return Err(PlansError::InvalidGraphic.into());
-    }
+    plans::check_graphic(&graphic)?;
     let png = tokio::task::spawn_blocking(move || {
         campaigen_graphics::paint(&graphic, Shape::Wide, MOVING_MS, GRAPHIC_WIDTH).png()
     })
     .await
     .expect("painting a graphic that can be drawn does not panic");
-    Ok(picture("image/png", png))
+    let headers = [
+        (header::CONTENT_TYPE, "image/png"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::CACHE_CONTROL, "private, max-age=300"),
+    ];
+    Ok((headers, png).into_response())
 }
 
 /// A frame of a video from the moment asked for.

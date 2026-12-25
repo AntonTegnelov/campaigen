@@ -366,6 +366,7 @@ version = "0.1.0"
 dependencies = [
  "campaigen-worker-api",
  "resvg",
+ "skrifa",
 ]
 
 [[package]]

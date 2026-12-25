@@ -122,21 +122,16 @@ struct AtQuery {
 
 /// A picture of a moment in a video as a response. That moment never
 /// changes, so a browser may keep it.
-fn jpeg(taken: Vec<u8>) -> Response {
-    picture("image/jpeg", taken)
-}
-
-/// A picture that never changes, so a browser may keep it.
-fn picture(content_type: &'static str, file: Vec<u8>) -> Response {
+fn jpeg(picture: Vec<u8>) -> Response {
     let headers = [
-        (header::CONTENT_TYPE, content_type),
+        (header::CONTENT_TYPE, "image/jpeg"),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (
             header::CACHE_CONTROL,
             "private, max-age=31536000, immutable",
         ),
     ];
-    (headers, file).into_response()
+    (headers, picture).into_response()
 }
 
 /// The organisation named in the request path, after checking that the

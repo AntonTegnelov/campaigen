@@ -1,7 +1,7 @@
 //! Every graphic stays on its picture, whatever is written in it, and moves
 //! until it stands still.
 
-use campaigen_graphics::{MOVING_MS, Picture, Shape, paint};
+use campaigen_graphics::{MOVING_MS, Picture, Shape, paint, unwritable};
 use campaigen_worker_api::graphics::{Graphic, Labelled, MAX_LABEL_CHARS, MAX_UNIT_CHARS};
 
 fn labelled(label: &str, value: f64) -> Labelled {
@@ -119,4 +119,41 @@ fn a_picture_is_a_png_of_its_size() {
     assert!(png.starts_with(b"\x89PNG"));
     let number = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
     assert_eq!((number(16), number(20)), (540, 960));
+}
+
+#[test]
+fn letters_the_font_does_not_have_are_found() {
+    let title = |title: &str| Graphic::Title {
+        title: title.to_owned(),
+        subtitle: String::new(),
+    };
+
+    assert_eq!(unwritable(&title("Två dagar: 50\u{a0}% – “klart”")), None);
+    assert_eq!(unwritable(&title("Ready \u{1f3ae}")), Some('\u{1f3ae}'));
+    assert_eq!(unwritable(&title("\u{958b}\u{767a}")), Some('\u{958b}'));
+    assert_eq!(unwritable(&title("a\u{ffff}b")), Some('\u{ffff}'));
+}
+
+#[test]
+fn a_number_on_its_way_never_leaves_the_room_it_ends_in() {
+    let change = Graphic::Change {
+        title: "Views".to_owned(),
+        from: 100_000.0,
+        to: 1_111_111.0,
+        unit: "views".to_owned(),
+    };
+    let (width, height) = (480, 270);
+    // The lowest row anything is drawn in, which is that of the number.
+    let lowest = |ms| {
+        let picture = paint(&change, Shape::Wide, ms, width);
+        (0..height)
+            .rev()
+            .find(|y| (0..width as usize).any(|x| is_drawn(&picture, width as usize, x, *y)))
+            .unwrap()
+    };
+
+    let end = lowest(MOVING_MS);
+    for ms in (0..MOVING_MS).step_by(100) {
+        assert!(lowest(ms).abs_diff(end) <= 1, "{ms}");
+    }
 }

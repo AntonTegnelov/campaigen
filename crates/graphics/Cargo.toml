@@ -8,6 +8,8 @@ publish.workspace = true
 [dependencies]
 campaigen-worker-api = { path = "../worker-api" }
 resvg = { version = "0.51.0", default-features = false, features = ["text"] }
+# What resvg reads fonts with.
+skrifa = "0.50.0"
 
 [lints]
 workspace = true
