@@ -9,6 +9,12 @@ pub const MAX_LABEL_CHARS: usize = 60;
 /// How long a unit is at most, in characters.
 pub const MAX_UNIT_CHARS: usize = 12;
 
+/// How many values a comparison and a curve have at most, and how many steps
+/// there are.
+pub const MAX_COMPARED: usize = 6;
+pub const MAX_CURVE_VALUES: usize = 12;
+pub const MAX_STEPS: usize = 5;
+
 /// How large a number is at most either way.
 const MAX_VALUE: f64 = 1e12;
 
@@ -78,7 +84,7 @@ impl Graphic {
             } => {
                 named(title)
                     && unit(of)
-                    && (2..=6).contains(&values.len())
+                    && (2..=MAX_COMPARED).contains(&values.len())
                     && all(values)
                     && values.iter().all(|value| value.value >= 0.0)
             }
@@ -86,10 +92,15 @@ impl Graphic {
                 title,
                 values,
                 unit: of,
-            } => named(title) && unit(of) && (2..=12).contains(&values.len()) && all(values),
+            } => {
+                named(title)
+                    && unit(of)
+                    && (2..=MAX_CURVE_VALUES).contains(&values.len())
+                    && all(values)
+            }
             Self::Steps { title, steps } => {
                 named(title)
-                    && (2..=5).contains(&steps.len())
+                    && (2..=MAX_STEPS).contains(&steps.len())
                     && steps.iter().all(|step| named(step))
             }
         }

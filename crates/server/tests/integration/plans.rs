@@ -19,7 +19,8 @@ use sqlx::PgPool;
 #[derive(Default)]
 struct FakeEditor {
     answers: Mutex<Vec<Result<Vec<PlannedPart>, AgentError>>>,
-    /// The moments, the kept parts and the comment of each request.
+    /// The moments, the parts of the last plan and the comment of each
+    /// request.
     asked: Mutex<Vec<(usize, usize, String)>>,
 }
 
@@ -27,7 +28,7 @@ impl StoryEditor for FakeEditor {
     fn plan<'a>(&'a self, request: PlanRequest<'a>) -> PlanFuture<'a> {
         self.asked.lock().unwrap().push((
             request.moments.len(),
-            request.kept.len(),
+            request.last.len(),
             request.comment.to_owned(),
         ));
         let answer = self.answers.lock().unwrap().remove(0);
@@ -183,7 +184,7 @@ async fn a_member_changes_moves_adds_and_removes_parts(db: PgPool) {
     let missing = json!({ "part_ids": [ids[2], ids[0]] });
     let missing = planned.call("PUT", &order, Some(missing)).await;
     let mut changed = planned.footage(1_000, 5_000, 2);
-    changed["line"] = json!("Changed");
+    changed["line"] = json!("Changed\nby me ");
     let part = format!("/story-parts/{}", ids[0]);
     let changed = planned.call("PUT", &part, Some(changed)).await;
     let part = format!("/story-parts/{}", ids[1]);
@@ -194,7 +195,10 @@ async fn a_member_changes_moves_adds_and_removes_parts(db: PgPool) {
     assert_eq!(missing.status, StatusCode::CONFLICT);
     assert_eq!(changed.body["parts"][1]["shown_ms"], 2_000);
     assert_eq!(changed.body["parts"][1]["edited"], true);
-    assert_eq!(lines(&removed.body), ["It was far too strong.", "Changed"]);
+    assert_eq!(
+        lines(&removed.body),
+        ["It was far too strong.", "Changed by me"]
+    );
 }
 
 #[sqlx::test]
@@ -206,7 +210,11 @@ async fn another_plan_keeps_what_a_member_changed_and_hears_their_comment(db: Pg
             stretch(0, 2, 5, 1, "One"),
             stretch(1, 10, 20, 2, "Two"),
         ]),
-        Ok(vec![title("New"), PlannedPart::Kept(0)]),
+        Ok(vec![
+            title("New"),
+            PlannedPart::Last(1),
+            PlannedPart::Last(0),
+        ]),
         Ok(vec![title("It left out what was changed")]),
     ]);
     work_on_plans(&db, &editor).await.unwrap();
@@ -224,11 +232,48 @@ async fn another_plan_keeps_what_a_member_changed_and_hears_their_comment(db: Pg
     let third = planned.board().await;
 
     let asked = editor.asked.lock().unwrap().clone();
-    assert_eq!(asked[1], (2, 1, "Shorter".to_owned()));
-    assert_eq!(second["parts"][1]["id"], first);
-    assert_eq!(lines(&second), ["", "It was far too strong."]);
+    assert_eq!(asked[1], (2, 2, "Shorter".to_owned()));
+    // One nobody changed can stay too.
+    assert_eq!(second["parts"][2]["id"], first);
+    assert_eq!(lines(&second), ["", "Two", "It was far too strong."]);
     assert_eq!(third["state"]["kind"], "stopped");
     assert_eq!(third["parts"], second["parts"]);
+}
+
+/// Strikes every moment of the long video out while the first plan is made.
+struct Interrupted {
+    db: PgPool,
+    asked: Mutex<Vec<usize>>,
+}
+
+impl StoryEditor for Interrupted {
+    fn plan<'a>(&'a self, request: PlanRequest<'a>) -> PlanFuture<'a> {
+        Box::pin(async move {
+            self.asked.lock().unwrap().push(request.moments.len());
+            sqlx::query("update story_moments set struck = true where from_ms = 10000")
+                .execute(&self.db)
+                .await
+                .unwrap();
+            Ok(vec![stretch(request.moments.len() - 1, 2, 20, 1, "One")])
+        })
+    }
+}
+
+#[sqlx::test]
+async fn a_plan_is_made_again_when_a_moment_is_struck_out_meanwhile(db: PgPool) {
+    let planned = Planned::new(&db).await;
+    planned.ask("").await;
+    let editor = Interrupted {
+        db: db.clone(),
+        asked: Mutex::default(),
+    };
+
+    let made = work_on_plans(&db, &editor).await.unwrap();
+
+    assert_eq!(made, 1);
+    assert_eq!(*editor.asked.lock().unwrap(), [2, 1]);
+    let part = planned.board().await["parts"][0].clone();
+    assert_eq!(part["content"]["to_ms"], 5_000);
 }
 
 #[sqlx::test]

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "delete from story_parts where story_id = $1 and not edited",
+  "query": "update story_plans set status = 'finished' where story_id = $1",
   "describe": {
     "columns": [],
     "parameters": {
@@ -10,5 +10,5 @@
     },
     "nullable": []
   },
-  "hash": "3029bfba67ce1494a53c2b491698a0cc929161bb0b8151a5c3bd9b1a42c88077"
+  "hash": "5477e0eb4352f203bdbe25c2d4f51617ed5aeb23d76e40c12e05e580f51598a4"
 }

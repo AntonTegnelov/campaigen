@@ -2,6 +2,8 @@
 	import type { Graphic } from '#lib/api/generated/Graphic.ts';
 	import type { Labelled } from '#lib/api/generated/Labelled.ts';
 
+	import NumberField from './NumberField.svelte';
+
 	interface Props {
 		graphic: Graphic;
 		onchange: (graphic: Graphic) => void;
@@ -30,6 +32,8 @@
 				onchange({ kind, title, from: 0, to: 0, unit });
 				break;
 			case 'comparison':
+				onchange({ kind, title, values: values.slice(0, 6), unit });
+				break;
 			case 'curve':
 				onchange({ kind, title, values, unit });
 				break;
@@ -86,30 +90,20 @@
 	</label>
 {:else if graphic.kind === 'change'}
 	<div class="pair">
-		<label>
-			From number
-			<input
-				type="number"
-				step="any"
-				required
-				value={graphic.from}
-				oninput={(event) => {
-					onchange({ ...graphic, from: event.currentTarget.valueAsNumber });
-				}}
-			/>
-		</label>
-		<label>
-			To number
-			<input
-				type="number"
-				step="any"
-				required
-				value={graphic.to}
-				oninput={(event) => {
-					onchange({ ...graphic, to: event.currentTarget.valueAsNumber });
-				}}
-			/>
-		</label>
+		<NumberField
+			label="From number"
+			value={graphic.from}
+			onchange={(from: number) => {
+				onchange({ ...graphic, from });
+			}}
+		/>
+		<NumberField
+			label="To number"
+			value={graphic.to}
+			onchange={(to: number) => {
+				onchange({ ...graphic, to });
+			}}
+		/>
 	</div>
 {:else if graphic.kind === 'steps'}
 	{#each graphic.steps as step, place (place)}
@@ -164,24 +158,17 @@
 					}}
 				/>
 			</label>
-			<label>
-				Value {place + 1}
-				<input
-					type="number"
-					step="any"
-					required
-					value={value.value}
-					oninput={(event) => {
-						onchange({
-							...graphic,
-							values: replaced(graphic.values, place, {
-								...value,
-								value: event.currentTarget.valueAsNumber
-							})
-						});
-					}}
-				/>
-			</label>
+			<NumberField
+				label="Value {place + 1}"
+				value={value.value}
+				min={graphic.kind === 'comparison' ? 0 : undefined}
+				onchange={(typed: number) => {
+					onchange({
+						...graphic,
+						values: replaced(graphic.values, place, { ...value, value: typed })
+					});
+				}}
+			/>
 		</div>
 	{/each}
 	<div class="actions">

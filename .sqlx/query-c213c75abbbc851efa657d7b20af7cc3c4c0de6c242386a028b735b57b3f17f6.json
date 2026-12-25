@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id, content as \"content: Json<PartContent>\", line from story_parts\n           where story_id = $1 and edited order by position",
+  "query": "select p.id, p.content as \"content: Json<PartContent>\", p.line, p.edited,\n                      s.name as \"video?\"\n               from story_parts p left join video_sources s on s.id = p.source_id\n               where p.story_id = $1 order by p.position",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,28 @@
             "name": "line"
           }
         }
+      },
+      {
+        "ordinal": 3,
+        "name": "edited",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "story_parts",
+            "name": "edited"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "video?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "name"
+          }
+        }
       }
     ],
     "parameters": {
@@ -45,8 +67,10 @@
     "nullable": [
       false,
       false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "44d9dd153797a303176339773547a6cc905b21cf568c758c9b0f93dd47447ad0"
+  "hash": "c213c75abbbc851efa657d7b20af7cc3c4c0de6c242386a028b735b57b3f17f6"
 }

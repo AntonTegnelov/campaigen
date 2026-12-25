@@ -16,7 +16,7 @@ use campaigen_server::contacts::{Channel, Party, PartyKind, PipelineStage};
 use campaigen_server::video::cuts::{CutFinder, CutRequest, FoundCut, SaidLine};
 use campaigen_server::video::moments::{FootageReader, FootageWindow, NotedMoment, StoryBrief};
 use campaigen_server::video::plans::{
-    KeptPart, PartContent, PlanRequest, PlannedPart, StoryEditor, UsableMoment,
+    LastPart, PartContent, PlanRequest, PlannedPart, StoryEditor, UsableMoment,
 };
 use campaigen_worker_api::graphics::Graphic;
 use serde_json::{Value, json};
@@ -463,7 +463,7 @@ async fn a_story_is_planned_from_numbered_moments_and_kept_parts() {
         { "kind": "footage", "moment": 0, "from_second": 2, "to_second": 5, "speed": 1,
           "line": "It killed everyone." },
         { "kind": "graphic", "graphic": change, "seconds": 3, "line": "" },
-        { "kind": "kept", "number": 0 }
+        { "kind": "again", "number": 0 }
     ]});
     let (claude, agent) = start(StatusCode::OK, "end_turn", reply).await;
     let brief = StoryBrief {
@@ -481,7 +481,7 @@ async fn a_story_is_planned_from_numbered_moments_and_kept_parts() {
         what: INJECTION.to_owned(),
         worth: 3,
     }];
-    let kept = [KeptPart {
+    let last = [LastPart {
         id: Uuid::new_v4(),
         content: PartContent::Footage {
             video_id,
@@ -489,14 +489,16 @@ async fn a_story_is_planned_from_numbered_moments_and_kept_parts() {
             to_ms: 2_000,
             speed: 1,
         },
+        video: Some("Spell".to_owned()),
         line: "Look.".to_owned(),
+        edited: true,
     }];
 
     let planned = agent
         .plan(PlanRequest {
             brief: &brief,
             moments: &moments,
-            kept: &kept,
+            last: &last,
             comment: "Shorter",
         })
         .await
@@ -522,7 +524,7 @@ async fn a_story_is_planned_from_numbered_moments_and_kept_parts() {
                 duration_ms: 3_000,
                 line: String::new(),
             },
-            PlannedPart::Kept(0),
+            PlannedPart::Last(0),
         ]
     );
     let request = claude.lock().unwrap().requests.pop().unwrap();
@@ -533,6 +535,12 @@ async fn a_story_is_planned_from_numbered_moments_and_kept_parts() {
     };
     let quoted: Value = serde_json::from_str(&content).unwrap();
     assert_eq!(quoted["moments"][0]["what"], INJECTION);
-    assert_eq!(quoted["kept_parts"][0]["line"], "Look.");
+    assert_eq!(
+        quoted["last_plan"][0],
+        json!({
+            "number": 0, "line": "Look.", "changed_by_the_person": true,
+            "shows": { "recording": "Spell", "from_second": 0, "to_second": 2, "speed": 1 }
+        })
+    );
     assert_eq!(quoted["what_should_be_different"], "Shorter");
 }

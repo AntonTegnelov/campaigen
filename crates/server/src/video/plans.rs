@@ -26,13 +26,13 @@ use crate::text::Note;
 const SHOWN_MS: std::ops::RangeInclusive<i64> = 500..=60_000;
 
 /// How many times faster footage is shown at most.
-const MAX_SPEED: u32 = 5_000;
+pub(crate) const MAX_SPEED: u32 = 5_000;
 
 /// How many parts a story has at most.
-const MAX_PARTS: usize = 80;
+pub(crate) const MAX_PARTS: usize = 80;
 
 /// How long a line is at most, in characters.
-const MAX_LINE_CHARS: usize = 300;
+pub(crate) const MAX_LINE_CHARS: usize = 300;
 
 /// How often the server looks for plans that wait.
 const CHECK_PERIOD: Duration = Duration::from_secs(5);
@@ -92,12 +92,16 @@ pub struct UsableMoment {
     pub worth: i32,
 }
 
-/// A part a member made or changed, by its place in the request.
+/// A part of the plan there is, by its place in the request.
 #[derive(Debug, Clone, PartialEq)]
-pub struct KeptPart {
+pub struct LastPart {
     pub id: Uuid,
     pub content: PartContent,
+    /// The name of the video its footage is from.
+    pub video: Option<String>,
     pub line: String,
+    /// Whether a member made or changed it, so it has to stay.
+    pub edited: bool,
 }
 
 /// What a plan is made from.
@@ -105,7 +109,8 @@ pub struct KeptPart {
 pub struct PlanRequest<'a> {
     pub brief: &'a StoryBrief,
     pub moments: &'a [UsableMoment],
-    pub kept: &'a [KeptPart],
+    /// The plan there is; empty before the first.
+    pub last: &'a [LastPart],
     /// What the member asked to be different; may be empty.
     pub comment: &'a str,
 }
@@ -113,8 +118,8 @@ pub struct PlanRequest<'a> {
 /// A part of a proposed plan.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlannedPart {
-    /// One the member changed, as it is.
-    Kept(usize),
+    /// One of the plan there is, as it is.
+    Last(usize),
     /// A stretch of a moment.
     Moment {
         moment: usize,
@@ -134,7 +139,8 @@ pub type PlanFuture<'a> =
     Pin<Box<dyn Future<Output = Result<Vec<PlannedPart>, AgentError>> + Send + 'a>>;
 
 pub trait StoryEditor: Send + Sync {
-    /// The story's parts in order. Every kept part is among them once.
+    /// The story's parts in order. Every part a member changed is among them
+    /// once.
     fn plan<'a>(&'a self, request: PlanRequest<'a>) -> PlanFuture<'a>;
 }
 
@@ -220,7 +226,8 @@ pub enum PlansError {
     )]
     InvalidFootage,
     #[error(
-        "a graphic is shown for half a second to a minute, and its texts have at most 60 characters"
+        "a graphic is shown for half a second to a minute, its texts have at most 60 characters, and \
+         values that are compared are 2 to 6 and not below zero"
     )]
     InvalidGraphic,
     #[error("a line has at most {MAX_LINE_CHARS} characters")]
@@ -331,16 +338,12 @@ pub async fn board(
 }
 
 /// Whether a part can be: its footage in one of the story's videos, its
-/// graphic one that can be drawn, its line short enough.
+/// graphic one that can be drawn.
 async fn check(
     db: &mut PgConnection,
     story_id: Uuid,
     content: &PartContent,
-    line: &str,
 ) -> Result<(), PlansError> {
-    if !is_line(line) {
-        return Err(PlansError::InvalidLine);
-    }
     match content {
         PartContent::Graphic { graphic, .. } => {
             if !graphic.can_be_drawn() || !SHOWN_MS.contains(&content.shown_ms()) {
@@ -376,8 +379,12 @@ async fn check(
     Ok(())
 }
 
-fn is_line(line: &str) -> bool {
-    line.chars().count() <= MAX_LINE_CHARS && !line.chars().any(char::is_control)
+/// A line as one says it, whatever line breaks it is written with; none when
+/// it is too long.
+fn as_said(line: &str) -> Option<String> {
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let fits = line.chars().count() <= MAX_LINE_CHARS && !line.chars().any(char::is_control);
+    fits.then_some(line)
 }
 
 /// Locks a story of the organisation, so its parts change one at a time.
@@ -406,8 +413,8 @@ pub async fn add_part(
 ) -> Result<(), PlansError> {
     let mut tx = db.begin().await?;
     lock(&mut tx, organisation_id, story_id).await?;
-    let line = input.line.trim();
-    check(&mut tx, story_id, &input.content, line).await?;
+    let line = as_said(&input.line).ok_or(PlansError::InvalidLine)?;
+    check(&mut tx, story_id, &input.content).await?;
     let count = sqlx::query_scalar!(
         r#"select count(*) as "count!" from story_parts where story_id = $1"#,
         story_id
@@ -458,8 +465,8 @@ pub async fn update_part(
 ) -> Result<Uuid, PlansError> {
     let mut tx = db.begin().await?;
     let story_id = story_of_part(&mut tx, organisation_id, id).await?;
-    let line = input.line.trim();
-    check(&mut tx, story_id, &input.content, line).await?;
+    let line = as_said(&input.line).ok_or(PlansError::InvalidLine)?;
+    check(&mut tx, story_id, &input.content).await?;
     let updated = sqlx::query!(
         "update story_parts set content = $2, source_id = $3, line = $4, edited = true
          where id = $1",
@@ -529,64 +536,115 @@ pub async fn reorder(
 /// Fails when the database does; the plans then are made the next time.
 pub async fn work_on_plans(db: &PgPool, editor: &dyn StoryEditor) -> Result<usize, sqlx::Error> {
     let mut made = 0;
-    while let Some(story) = sqlx::query!(
-        r#"select y.id, y.title, y.account, y.length_ms, p.comment,
-                  coalesce((select b.name from story_videos v
-                            join video_sources s on s.id = v.source_id
-                            join brands b on b.id = s.brand_id
-                            where v.story_id = y.id limit 1), '') as "brand!"
-           from story_plans p join stories y on y.id = p.story_id
-           where p.status = 'waiting' order by p.asked_at limit 1"#
+    while let Some(story_id) = sqlx::query_scalar!(
+        "select story_id from story_plans where status = 'waiting' order by asked_at limit 1"
     )
     .fetch_optional(db)
     .await?
     {
-        let brief = StoryBrief {
-            brand: story.brand,
-            title: story.title,
-            account: story.account,
-            length_ms: story.length_ms,
-        };
-        made += usize::from(make_plan(db, editor, story.id, &brief, &story.comment).await?);
+        made += usize::from(make_plan(db, editor, story_id).await?);
     }
     Ok(made)
 }
 
-/// Makes the plan of one story; returns whether it was kept.
+/// All that a plan is made from.
+#[derive(Debug, PartialEq)]
+struct Material {
+    brief: StoryBrief,
+    comment: String,
+    moments: Vec<UsableMoment>,
+    last: Vec<LastPart>,
+}
+
+impl Material {
+    /// What there is now; none when the plan does not wait any more.
+    async fn read(db: &mut PgConnection, story_id: Uuid) -> Result<Option<Self>, sqlx::Error> {
+        let story = sqlx::query!(
+            r#"select y.title, y.account, y.length_ms, p.comment,
+                      coalesce((select b.name from story_videos v
+                                join video_sources s on s.id = v.source_id
+                                join brands b on b.id = s.brand_id
+                                where v.story_id = y.id limit 1), '') as "brand!"
+               from story_plans p join stories y on y.id = p.story_id
+               where p.status = 'waiting' and y.id = $1"#,
+            story_id
+        )
+        .fetch_optional(&mut *db)
+        .await?;
+        let Some(story) = story else {
+            return Ok(None);
+        };
+        let moments = sqlx::query_as!(
+            UsableMoment,
+            "select m.source_id as video_id, s.name as video, m.from_ms, m.to_ms, m.what, m.worth
+             from story_moments m
+             join story_videos v on v.story_id = m.story_id and v.source_id = m.source_id
+             join video_sources s on s.id = m.source_id
+             where m.story_id = $1 and not m.struck
+             order by v.position, m.from_ms, m.id",
+            story_id
+        )
+        .fetch_all(&mut *db)
+        .await?;
+        let last = sqlx::query!(
+            r#"select p.id, p.content as "content: Json<PartContent>", p.line, p.edited,
+                      s.name as "video?"
+               from story_parts p left join video_sources s on s.id = p.source_id
+               where p.story_id = $1 order by p.position"#,
+            story_id
+        )
+        .fetch_all(db)
+        .await?;
+        Ok(Some(Self {
+            brief: StoryBrief {
+                brand: story.brand,
+                title: story.title,
+                account: story.account,
+                length_ms: story.length_ms,
+            },
+            comment: story.comment,
+            moments,
+            last: last
+                .into_iter()
+                .map(|row| LastPart {
+                    id: row.id,
+                    content: row.content.0,
+                    video: row.video,
+                    line: row.line,
+                    edited: row.edited,
+                })
+                .collect(),
+        }))
+    }
+
+    fn request(&self) -> PlanRequest<'_> {
+        PlanRequest {
+            brief: &self.brief,
+            moments: &self.moments,
+            last: &self.last,
+            comment: &self.comment,
+        }
+    }
+}
+
+/// Makes the plan of one story; returns whether it was kept. When what it
+/// was made from changed meanwhile it still waits, to be made again.
 async fn make_plan(
     db: &PgPool,
     editor: &dyn StoryEditor,
     story_id: Uuid,
-    brief: &StoryBrief,
-    comment: &str,
 ) -> Result<bool, sqlx::Error> {
-    let moments = sqlx::query_as!(
-        UsableMoment,
-        "select m.source_id as video_id, s.name as video, m.from_ms, m.to_ms, m.what, m.worth
-         from story_moments m
-         join story_videos v on v.story_id = m.story_id and v.source_id = m.source_id
-         join video_sources s on s.id = m.source_id
-         where m.story_id = $1 and not m.struck
-         order by v.position, m.from_ms, m.id",
-        story_id
-    )
-    .fetch_all(db)
-    .await?;
-    let kept = kept_parts(&mut *db.acquire().await?, story_id).await?;
-    let request = PlanRequest {
-        brief,
-        moments: &moments,
-        kept: &kept,
-        comment,
+    let Some(material) = Material::read(&mut *db.acquire().await?, story_id).await? else {
+        return Ok(false);
     };
-    let planned = match editor.plan(request).await {
+    let planned = match editor.plan(material.request()).await {
         Ok(planned) => planned,
         Err(error) => {
             stop(db, story_id, &error).await?;
             return Ok(false);
         }
     };
-    let Some(parts) = usable(&planned, request) else {
+    let Some(parts) = usable(&planned, material.request()) else {
         let error = AgentError::Unusable("a plan with parts that cannot be".to_owned());
         stop(db, story_id, &error).await?;
         return Ok(false);
@@ -598,75 +656,63 @@ async fn make_plan(
     )
     .fetch_optional(&mut *tx)
     .await?;
-    if kept_parts(&mut tx, story_id).await? != kept {
-        // A member changed one meanwhile; the plan is made again with it.
-        return Ok(false);
-    }
-    let finished = sqlx::query!(
-        "update story_plans set status = 'finished' where story_id = $1 and status = 'waiting'",
-        story_id
-    )
-    .execute(&mut *tx)
-    .await?;
-    if finished.rows_affected() == 0 {
+    if Material::read(&mut tx, story_id).await?.as_ref() != Some(&material) {
         return Ok(false);
     }
     sqlx::query!(
-        "delete from story_parts where story_id = $1 and not edited",
+        "update story_plans set status = 'finished' where story_id = $1",
         story_id
     )
     .execute(&mut *tx)
     .await?;
-    for (position, part) in (0_i32..).zip(&parts) {
+    put(&mut tx, story_id, &parts).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Puts these parts in place of those the story has.
+async fn put(db: &mut PgConnection, story_id: Uuid, parts: &[Placed]) -> Result<(), sqlx::Error> {
+    let staying: Vec<Uuid> = parts
+        .iter()
+        .filter_map(|part| match part {
+            Placed::Last(id) => Some(*id),
+            Placed::New(..) => None,
+        })
+        .collect();
+    sqlx::query!(
+        "delete from story_parts where story_id = $1 and id <> all($2)",
+        story_id,
+        &staying
+    )
+    .execute(&mut *db)
+    .await?;
+    for (position, part) in (0_i32..).zip(parts) {
         match part {
-            Placed::Kept(id) => {
+            Placed::Last(id) => {
                 sqlx::query!(
                     "update story_parts set position = $2 where id = $1",
                     id,
                     position
                 )
-                .execute(&mut *tx)
+                .execute(&mut *db)
                 .await?;
             }
             Placed::New(content, line) => {
-                // One of a video that was taken out meanwhile is left out.
                 sqlx::query!(
                     "insert into story_parts (story_id, position, content, source_id, line)
-                     select $1, $2, $3, $4, $5
-                     where $4::uuid is null
-                        or exists (select 1 from story_videos
-                                   where story_id = $1 and source_id = $4)",
+                     values ($1, $2, $3, $4, $5)",
                     story_id,
                     position,
                     Json(content) as _,
                     content.video_id(),
                     line
                 )
-                .execute(&mut *tx)
+                .execute(&mut *db)
                 .await?;
             }
         }
     }
-    tx.commit().await?;
-    Ok(true)
-}
-
-async fn kept_parts(db: &mut PgConnection, story_id: Uuid) -> Result<Vec<KeptPart>, sqlx::Error> {
-    let rows = sqlx::query!(
-        r#"select id, content as "content: Json<PartContent>", line from story_parts
-           where story_id = $1 and edited order by position"#,
-        story_id
-    )
-    .fetch_all(db)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|row| KeptPart {
-            id: row.id,
-            content: row.content.0,
-            line: row.line,
-        })
-        .collect())
+    Ok(())
 }
 
 async fn stop(db: &PgPool, story_id: Uuid, error: &AgentError) -> Result<(), sqlx::Error> {
@@ -685,26 +731,27 @@ async fn stop(db: &PgPool, story_id: Uuid, error: &AgentError) -> Result<(), sql
 /// A part as it is put into the story.
 #[derive(Debug, PartialEq)]
 enum Placed {
-    Kept(Uuid),
+    Last(Uuid),
     New(PartContent, String),
 }
 
-/// The parts of a plan, if each can be and every kept one is there once.
+/// The parts of a plan, if each can be, none of the last plan is there twice
+/// and all that a member changed are.
 /// Footage that reaches over its moment is cut to it.
 fn usable(planned: &[PlannedPart], request: PlanRequest<'_>) -> Option<Vec<Placed>> {
     if planned.is_empty() || planned.len() > MAX_PARTS {
         return None;
     }
-    let mut kept = HashSet::new();
+    let mut staying = HashSet::new();
     let mut parts = Vec::new();
     for part in planned {
         let (content, line) = match part {
-            PlannedPart::Kept(place) => {
-                let part = request.kept.get(*place)?;
-                if !kept.insert(*place) {
+            PlannedPart::Last(place) => {
+                let part = request.last.get(*place)?;
+                if !staying.insert(part.id) {
                     return None;
                 }
-                parts.push(Placed::Kept(part.id));
+                parts.push(Placed::Last(part.id));
                 continue;
             }
             PlannedPart::Moment {
@@ -741,13 +788,16 @@ fn usable(planned: &[PlannedPart], request: PlanRequest<'_>) -> Option<Vec<Place
                 (content, line)
             }
         };
-        let line = line.trim();
-        if !SHOWN_MS.contains(&content.shown_ms()) || !is_line(line) {
+        if !SHOWN_MS.contains(&content.shown_ms()) {
             return None;
         }
-        parts.push(Placed::New(content, line.to_owned()));
+        parts.push(Placed::New(content, as_said(line)?));
     }
-    (kept.len() == request.kept.len()).then_some(parts)
+    let all_there = request
+        .last
+        .iter()
+        .all(|part| !part.edited || staying.contains(&part.id));
+    all_there.then_some(parts)
 }
 
 /// Works on the plans that wait, for as long as the server runs.
