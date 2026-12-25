@@ -16,6 +16,6 @@ releases: Array<Release>,
 videos: Array<AcceptedVideo>, 
 /**
  * Whether the campaign got another first day since its schedule was
- * made, and another one is proposed.
+ * made, which puts releases on days their platform is quiet on.
  */
 is_outdated: boolean, };
