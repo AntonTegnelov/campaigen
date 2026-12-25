@@ -75,3 +75,14 @@ The adapter is tested against a fake Google Ads API on localhost that answers in
 Publishing through the platforms' own interfaces needs an app review at each of them (YouTube locks uploads from unreviewed apps to private, and TikTok's direct posting has the same rule), and the vision asks for a schedule, not for uploads. So a release tells the member what to publish and when, gives them the file and the text to copy, and keeps the link.
 
 The time of a release is a wall-clock time without a time zone, read as the time where the members are. A campaign without a date has days but no dates, so an instant cannot be kept, and the studio's members share one zone. A studio spread over several would need a zone on the organisation.
+
+## Release schedule: fixed rules, not a language model
+
+The schedule is worked out by rules, so the same releases always give the same schedule, a member can see why each is where it is, and it costs nothing to ask again. The rules lean on what published studies agree on, and stay simple where they do not:
+
+- **One a day on a platform, evenly spread.** In [Buffer's study of 11 million TikTok posts](https://buffer.com/resources/how-often-should-you-post-on-tiktok/) accounts posting 2 to 5 times a week got up to 17% more views per post than those posting once, 6 to 10 times 29%, and 11 or more 34%: more posts help, by less and less. A second and third a day are therefore used only when the campaign is too short, and there is no fourth.
+- **The strongest open and close.** A member marks them, since Campaigen has no numbers to tell by. The opening earns the campaign its first viewers and the close is what it ends on. This is a judgement, not a finding.
+- **Hours.** The studies disagree: [Buffer](https://buffer.com/library/best-time-to-post-on-youtube/) has 16:00 on weekdays as the best hour for YouTube, while [Iconosquare](https://www.iconosquare.com/blog/best-time-to-post-on-youtube) has weekend evenings and finds differences of a few percent. So each platform has one first hour, taken from Buffer for YouTube (16:00) and Instagram ([18:00, 12:00 and 9:00](https://buffer.com/library/best-time-to-post-on-instagram)) and from [Sprout Social](https://sproutsocial.com/insights/best-times-to-post-on-social-media/) for X (14:00 and 17:00). No study was found for TikTok's hours; 17:00 is a guess.
+- **Weekends.** Sprout Social's best days are Monday to Thursday for Instagram and X. Their releases move to a weekday when one is near and free.
+
+The hours are read on the members' clock like every release's. Once releases have view counts of their own, those should replace the studies.

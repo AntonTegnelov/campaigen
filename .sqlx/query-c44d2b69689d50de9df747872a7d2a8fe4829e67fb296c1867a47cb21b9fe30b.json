@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id as \"id!\", title as \"title!\", wide as \"wide!\" from accepted_videos\n           where organisation_id = $1 and brand_id = $2\n           order by accepted_at desc, id",
+  "query": "select id as \"id!\", title as \"title!\", wide as \"wide!\", made_from as \"made_from!\"\n           from accepted_videos\n           where organisation_id = $1 and brand_id = $2\n           order by accepted_at desc, id",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,17 @@
             "name": "wide"
           }
         }
+      },
+      {
+        "ordinal": 3,
+        "name": "made_from!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "accepted_videos",
+            "name": "made_from"
+          }
+        }
       }
     ],
     "parameters": {
@@ -46,8 +57,9 @@
     "nullable": [
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "b64fb8b95468acffb5f82b289e35fc0f396d229379686e5d24c6c33e965d9d6c"
+  "hash": "c44d2b69689d50de9df747872a7d2a8fe4829e67fb296c1867a47cb21b9fe30b"
 }

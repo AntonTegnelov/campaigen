@@ -7,4 +7,9 @@ export type AcceptedVideo = { id: string, title: string,
 /**
  * Whether it is wide in place of upright.
  */
-wide: boolean, };
+wide: boolean, 
+/**
+ * The footage or the story it is made from. Videos that share it look
+ * alike.
+ */
+made_from: string, };

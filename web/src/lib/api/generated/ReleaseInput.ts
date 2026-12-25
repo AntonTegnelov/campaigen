@@ -2,4 +2,4 @@
 import type { Due } from "./Due";
 import type { Platform } from "./Platform";
 
-export type ReleaseInput = { video_id: string, platform: Platform, title: string, text: string, due: Due, at: string | null, };
+export type ReleaseInput = { video_id: string, platform: Platform, title: string, text: string, due: Due, at: string | null, strong: boolean, };

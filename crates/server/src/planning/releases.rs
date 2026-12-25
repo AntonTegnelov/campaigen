@@ -16,11 +16,11 @@ use super::{PlanningError, missing_reference_or_database};
 use crate::db::violates;
 use crate::text::{Name, Note};
 
-time::serde::format_description!(clock, Time, "[hour]:[minute]");
+time::serde::format_description!(pub(super) clock, Time, "[hour]:[minute]");
 
 /// Where a video is published. Each takes upright videos; `YouTube` shows
 /// one as a Short by itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum Platform {
@@ -59,6 +59,9 @@ pub struct AcceptedVideo {
     pub title: String,
     /// Whether it is wide in place of upright.
     pub wide: bool,
+    /// The footage or the story it is made from. Videos that share it look
+    /// alike.
+    pub made_from: Uuid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -83,6 +86,8 @@ pub struct Release {
     pub pinned: bool,
     /// Where it was published, once it was.
     pub link: Option<String>,
+    /// Whether it is one of those the campaign counts on most.
+    pub strong: bool,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -98,6 +103,7 @@ pub struct ReleaseInput {
     #[serde(with = "clock::option")]
     #[ts(type = "string | null")]
     pub at: Option<Time>,
+    pub strong: bool,
 }
 
 /// Where a release was published; null when it was not after all.
@@ -125,7 +131,8 @@ pub async fn board(
     let campaign = campaigns::get(db, organisation_id, campaign_id).await?;
     let videos = sqlx::query_as!(
         AcceptedVideo,
-        r#"select id as "id!", title as "title!", wide as "wide!" from accepted_videos
+        r#"select id as "id!", title as "title!", wide as "wide!", made_from as "made_from!"
+           from accepted_videos
            where organisation_id = $1 and brand_id = $2
            order by accepted_at desc, id"#,
         organisation_id,
@@ -149,7 +156,8 @@ pub(super) async fn list(
     let mut releases: Vec<(Release, OffsetDateTime)> = sqlx::query!(
         r#"select r.id, r.campaign_id, r.platform, r.title, r.text, r.due_on, r.due_day,
                   r.at as "at: Time", r.pinned, r.link, r.created_at, c.starts_on,
-                  v.id as "video_id?", v.title as "video_title?", v.wide as "wide?"
+                  v.id as "video_id?", v.title as "video_title?", v.wide as "wide?",
+                  v.made_from as "made_from?", r.strong
            from releases r
            join campaigns c on c.id = r.campaign_id
            left join accepted_videos v on v.id = r.video_id
@@ -162,11 +170,19 @@ pub(super) async fn list(
     .into_iter()
     .map(|row| {
         let due = Due::stored(row.due_on, row.due_day);
-        let video = row.video_id.zip(row.video_title).zip(row.wide);
+        let video = row
+            .video_id
+            .zip(row.video_title)
+            .zip(row.wide.zip(row.made_from));
         let release = Release {
             id: row.id,
             campaign_id: row.campaign_id,
-            video: video.map(|((id, title), wide)| AcceptedVideo { id, title, wide }),
+            video: video.map(|((id, title), (wide, made_from))| AcceptedVideo {
+                id,
+                title,
+                wide,
+                made_from,
+            }),
             platform: Platform::stored(&row.platform),
             title: row.title,
             text: row.text,
@@ -175,6 +191,7 @@ pub(super) async fn list(
             at: row.at,
             pinned: row.pinned,
             link: row.link,
+            strong: row.strong,
         };
         (release, row.created_at)
     })
@@ -200,8 +217,9 @@ pub async fn create(
     let (due_on, due_day) = input.due.columns();
     sqlx::query!(
         "insert into releases
-             (organisation_id, campaign_id, video_id, platform, title, text, due_on, due_day, at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+             (organisation_id, campaign_id, video_id, platform, title, text, due_on, due_day, at,
+              strong)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         organisation_id,
         campaign_id,
         input.video_id,
@@ -210,7 +228,8 @@ pub async fn create(
         input.text.as_str(),
         due_on,
         due_day,
-        input.at as Option<Time>
+        input.at as Option<Time>,
+        input.strong
     )
     .execute(&mut *tx)
     .await
@@ -250,7 +269,7 @@ pub async fn update(
     sqlx::query!(
         "update releases
          set video_id = $2, platform = $3, title = $4, text = $5, due_on = $6, due_day = $7,
-             at = $8
+             at = $8, strong = $9
          where id = $1",
         id,
         input.video_id,
@@ -259,7 +278,8 @@ pub async fn update(
         input.text.as_str(),
         due_on,
         due_day,
-        input.at as Option<Time>
+        input.at as Option<Time>,
+        input.strong
     )
     .execute(&mut *tx)
     .await

@@ -23,4 +23,8 @@ pinned: boolean,
 /**
  * Where it was published, once it was.
  */
-link: string | null, };
+link: string | null, 
+/**
+ * Whether it is one of those the campaign counts on most.
+ */
+strong: boolean, };
