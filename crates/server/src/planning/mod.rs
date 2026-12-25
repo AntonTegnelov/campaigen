@@ -8,6 +8,7 @@ pub mod campaigns;
 pub mod days;
 pub mod groups;
 pub mod phases;
+pub mod releases;
 pub mod tasks;
 pub mod timeline;
 
@@ -44,10 +45,18 @@ pub enum PlanningError {
     /// A task was moved to another campaign while it was being moved in time.
     #[error("it changed while it was being moved")]
     ChangedMeanwhile,
-    #[error("a task due on a campaign day moves only to days 1 to 65535 of its campaign")]
+    #[error("what is due on a campaign day moves only to days 1 to 65535 of its campaign")]
     OutsideCampaignDays,
     #[error("the order must list each of the brand's duration-only campaigns once")]
     NotEveryLaneCampaignOnce,
+    #[error("choose an accepted video of the campaign's brand")]
+    NotAccepted,
+    #[error("the campaign releases that video on that platform already")]
+    ReleasedTwice,
+    #[error("it is published")]
+    Published,
+    #[error("a link starts with https://")]
+    InvalidLink,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }

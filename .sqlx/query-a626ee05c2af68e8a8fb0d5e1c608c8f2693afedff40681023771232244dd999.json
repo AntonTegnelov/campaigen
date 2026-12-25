@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update releases\n         set video_id = $2, platform = $3, title = $4, text = $5, due_on = $6, due_day = $7,\n             at = $8\n         where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Date",
+        "Int4",
+        "Time"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a626ee05c2af68e8a8fb0d5e1c608c8f2693afedff40681023771232244dd999"
+}

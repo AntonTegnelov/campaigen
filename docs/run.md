@@ -75,9 +75,8 @@ Deployment is not part of the definition of done: Anton has deferred it, so "eac
 
 Phase 11 of [plan.md](plan.md), release scheduling, split into pull-request-sized tasks. Take them from the top. It is the last phase.
 
-1. **Releases of a campaign.** On a campaign's page a member plans the release of an accepted video (a short, a narrated video or a film): on which platform, with what title and text, and on which day of the campaign at what time, as a date once the campaign has one. A release can be moved, pinned and taken out, and is marked as published with its link. The brand's timeline shows the releases of its campaigns, to be dragged as tasks are. Publishing itself stays with the member.
-2. **The proposed schedule.** Campaigen proposes days and times for the videos a member picks: spread over the campaign with more in its launch, the strongest first and last, no two alike in a row, at most so many a day on a platform, at times the platform's viewers are there. The rules are written down in `decisions.md` with their sources. The proposal shows what it adds and moves before a member takes it, and never moves what is pinned or published.
-3. **A campaign that gets its date, and reminders.** When a campaign without a date gets one, or its date moves, a new schedule is proposed that knows the real weekdays. A release that is due today or was missed is in the inbox until it is published or moved.
+1. **The proposed schedule.** Campaigen proposes days and times for the videos a member picks: spread over the campaign with more in its launch, the strongest first and last, no two alike in a row, at most so many a day on a platform, at times the platform's viewers are there. The rules are written down in `decisions.md` with their sources. The proposal shows what it adds and moves before a member takes it, and never moves what is pinned or published.
+2. **A campaign that gets its date, and reminders.** When a campaign without a date gets one, or its date moves, a new schedule is proposed that knows the real weekdays. A release that is due today or was missed is in the inbox until it is published or moved.
 
 When the queue is empty, splitting the next phase of `plan.md` into tasks here is the next task, and the run continues.
 

@@ -210,7 +210,7 @@ pub async fn update(
     let mut tx = db.begin().await?;
     lock(&mut tx, organisation_id, id).await?;
     let starts_on = input.timing.starts_on().map(PlanDate::date);
-    keep_pinned_task_dates(&mut tx, organisation_id, id, starts_on).await?;
+    keep_fixed_dates(&mut tx, organisation_id, id, starts_on).await?;
     // A campaign that changes brand or gets a date leaves its lane, so it
     // re-enters a lane after the campaigns placed there.
     let row = sqlx::query_as!(
@@ -262,10 +262,11 @@ pub(super) struct LockedCampaign {
     pub pinned: bool,
 }
 
-/// Before a campaign's first day changes to `new_start`, turns each of its
-/// pinned tasks due on a campaign day into a task due on the date that day
-/// fell on, so the move leaves them where they are.
-pub(super) async fn keep_pinned_task_dates(
+/// Before a campaign's first day changes to `new_start`, makes each of its
+/// pinned tasks and releases, and those already published, that is due on a
+/// campaign day due on the date that day fell on, so the move leaves them
+/// where they are.
+pub(super) async fn keep_fixed_dates(
     tx: &mut Transaction<'_, Postgres>,
     organisation_id: Uuid,
     id: Uuid,
@@ -276,6 +277,18 @@ pub(super) async fn keep_pinned_task_dates(
          from campaigns c
          where c.organisation_id = $1 and c.id = $2 and t.campaign_id = c.id
            and t.pinned and t.due_day is not null
+           and c.starts_on is not null and c.starts_on is distinct from $3",
+        organisation_id,
+        id,
+        new_start
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query!(
+        "update releases r set due_on = c.starts_on + (r.due_day - 1), due_day = null
+         from campaigns c
+         where c.organisation_id = $1 and c.id = $2 and r.campaign_id = c.id
+           and (r.pinned or r.link is not null) and r.due_day is not null
            and c.starts_on is not null and c.starts_on is distinct from $3",
         organisation_id,
         id,

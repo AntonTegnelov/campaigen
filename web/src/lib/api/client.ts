@@ -12,6 +12,8 @@ import type { AdCampaignLink } from './generated/AdCampaignLink';
 import type { AdCampaignSummary } from './generated/AdCampaignSummary';
 import type { Brand } from './generated/Brand';
 import type { BrandTimeline } from './generated/BrandTimeline';
+import type { ReleaseBoard } from './generated/ReleaseBoard';
+import type { ReleaseInput } from './generated/ReleaseInput';
 import type { BudgetLineInput } from './generated/BudgetLineInput';
 import type { BudgetOverview } from './generated/BudgetOverview';
 import type { BrandInput } from './generated/BrandInput';
@@ -341,6 +343,59 @@ export function pinTask(
 	pinned: boolean
 ): Promise<BrandTimeline> {
 	return sendJson('PUT', organisationPath(organisationId, `/tasks/${id}/pinned`), { pinned });
+}
+
+export function moveRelease(
+	organisationId: string,
+	id: string,
+	on: string
+): Promise<BrandTimeline> {
+	return sendJson('PUT', organisationPath(organisationId, `/releases/${id}/due-on`), { on });
+}
+
+export function pinRelease(
+	organisationId: string,
+	id: string,
+	pinned: boolean
+): Promise<BrandTimeline> {
+	return sendJson('PUT', organisationPath(organisationId, `/releases/${id}/pinned`), { pinned });
+}
+
+export function getReleases(organisationId: string, campaignId: string): Promise<ReleaseBoard> {
+	return sendJson('GET', organisationPath(organisationId, `/campaigns/${campaignId}/releases`));
+}
+
+export function createRelease(
+	organisationId: string,
+	campaignId: string,
+	input: ReleaseInput
+): Promise<ReleaseBoard> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/campaigns/${campaignId}/releases`),
+		input
+	);
+}
+
+export function updateRelease(
+	organisationId: string,
+	id: string,
+	input: ReleaseInput
+): Promise<ReleaseBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/releases/${id}`), input);
+}
+
+/** Notes where a release was published, or with null that it was not. */
+export function publishRelease(
+	organisationId: string,
+	id: string,
+	link: string | null
+): Promise<ReleaseBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/releases/${id}/publication`), { link });
+}
+
+export function deleteRelease(organisationId: string, id: string): Promise<ReleaseBoard> {
+	return sendJson('DELETE', organisationPath(organisationId, `/releases/${id}`));
 }
 
 export function listParties(organisationId: string): Promise<Party[]> {

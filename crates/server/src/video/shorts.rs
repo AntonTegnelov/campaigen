@@ -95,6 +95,8 @@ pub enum ShortsError {
     /// An accepted short is replaced only once that is taken back.
     #[error("the short was accepted")]
     Accepted,
+    #[error("a campaign releases the video")]
+    Planned,
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error(transparent)]
@@ -423,7 +425,8 @@ pub enum Accepted {
 }
 
 /// Accepts a finished short, or takes that back; returns what it is of. Another
-/// that is being rendered for its cut is dropped when it is accepted.
+/// that is being rendered for its cut is dropped when it is accepted. One a
+/// campaign releases stays accepted.
 pub async fn accept(
     db: &PgPool,
     organisation_id: Uuid,
@@ -463,6 +466,17 @@ pub async fn accept(
     .await?;
     if changed.rows_affected() == 0 {
         return Err(ShortsError::NotFound);
+    }
+    if !acceptance.accepted {
+        let is_planned = sqlx::query_scalar!(
+            r#"select exists (select 1 from releases where video_id = $1) as "is_planned!""#,
+            id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if is_planned {
+            return Err(ShortsError::Planned);
+        }
     }
     let source_id = sqlx::query_scalar!(
         r#"select coalesce(c.source_id, n.source_id)

@@ -12,6 +12,7 @@ use super::brands::Brand;
 use super::campaigns::{self, Campaign, Timing};
 use super::days::{Days, PlanDate, days_column};
 use super::phases::{self, Phase};
+use super::releases::{self, Release};
 use super::tasks::{self, Attachment, Task};
 use super::{PlanningError, is_permutation};
 
@@ -34,6 +35,8 @@ pub struct BrandTimeline {
     pub undated: Vec<TimelineCampaign>,
     /// The tasks of the brand and of its campaigns, by due date.
     pub tasks: Vec<Task>,
+    /// The releases of its campaigns, by when they are due.
+    pub releases: Vec<Release>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -45,7 +48,7 @@ pub struct CampaignStart {
 
 #[derive(Debug, Deserialize, TS)]
 #[ts(export)]
-pub struct TaskDueOn {
+pub struct DueOn {
     #[ts(as = "String")]
     pub on: PlanDate,
 }
@@ -84,6 +87,7 @@ pub async fn brand_timeline(
         lane: Vec::new(),
         undated: Vec::new(),
         tasks: Vec::new(),
+        releases: Vec::new(),
     };
     let mut campaign_ids = Vec::new();
     for campaign in campaigns::list_for_brand(db, organisation_id, brand_id).await? {
@@ -105,6 +109,7 @@ pub async fn brand_timeline(
             Attachment::Campaign { campaign_id, .. } => campaign_ids.contains(&campaign_id),
         })
         .collect();
+    timeline.releases = releases::list(db, organisation_id, &campaign_ids).await?;
     Ok(timeline)
 }
 
@@ -121,7 +126,7 @@ pub async fn move_campaign(
     if campaign.pinned {
         return Err(PlanningError::Pinned);
     }
-    campaigns::keep_pinned_task_dates(&mut tx, organisation_id, id, Some(starts_on.date())).await?;
+    campaigns::keep_fixed_dates(&mut tx, organisation_id, id, Some(starts_on.date())).await?;
     sqlx::query!(
         "update campaigns set starts_on = $3, lane_position = null
          where organisation_id = $1 and id = $2",
@@ -203,10 +208,7 @@ pub async fn move_task(
     if task.pinned {
         return Err(PlanningError::Pinned);
     }
-    let (due_on, due_day) = match (task.due_day, campaign_starts_on) {
-        (Some(_), Some(campaign_start)) => (None, Some(campaign_day(campaign_start, on)?)),
-        _ => (Some(on.date()), None),
-    };
+    let (due_on, due_day) = moved_to(on, task.due_day, campaign_starts_on)?;
     sqlx::query!(
         "update tasks set due_on = $3, due_day = $4 where organisation_id = $1 and id = $2",
         organisation_id,
@@ -218,6 +220,83 @@ pub async fn move_task(
     .await?;
     tx.commit().await?;
     Ok(task.brand_id)
+}
+
+/// The due date or due day of what was due on `due_day`, if on a day of its
+/// campaign, once it is moved to `on`.
+fn moved_to(
+    on: PlanDate,
+    due_day: Option<i32>,
+    campaign_starts_on: Option<Date>,
+) -> Result<(Option<Date>, Option<i32>), PlanningError> {
+    match (due_day, campaign_starts_on) {
+        (Some(_), Some(campaign_start)) => Ok((None, Some(campaign_day(campaign_start, on)?))),
+        _ => Ok((Some(on.date()), None)),
+    }
+}
+
+/// Moves a release to another day, as a task is moved. Returns its brand.
+pub async fn move_release(
+    db: &PgPool,
+    organisation_id: Uuid,
+    id: Uuid,
+    on: PlanDate,
+) -> Result<Uuid, PlanningError> {
+    let mut tx = db.begin().await?;
+    // Its campaign, which stays the same, is locked first, as for a task.
+    let campaign = sqlx::query!(
+        "select c.brand_id, c.starts_on from releases r join campaigns c on c.id = r.campaign_id
+         where r.organisation_id = $1 and r.id = $2 for share of c",
+        organisation_id,
+        id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(PlanningError::NotFound)?;
+    let release = sqlx::query!(
+        "select due_day, pinned, link from releases where id = $1 for update",
+        id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(PlanningError::NotFound)?;
+    if release.link.is_some() {
+        return Err(PlanningError::Published);
+    }
+    if release.pinned {
+        return Err(PlanningError::Pinned);
+    }
+    let (due_on, due_day) = moved_to(on, release.due_day, campaign.starts_on)?;
+    sqlx::query!(
+        "update releases set due_on = $2, due_day = $3 where id = $1",
+        id,
+        due_on,
+        due_day
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(campaign.brand_id)
+}
+
+/// Returns the release's brand.
+pub async fn pin_release(
+    db: &PgPool,
+    organisation_id: Uuid,
+    id: Uuid,
+    pinned: bool,
+) -> Result<Uuid, PlanningError> {
+    sqlx::query_scalar!(
+        "update releases r set pinned = $3 from campaigns c
+         where r.organisation_id = $1 and r.id = $2 and c.id = r.campaign_id
+         returning c.brand_id",
+        organisation_id,
+        id,
+        pinned
+    )
+    .fetch_optional(db)
+    .await?
+    .ok_or(PlanningError::NotFound)
 }
 
 /// The number of the campaign day that falls on `on`, day 1 being
