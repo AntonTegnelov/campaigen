@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select at_ms, what from clip_observations where clip_id = $1 order by position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "clip_observations",
+            "name": "at_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "what",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clip_observations",
+            "name": "what"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "01a66946307a4cdef98e3c501e926f1acf7d53da69067a58d2473b3d77c15fda"
+}

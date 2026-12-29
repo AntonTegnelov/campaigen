@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.contract_id\n         from evidence_clips c join deliverables d on d.id = c.deliverable_id\n         where c.organisation_id = $1 and c.id = $2 and c.status = 'kept'\n         for update of c",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "contract_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "deliverables",
+            "name": "contract_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "97f4dc1545e12030c7ca6def40d6428b65823a29c54204dc55143f046f0083f7"
+}

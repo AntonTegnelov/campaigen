@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select exists (select 1 from worker_jobs\n                          where source_id = $1 and work->>'kind' = 'narrate'\n                            and work->>'take_id' = $2::uuid::text\n                            and status in ('waiting', 'claimed')) as \"used!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "used!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f6a4d87d2ed60fef474b7b98de001a1856f0bd18cc08bba1ea2e1cedf4364fb1"
+}

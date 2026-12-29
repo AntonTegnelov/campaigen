@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into narration_guides (narration_id, language, sound, lines)\n         values ($1, $2, $3, $4)\n         on conflict (narration_id) do update\n         set language = excluded.language, sound = excluded.sound, lines = excluded.lines",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bytea",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "69c3888921a8a382d954d525ef6aa4070747df01a1eb5c2680f58d9647320fb8"
+}

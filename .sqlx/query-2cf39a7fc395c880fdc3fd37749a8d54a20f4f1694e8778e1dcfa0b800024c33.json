@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select exists (select 1 from story_videos v\n                          join video_sources s on s.id = v.source_id\n                          where v.story_id = $1 and v.read_ms < s.duration_ms) as \"unread!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "unread!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2cf39a7fc395c880fdc3fd37749a8d54a20f4f1694e8778e1dcfa0b800024c33"
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update releases\n         set link = $3,\n             published_at = case when $3::text is null then null\n                                 else coalesce(published_at, now()) end\n         where organisation_id = $1 and id = $2\n         returning campaign_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "campaign_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "campaign_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cbf658c6e84c0f72ecb84f5b4067d17ac501f8e76de7f5a8c3c5a8d1782b02b1"
+}

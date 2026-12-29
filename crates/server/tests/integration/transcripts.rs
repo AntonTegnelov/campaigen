@@ -135,6 +135,20 @@ fn texts(page: &Value) -> Vec<&str> {
 }
 
 #[sqlx::test]
+async fn the_worker_is_told_the_name_the_brand_has_when_it_begins(db: PgPool) {
+    let studio = Studio::new(&db).await;
+    studio.transcribe("en").await;
+
+    sqlx::query("update brands set name = 'Aeria Song'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let claim = studio.claim(&studio.token).await.body;
+
+    assert_eq!(claim["work"]["brand"], "Aeria Song");
+}
+
+#[sqlx::test]
 async fn a_transcript_is_made_in_stretches_and_can_be_read_and_searched(db: PgPool) {
     let studio = Studio::new(&db).await;
 
@@ -153,6 +167,7 @@ async fn a_transcript_is_made_in_stretches_and_can_be_read_and_searched(db: PgPo
 
     assert_eq!(asked.status, StatusCode::OK, "{}", asked.body);
     assert_eq!(claim["work"]["kind"], "transcribe");
+    assert_eq!(claim["work"]["brand"], "Aeriasong");
     assert_eq!(claim["work"]["source_id"], studio.video.as_str());
     assert_eq!(claim["work"]["from_ms"], 0);
     assert_eq!(

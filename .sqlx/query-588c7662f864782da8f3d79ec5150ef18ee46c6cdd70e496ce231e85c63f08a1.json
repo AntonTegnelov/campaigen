@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select exists (select 1 from accepted_videos v\n                          where v.id = $3 and v.brand_id = c.brand_id) as \"is_accepted!\"\n           from campaigns c where c.organisation_id = $1 and c.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_accepted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "588c7662f864782da8f3d79ec5150ef18ee46c6cdd70e496ce231e85c63f08a1"
+}

@@ -4,7 +4,9 @@
 	import type { TranscriptLine } from '#lib/api/generated/TranscriptLine.ts';
 	import type { VideoSource } from '#lib/api/generated/VideoSource.ts';
 	import { session } from '#lib/session.svelte.ts';
-	import { clock, describeTranscript, languageName, languages } from '#lib/videos.ts';
+	import { clock, describeTranscript, languageName, languages } from '#lib/video/format.ts';
+	import VideoCuts from '#lib/video/VideoCuts.svelte';
+	import VideoNarrations from '#lib/video/VideoNarrations.svelte';
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();
@@ -105,6 +107,14 @@
 			};
 		});
 	}
+
+	/** Shows a line that was corrected in a cut as it is now, or not at all. */
+	function showCorrected(line: TranscriptLine, corrected: TranscriptLine | null) {
+		lines = lines.flatMap((shown) => {
+			const same = shown.from_ms === line.from_ms && shown.position === line.position;
+			return same ? (corrected ?? []) : shown;
+		});
+	}
 </script>
 
 {#if !organisation}
@@ -124,6 +134,23 @@
 				? `on ${video.worker}`
 				: 'on a computer whose worker was removed'}
 		</p>
+		<!-- The id from the address: video.id changes with every load, which would close open forms. -->
+		{#if video.transcript?.state.kind === 'finished'}
+			<VideoCuts
+				organisationId={organisation.id}
+				videoId={params.video}
+				durationMs={video.duration_ms}
+				wide={video.width * 16 > video.height * 9}
+				oncorrected={showCorrected}
+			/>
+		{/if}
+		<VideoNarrations
+			organisationId={organisation.id}
+			videoId={params.video}
+			durationMs={video.duration_ms}
+			wide={video.width * 16 > video.height * 9}
+			hasSound={video.has_sound}
+		/>
 		<section>
 			<h2>What is said</h2>
 			{#if video.transcript}
@@ -153,6 +180,9 @@
 						{video.transcript?.state.kind === 'finished' ? 'Transcribe again' : 'Transcribe'}
 					</button>
 				</form>
+				{#if video.transcript?.state.kind === 'finished'}
+					<p class="muted">Transcribing again starts over, and corrected words are lost.</p>
+				{/if}
 			{/if}
 			{#if video.transcript && video.transcript.done_ms > 0}
 				<form onsubmit={find} role="search">

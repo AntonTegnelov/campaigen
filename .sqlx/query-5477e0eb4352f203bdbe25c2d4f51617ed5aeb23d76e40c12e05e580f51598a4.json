@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update story_plans set status = 'finished' where story_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5477e0eb4352f203bdbe25c2d4f51617ed5aeb23d76e40c12e05e580f51598a4"
+}

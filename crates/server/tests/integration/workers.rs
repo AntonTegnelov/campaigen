@@ -9,6 +9,9 @@ use axum::http::StatusCode;
 use campaigen_worker::Worker;
 use campaigen_worker::library::Library;
 use campaigen_worker::server::Server;
+use campaigen_worker::shorts::FfmpegRenderer;
+use campaigen_worker::speak::SherpaSpeaker;
+use campaigen_worker::stills::FfmpegStills;
 use campaigen_worker::tools::Tools;
 use campaigen_worker::transcribe::WhisperCli;
 use campaigen_worker_api::{CLAIM_PATH, Tool, report_path};
@@ -140,8 +143,8 @@ async fn a_worker_is_asked_to_check_its_machine_and_its_answer_is_shown(db: PgPo
         .report(&studio.token, claim, json!({ "kind": "working" }))
         .await;
     let tools = json!([
-        { "name": "ffmpeg", "version": "ffmpeg version 7.1" },
-        { "name": "whisper.cpp", "version": null }
+        { "name": "ffmpeg", "version": "ffmpeg version 7.1", "optional": false },
+        { "name": "whisper.cpp", "version": null, "optional": false }
     ]);
     let outcome = json!({ "kind": "tools", "tools": tools });
     let done = json!({ "kind": "done", "outcome": outcome });
@@ -290,6 +293,7 @@ impl Tools for OneTool {
             vec![Tool {
                 name: "ffmpeg".to_owned(),
                 version: Some("ffmpeg version 7.1".to_owned()),
+                optional: false,
             }]
         })
     }
@@ -309,13 +313,27 @@ async fn the_worker_program_does_the_servers_job(db: PgPool) {
         .unwrap(),
         library: Library::new(&folder),
         tools: Box::new(OneTool),
+        stills: Box::new(FfmpegStills {
+            ffmpeg: "ffmpeg".into(),
+        }),
         transcriber: Box::new(WhisperCli {
             ffmpeg: "ffmpeg".into(),
             whisper: "whisper-cli".into(),
             model: None,
             voice_model: None,
-            scratch: folder,
+            scratch: folder.clone(),
         }),
+        speaker: Box::new(SherpaSpeaker {
+            ffmpeg: "ffmpeg".into(),
+            sherpa: "sherpa-onnx-offline-tts".into(),
+            voice: None,
+        }),
+        renderer: Box::new(FfmpegRenderer {
+            ffmpeg: "ffmpeg".into(),
+        }),
+        ffprobe: "ffprobe".into(),
+        films: folder.join("stories"),
+        scratch: folder,
     };
 
     let had_job = worker.work_once().await.unwrap();

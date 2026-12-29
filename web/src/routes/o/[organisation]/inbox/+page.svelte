@@ -30,6 +30,7 @@
 	import { channelLabel, describeAuthor, formatDateTime } from '#lib/contacts.ts';
 	import { formatMoney, targetKey } from '#lib/money.ts';
 	import AdBudgetCard from '#lib/money/AdBudgetCard.svelte';
+	import { platformNames } from '#lib/releases/platforms.ts';
 	import { formatDate } from '#lib/planning/timing.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import type { PageProps } from './$types';
@@ -206,6 +207,8 @@
 			attention.deliverables_due.length === 0 &&
 			attention.proposals.length === 0 &&
 			attention.ads_over_plan.length === 0 &&
+			attention.releases_due.length === 0 &&
+			attention.outdated_schedules.length === 0 &&
 			attention.not_contacted.length === 0}
 		<section class="attention" aria-label="Needs attention">
 			<h2>Needs attention</h2>
@@ -268,6 +271,35 @@
 						for {due.party_name}
 						<span class={due.overdue ? 'error' : 'muted'}
 							>{due.overdue ? 'was due' : 'is due'} {formatDate(due.due_on)}</span
+						>
+					</li>
+				{/each}
+				{#each attention.releases_due as due (due.release_id)}
+					<li>
+						<a
+							href={resolve('/o/[organisation]/campaigns/[campaign]', {
+								organisation: params.organisation,
+								campaign: due.campaign_id
+							})}>{due.title}</a
+						>
+						{due.overdue ? 'was to be' : 'is to be'} published on {platformNames[due.platform]}
+						<span class={due.overdue ? 'error' : 'muted'}
+							>{due.overdue ? formatDate(due.due_on) : 'today'}{due.at === null
+								? ''
+								: ` at ${due.at}`}</span
+						>
+					</li>
+				{/each}
+				{#each attention.outdated_schedules as outdated (outdated.campaign_id)}
+					<li>
+						<a
+							href={resolve('/o/[organisation]/campaigns/[campaign]', {
+								organisation: params.organisation,
+								campaign: outdated.campaign_id
+							})}>{outdated.campaign_name}</a
+						>
+						<span class="muted"
+							>got another first day, which puts releases on a weekend: look at its new schedule</span
 						>
 					</li>
 				{/each}

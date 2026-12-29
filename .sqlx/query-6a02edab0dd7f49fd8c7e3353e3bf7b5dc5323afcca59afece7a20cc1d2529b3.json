@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update deliverables\n         set evidence = case when evidence = '' then $2 else evidence || E'\\n' || $2 end\n         where id = $1 and char_length(evidence) + 1 + char_length($2) <= $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6a02edab0dd7f49fd8c7e3353e3bf7b5dc5323afcca59afece7a20cc1d2529b3"
+}

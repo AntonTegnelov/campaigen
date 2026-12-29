@@ -16,6 +16,7 @@ pub struct LibraryError {
 }
 
 /// The list, in a file in the worker's own folder.
+#[derive(Clone)]
 pub struct Library {
     folder: PathBuf,
     file: PathBuf,
@@ -59,13 +60,16 @@ impl Library {
         })
     }
 
-    /// Where a video is, if this computer has registered it.
+    /// Where a video is, if this computer has registered it. Waits while
+    /// another process changes the list: the server may ask for work on a
+    /// video before the process that adds it has written where it is.
     ///
     /// # Errors
     ///
-    /// When the list cannot be read.
+    /// When the list cannot be read, or its folder not written to.
     pub fn find(&self, source_id: Uuid) -> Result<Option<PathBuf>, LibraryError> {
-        Ok(self.read()?.videos.remove(&source_id).map(PathBuf::from))
+        let mut open = self.open()?;
+        Ok(open.listed.videos.remove(&source_id).map(PathBuf::from))
     }
 
     fn read(&self) -> Result<Listed, LibraryError> {
@@ -91,8 +95,37 @@ impl OpenLibrary<'_> {
     ///
     /// When the list cannot be written.
     pub fn remember(mut self, source_id: Uuid, path: &str) -> Result<(), LibraryError> {
-        let library = self.library;
         self.listed.videos.insert(source_id, path.to_owned());
+        self.write()
+    }
+
+    /// Forgets the videos in `folder` that are not among `known`, and returns
+    /// where they were.
+    ///
+    /// # Errors
+    ///
+    /// When the list cannot be written.
+    pub fn forget_others(
+        mut self,
+        folder: &Path,
+        known: &[Uuid],
+    ) -> Result<Vec<PathBuf>, LibraryError> {
+        let is_gone =
+            |id: &Uuid, path: &str| !known.contains(id) && Path::new(path).starts_with(folder);
+        let gone: Vec<PathBuf> = self
+            .listed
+            .videos
+            .iter()
+            .filter(|(id, path)| is_gone(id, path))
+            .map(|(_, path)| PathBuf::from(path))
+            .collect();
+        self.listed.videos.retain(|id, path| !is_gone(id, path));
+        self.write()?;
+        Ok(gone)
+    }
+
+    fn write(self) -> Result<(), LibraryError> {
+        let library = self.library;
         let text =
             serde_json::to_vec_pretty(&self.listed).map_err(|error| library.failed(&error))?;
         // Written beside its place and renamed into it, so a list cut short

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into story_plans (story_id, comment) values ($1, $2)\n         on conflict (story_id) do update\n         set status = 'waiting', failure = null, comment = excluded.comment, asked_at = now()\n         where story_plans.status <> 'waiting'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dc2dae1ea3b6d9072b50b9b3304eb75990368a5276b6d68d63556a00fa36c4ca"
+}

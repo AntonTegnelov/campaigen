@@ -3,6 +3,7 @@
 //! clip waiting for each stretch of a stream that counted; the server clips
 //! them from the past broadcast into the object store.
 
+pub mod checks;
 pub mod ytdlp;
 
 use std::future::Future;
@@ -17,7 +18,7 @@ use uuid::Uuid;
 
 use crate::contracts::ContractsError;
 use crate::discovery::sampling::VOD_DAYS;
-use crate::storage::{Object, ObjectStore, StoreError};
+use crate::storage::{Object, ObjectStore, Part, StoreError};
 
 /// A stretch of a stream, in seconds into its broadcast.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +66,8 @@ pub struct EvidenceClip {
     pub from_seconds: u32,
     pub to_seconds: u32,
     pub state: ClipState,
+    /// How it compares with the contract's terms, once a member asked.
+    pub check: Option<checks::ClipCheck>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -164,10 +167,12 @@ pub async fn of_contract(
     )
     .fetch_all(&mut *tx)
     .await?;
+    let mut checks = checks::of_contract(&mut tx, contract_id).await?;
     tx.commit().await?;
     Ok(rows
         .into_iter()
         .map(|row| EvidenceClip {
+            check: checks.remove(&row.id),
             id: row.id,
             deliverable_id: row.deliverable_id,
             stream_id: row.stream_id,
@@ -211,6 +216,7 @@ pub async fn open(
     store: &dyn ObjectStore,
     organisation_id: Uuid,
     clip_id: Uuid,
+    part: Part,
 ) -> Result<Object, OpenClipError> {
     let key = sqlx::query_scalar!(
         r#"select object_key as "object_key!" from evidence_clips
@@ -222,7 +228,7 @@ pub async fn open(
     .fetch_optional(db)
     .await?
     .ok_or(OpenClipError::NotFound)?;
-    Ok(store.get(&key).await?)
+    Ok(store.get(&key, part).await?)
 }
 
 /// What one round of clipping did.

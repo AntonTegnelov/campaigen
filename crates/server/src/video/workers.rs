@@ -80,6 +80,8 @@ pub struct ToolOnMachine {
     pub name: String,
     /// What it says about itself; null when it does not run there.
     pub version: Option<String>,
+    /// Whether only some work takes it.
+    pub optional: bool,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -148,6 +150,7 @@ pub async fn list(db: &PgPool, organisation_id: Uuid) -> Result<Vec<WorkerSummar
                             .map(|tool| ToolOnMachine {
                                 name: tool.name,
                                 version: tool.version,
+                                optional: tool.optional,
                             })
                             .collect(),
                     }

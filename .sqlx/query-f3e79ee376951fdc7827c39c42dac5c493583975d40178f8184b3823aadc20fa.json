@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from clip_readings where clip_id = $1 and finished_at is not null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f3e79ee376951fdc7827c39c42dac5c493583975d40178f8184b3823aadc20fa"
+}

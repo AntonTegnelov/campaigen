@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select m.id, m.source_id as video_id, m.from_ms, m.to_ms, m.what, m.worth, m.struck,\n                  f.at_ms as \"frame_at_ms?\"\n           from story_moments m\n           join story_videos v on v.story_id = m.story_id and v.source_id = m.source_id\n           left join lateral (select at_ms from source_frames\n                              where source_id = m.source_id\n                              order by abs(at_ms - (m.from_ms + m.to_ms) / 2), at_ms\n                              limit 1) f on true\n           where m.story_id = $1\n           order by v.position, m.from_ms, m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "story_moments",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "video_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "story_moments",
+            "name": "source_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "from_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "story_moments",
+            "name": "from_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "to_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "story_moments",
+            "name": "to_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "what",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "story_moments",
+            "name": "what"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "worth",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "story_moments",
+            "name": "worth"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "struck",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "story_moments",
+            "name": "struck"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "frame_at_ms?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "source_frames",
+            "name": "at_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e0233f6b923b5c86ee4135f11b03cf7010af5d41c599813cc25069cff8c7caf7"
+}

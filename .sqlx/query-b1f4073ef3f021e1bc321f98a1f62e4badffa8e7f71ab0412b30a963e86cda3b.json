@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update stories y set film_id = $2 from short_renders r\n         where r.id = $1 and y.id = r.story_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b1f4073ef3f021e1bc321f98a1f62e4badffa8e7f71ab0412b30a963e86cda3b"
+}

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select exists (select 1 from source_looks\n                          where source_id = $1 and finished_at is not null)\n                  or exists (select 1 from worker_jobs\n                             where source_id = $1 and work->>'kind' = 'look'\n                               and status in ('waiting', 'claimed')) as \"done!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "done!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3ced600e1d88a35136f64aa886cdd8c9999cb2a983c50be4eade820cf0bc3a43"
+}

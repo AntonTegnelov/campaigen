@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into story_videos (story_id, source_id, position)\n         select $1, id, place::integer - 1 from unnest($2::uuid[]) with ordinality as v (id, place)\n         on conflict (story_id, source_id) do update set position = excluded.position",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a036ee477ad56189807d4b8e437cc5a2d26bcd1b312fec7452006bc3cad6eba5"
+}

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into narrations\n             (organisation_id, source_id, title, from_ms, to_ms, script, from_story)\n         select $1, $2, $3, 0, $4, $5, true\n         where not exists (select 1 from narrations where source_id = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5326dcffe6cb8434e5cbcfd65b650974832290fecb8a5e01e39ba10b7f92e24a"
+}

@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select p.content as \"content: Json<PartContent>\", p.line, s.worker_id,\n                  s.content_hash as \"content_hash?\", s.has_sound as \"has_sound?\"\n           from story_parts p left join video_sources s on s.id = p.source_id\n           where p.story_id = $1 order by p.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "content: Json<PartContent>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "story_parts",
+            "name": "content"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "line",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "story_parts",
+            "name": "line"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "worker_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "worker_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "content_hash?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "content_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "has_sound?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "has_sound"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "c3de3f3c79f69c472706bf829cdc58dfddd2f14b698f4d7456065adb5057dbf2"
+}

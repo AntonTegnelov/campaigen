@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select offset_ms, script, language from narration_takes where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "offset_ms",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "narration_takes",
+            "name": "offset_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "script",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "narration_takes",
+            "name": "script"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "language",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "narration_takes",
+            "name": "language"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "66b7458cfb408b13686c9f8ecc6ba47625acdb33697ee0b847317d4f4aa3a5fd"
+}

@@ -19,6 +19,7 @@ use campaigen_server::channels::grant::{GrantKey, InvalidGrantKey, OAuthClient};
 use campaigen_server::channels::helix::{HelixProvider, TwitchEndpoints};
 use campaigen_server::channels::mail::{self, MailProvider, NoMailProvider};
 use campaigen_server::channels::twitch::{self, NoTwitchProvider, TwitchProvider};
+use campaigen_server::clips::checks::{self, ClipReviewer};
 use campaigen_server::clips::{self, ytdlp::YtDlp};
 use campaigen_server::discovery::helix::HelixDirectory;
 use campaigen_server::discovery::scanning;
@@ -26,6 +27,10 @@ use campaigen_server::discovery::youtube::{YOUTUBE_API, YouTubeDirectory};
 use campaigen_server::discovery::{NoStreamDirectory, StreamDirectory, sampling};
 use campaigen_server::storage::ObjectStore;
 use campaigen_server::storage::local::LocalDirectory;
+use campaigen_server::video::cuts::{self, CutFinder};
+use campaigen_server::video::moments::{self, FootageReader};
+use campaigen_server::video::plans::{self, StoryEditor};
+use campaigen_server::video::uploads;
 use clap::{Parser, Subcommand};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -75,8 +80,8 @@ struct ServeArgs {
     twitch_client_id: Option<String>,
     #[arg(long, env = "TWITCH_CLIENT_SECRET", hide_env_values = true)]
     twitch_client_secret: Option<String>,
-    /// The Claude API key of the planning agent. Without it, the daily
-    /// planning run makes tasks but drafts no messages.
+    /// The Claude API key. Without it, the daily planning run drafts no
+    /// messages, and no cuts are found in videos.
     #[arg(long, env = "ANTHROPIC_API_KEY", hide_env_values = true)]
     anthropic_api_key: Option<String>,
     /// The YouTube Data API key discovery searches YouTube with. Without
@@ -179,6 +184,8 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
     start_youtube_scanning(&db, &http, args.youtube_api_key.clone());
     let store: Arc<dyn ObjectStore> = Arc::new(LocalDirectory::new(args.object_dir.clone()));
     start_clipping(&db, &store, args.yt_dlp.clone());
+    let deleting = uploads::keep_deleting_dropped(db.clone(), Arc::clone(&store));
+    tokio::spawn(deleting);
     let ads = ad_platform(&db, &http, &args)?;
     let twitch: Arc<dyn TwitchProvider> = if let (Some(key), Some(id), Some(secret)) = (
         &args.grant_key,
@@ -229,10 +236,11 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         tracing::warn!("GRANT_KEY is not set: no mailbox can be connected");
         Arc::new(NoMailProvider)
     };
-    let agent = planning_agent(args.anthropic_api_key)?;
+    let agent = claude_agent(args.anthropic_api_key)?;
+    let has_language_model = start_reading_videos(&db, agent.as_ref());
     tokio::spawn(run::keep_planning_daily(
         db.clone(),
-        agent,
+        agent.map(|agent| agent as Arc<dyn PlanningAgent>),
         PLANNING_CHECK_PERIOD,
     ));
     let state = AppState {
@@ -242,6 +250,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         twitch,
         directory: directory.unwrap_or_else(|| Arc::new(NoStreamDirectory)),
         ads,
+        has_language_model,
         store,
         secure_cookies: args.public_url.scheme() == "https",
     };
@@ -329,8 +338,26 @@ fn start_clipping(db: &PgPool, store: &Arc<dyn ObjectStore>, yt_dlp: Option<Path
     }
 }
 
-/// The planning agent, when the server has a Claude API key.
-fn planning_agent(api_key: Option<String>) -> Result<Option<Arc<dyn PlanningAgent>>, CliError> {
+/// Finds the cuts, checks the clips, goes through the footage and plans the
+/// stories members ask for, when the server has a language model. Returns whether it does.
+fn start_reading_videos(db: &PgPool, agent: Option<&Arc<ClaudeAgent>>) -> bool {
+    let Some(agent) = agent else {
+        return false;
+    };
+    let finder: Arc<dyn CutFinder> = Arc::<ClaudeAgent>::clone(agent);
+    tokio::spawn(cuts::keep_searching(db.clone(), finder));
+    let reviewer: Arc<dyn ClipReviewer> = Arc::<ClaudeAgent>::clone(agent);
+    tokio::spawn(checks::keep_checking(db.clone(), reviewer));
+    let reader: Arc<dyn FootageReader> = Arc::<ClaudeAgent>::clone(agent);
+    tokio::spawn(moments::keep_searching(db.clone(), reader));
+    let editor: Arc<dyn StoryEditor> = Arc::<ClaudeAgent>::clone(agent);
+    tokio::spawn(plans::keep_planning(db.clone(), editor));
+    true
+}
+
+/// The language model that drafts messages, finds cuts and checks clips, when the server
+/// has a Claude API key.
+fn claude_agent(api_key: Option<String>) -> Result<Option<Arc<ClaudeAgent>>, CliError> {
     Ok(if let Some(key) = api_key {
         Some(Arc::new(ClaudeAgent::new(
             key,
@@ -338,7 +365,7 @@ fn planning_agent(api_key: Option<String>) -> Result<Option<Arc<dyn PlanningAgen
         )?))
     } else {
         tracing::warn!(
-            "ANTHROPIC_API_KEY is not set: the planning agent is off, and the daily planning run drafts no messages"
+            "ANTHROPIC_API_KEY is not set: the daily planning run drafts no messages, no cuts are found in videos, no clips are checked, and no stories are planned"
         );
         None
     })

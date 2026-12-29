@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select g.sound from narration_guides g join narrations n on n.id = g.narration_id\n         where n.organisation_id = $1 and n.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sound",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "narration_guides",
+            "name": "sound"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "67fbb9ca5d16ddf9ee5ab4689a7a21f641feafca34d9239b46a916b296c5c3c3"
+}

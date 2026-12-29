@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into clip_frames (clip_id, at_ms, jpeg) values ($1, $2, $3)\n         on conflict (clip_id, at_ms) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "372c1517d0e8f37267280731316ef3b80ac0faad72be9b3374e7b6c4d4e5398c"
+}

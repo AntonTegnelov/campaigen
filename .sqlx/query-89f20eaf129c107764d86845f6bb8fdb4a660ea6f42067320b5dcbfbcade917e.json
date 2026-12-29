@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update releases r set due_on = c.starts_on + (r.due_day - 1), due_day = null\n         from campaigns c\n         where c.organisation_id = $1 and c.id = $2 and r.campaign_id = c.id\n           and (r.pinned or r.link is not null) and r.due_day is not null\n           and c.starts_on is not null and c.starts_on is distinct from $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "89f20eaf129c107764d86845f6bb8fdb4a660ea6f42067320b5dcbfbcade917e"
+}

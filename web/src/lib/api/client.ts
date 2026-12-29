@@ -1,3 +1,9 @@
+import type { LineCorrection } from './generated/LineCorrection.ts';
+import type { TranscriptLine } from './generated/TranscriptLine.ts';
+import type { ShortAcceptance } from './generated/ShortAcceptance.ts';
+import type { Story } from './generated/Story';
+import type { StoryInput } from './generated/StoryInput';
+import type { ShortInput } from './generated/ShortInput.ts';
 import type { AddedWorker } from './generated/AddedWorker';
 import type { AdAccountSummary } from './generated/AdAccountSummary';
 import type { AdBudgetChange } from './generated/AdBudgetChange';
@@ -6,6 +12,10 @@ import type { AdCampaignLink } from './generated/AdCampaignLink';
 import type { AdCampaignSummary } from './generated/AdCampaignSummary';
 import type { Brand } from './generated/Brand';
 import type { BrandTimeline } from './generated/BrandTimeline';
+import type { ReleaseBoard } from './generated/ReleaseBoard';
+import type { ReleaseInput } from './generated/ReleaseInput';
+import type { Placement } from './generated/Placement';
+import type { ScheduleProposal } from './generated/ScheduleProposal';
 import type { BudgetLineInput } from './generated/BudgetLineInput';
 import type { BudgetOverview } from './generated/BudgetOverview';
 import type { BrandInput } from './generated/BrandInput';
@@ -19,6 +29,7 @@ import type { PastePreview } from './generated/PastePreview';
 import type { ContractBoard } from './generated/ContractBoard';
 import type { ContractStreams } from './generated/ContractStreams';
 import type { EvidenceClip } from './generated/EvidenceClip';
+import type { FindingDecision } from './generated/FindingDecision';
 import type { ContractInput } from './generated/ContractInput';
 import type { DeliverableInput } from './generated/DeliverableInput';
 import type { DiscoveryCriteria } from './generated/DiscoveryCriteria';
@@ -27,6 +38,18 @@ import type { Suggestions } from './generated/Suggestions';
 import type { YouTubeSuggestions } from './generated/YouTubeSuggestions';
 import type { TwitchCategory } from './generated/TwitchCategory';
 import type { GroupInput } from './generated/GroupInput';
+import type { GuideInput } from './generated/GuideInput';
+import type { FilmInput } from './generated/FilmInput';
+import type { Graphic } from './generated/Graphic';
+import type { PartInput } from './generated/PartInput';
+import type { PartOrder } from './generated/PartOrder';
+import type { PlanBoard } from './generated/PlanBoard';
+import type { PlanInput } from './generated/PlanInput';
+import type { MomentBoard } from './generated/MomentBoard';
+import type { MomentDecision } from './generated/MomentDecision';
+import type { NarratedInput } from './generated/NarratedInput';
+import type { Narration } from './generated/Narration';
+import type { NarrationInput } from './generated/NarrationInput';
 import type { LedgerEntryInput } from './generated/LedgerEntryInput';
 import type { TaskBoard } from './generated/TaskBoard';
 import type { TaskInput } from './generated/TaskInput';
@@ -56,6 +79,9 @@ import type { WorkerSummary } from './generated/WorkerSummary';
 import type { VideoSource } from './generated/VideoSource';
 import type { TranscriptInput } from './generated/TranscriptInput';
 import type { TranscriptPage } from './generated/TranscriptPage';
+import type { CutBoard } from './generated/CutBoard';
+import type { CutDecision } from './generated/CutDecision';
+import type { CutInput } from './generated/CutInput';
 
 export class ApiError extends Error {
 	constructor(
@@ -319,6 +345,80 @@ export function pinTask(
 	pinned: boolean
 ): Promise<BrandTimeline> {
 	return sendJson('PUT', organisationPath(organisationId, `/tasks/${id}/pinned`), { pinned });
+}
+
+export function moveRelease(
+	organisationId: string,
+	id: string,
+	on: string
+): Promise<BrandTimeline> {
+	return sendJson('PUT', organisationPath(organisationId, `/releases/${id}/due-on`), { on });
+}
+
+export function pinRelease(
+	organisationId: string,
+	id: string,
+	pinned: boolean
+): Promise<BrandTimeline> {
+	return sendJson('PUT', organisationPath(organisationId, `/releases/${id}/pinned`), { pinned });
+}
+
+export function getReleases(organisationId: string, campaignId: string): Promise<ReleaseBoard> {
+	return sendJson('GET', organisationPath(organisationId, `/campaigns/${campaignId}/releases`));
+}
+
+export function createRelease(
+	organisationId: string,
+	campaignId: string,
+	input: ReleaseInput
+): Promise<ReleaseBoard> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/campaigns/${campaignId}/releases`),
+		input
+	);
+}
+
+export function updateRelease(
+	organisationId: string,
+	id: string,
+	input: ReleaseInput
+): Promise<ReleaseBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/releases/${id}`), input);
+}
+
+export function proposeSchedule(
+	organisationId: string,
+	campaignId: string
+): Promise<ScheduleProposal> {
+	return sendJson(
+		'GET',
+		organisationPath(organisationId, `/campaigns/${campaignId}/schedule-proposal`)
+	);
+}
+
+/** Places releases as proposed. */
+export function takeSchedule(
+	organisationId: string,
+	campaignId: string,
+	placements: Placement[]
+): Promise<ReleaseBoard> {
+	return sendJson('POST', organisationPath(organisationId, `/campaigns/${campaignId}/schedule`), {
+		placements
+	});
+}
+
+/** Notes where a release was published, or with null that it was not. */
+export function publishRelease(
+	organisationId: string,
+	id: string,
+	link: string | null
+): Promise<ReleaseBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/releases/${id}/publication`), { link });
+}
+
+export function deleteRelease(organisationId: string, id: string): Promise<ReleaseBoard> {
+	return sendJson('DELETE', organisationPath(organisationId, `/releases/${id}`));
 }
 
 export function listParties(organisationId: string): Promise<Party[]> {
@@ -665,6 +765,29 @@ export function clipVideoUrl(organisationId: string, clipId: string): string {
 	return organisationPath(organisationId, `/clips/${clipId}`);
 }
 
+/** Has a kept clip checked against its contract's terms; returns the contract's clips. */
+export function checkClip(organisationId: string, clipId: string): Promise<EvidenceClip[]> {
+	return sendJson('POST', organisationPath(organisationId, `/clips/${clipId}/check`));
+}
+
+/** Confirms or dismisses what a check found; returns the contract's clips. */
+export function decideFinding(
+	organisationId: string,
+	findingId: string,
+	decision: FindingDecision
+): Promise<EvidenceClip[]> {
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/clip-findings/${findingId}/decision`),
+		decision
+	);
+}
+
+/** Where a frame of a clip that a finding points at is served. */
+export function clipFrameUrl(organisationId: string, clipId: string, atMs: number): string {
+	return organisationPath(organisationId, `/clips/${clipId}/frame?at=${String(atMs)}`);
+}
+
 /** The organisation's connected ad accounts, by name. */
 export function listAdAccounts(organisationId: string): Promise<AdAccountSummary[]> {
 	return sendJson('GET', organisationPath(organisationId, '/ad-accounts'));
@@ -783,4 +906,348 @@ export function readTranscript(
 		'GET',
 		organisationPath(organisationId, `/video-sources/${videoId}/transcript?${query}`)
 	);
+}
+
+/** The lines of the transcript that are said in a cut. */
+export function getCutLines(organisationId: string, cutId: string): Promise<TranscriptLine[]> {
+	return sendJson('GET', organisationPath(organisationId, `/video-cuts/${cutId}/lines`));
+}
+
+/** Corrects a line of a video's transcript; returns it, or null when it was left empty. */
+export function correctLine(
+	organisationId: string,
+	videoId: string,
+	correction: LineCorrection
+): Promise<TranscriptLine | null> {
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/video-sources/${videoId}/transcript/line`),
+		correction
+	);
+}
+
+/** The parts of a video proposed as shorts, and the search for them. */
+export function getCuts(organisationId: string, videoId: string): Promise<CutBoard> {
+	return sendJson('GET', organisationPath(organisationId, `/video-sources/${videoId}/cuts`));
+}
+
+/** Has the video's transcript read for parts that work as shorts. */
+export function searchCuts(organisationId: string, videoId: string): Promise<CutBoard> {
+	return sendJson('POST', organisationPath(organisationId, `/video-sources/${videoId}/cuts`));
+}
+
+/** Changes a cut's title and ends; returns the cuts of its video. */
+export function updateCut(
+	organisationId: string,
+	cutId: string,
+	input: CutInput
+): Promise<CutBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/video-cuts/${cutId}`), input);
+}
+
+/** Approves or declines a cut, or takes either back; returns the cuts of its video. */
+export function decideCut(
+	organisationId: string,
+	cutId: string,
+	decision: CutDecision
+): Promise<CutBoard> {
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/video-cuts/${cutId}/decision`),
+		decision
+	);
+}
+
+/** The narrations of a video, in the order they were added. */
+export function getNarrations(organisationId: string, videoId: string): Promise<Narration[]> {
+	return sendJson('GET', organisationPath(organisationId, `/video-sources/${videoId}/narrations`));
+}
+
+/** Adds a narration to a video; returns the video's narrations. */
+export function addNarration(
+	organisationId: string,
+	videoId: string,
+	input: NarrationInput
+): Promise<Narration[]> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/video-sources/${videoId}/narrations`),
+		input
+	);
+}
+
+/** Changes a narration; returns the video's narrations. */
+export function updateNarration(
+	organisationId: string,
+	narrationId: string,
+	input: NarrationInput
+): Promise<Narration[]> {
+	return sendJson('PUT', organisationPath(organisationId, `/narrations/${narrationId}`), input);
+}
+
+/** Has a narration's script read aloud; returns the video's narrations. */
+export function askForGuide(
+	organisationId: string,
+	narrationId: string,
+	input: GuideInput
+): Promise<Narration[]> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/narrations/${narrationId}/guide`),
+		input
+	);
+}
+
+/** Where a narration's script read aloud is served. */
+export function guideSoundUrl(organisationId: string, narrationId: string): string {
+	return organisationPath(organisationId, `/narrations/${narrationId}/guide`);
+}
+
+/** Has the part a narration is spoken over made small, to record against. */
+export function askForPreview(organisationId: string, narrationId: string): Promise<Narration[]> {
+	return sendJson('POST', organisationPath(organisationId, `/narrations/${narrationId}/preview`));
+}
+
+/** Where a narration's preview is served. */
+export function previewUrl(organisationId: string, previewId: string): string {
+	return organisationPath(organisationId, `/narration-previews/${previewId}`);
+}
+
+export interface RecordedTake {
+	sound: Blob;
+	/** How far into the sound the video started. */
+	offsetMs: number;
+	/** The lines that were shown to be said. */
+	script: string;
+}
+
+/** Saves a recording of a narration; returns the video's narrations. */
+export async function addTake(
+	organisationId: string,
+	narrationId: string,
+	take: RecordedTake
+): Promise<Narration[]> {
+	const form = new FormData();
+	form.append('script', take.script);
+	form.append('sound', take.sound);
+	const path = `/narrations/${narrationId}/takes?offset_ms=${String(take.offsetMs)}`;
+	const response = await send(organisationPath(organisationId, path), {
+		method: 'POST',
+		body: form
+	});
+	return (await response.json()) as Narration[];
+}
+
+/** Where a take is served. */
+export function takeUrl(organisationId: string, takeId: string): string {
+	return organisationPath(organisationId, `/narration-takes/${takeId}`);
+}
+
+/** Uses a take from now on; returns the video's narrations. */
+export function chooseTake(organisationId: string, takeId: string): Promise<Narration[]> {
+	return sendJson('PUT', organisationPath(organisationId, `/narration-takes/${takeId}/choice`));
+}
+
+/** Deletes a take; returns the video's narrations. */
+export function deleteTake(organisationId: string, takeId: string): Promise<Narration[]> {
+	return sendJson('DELETE', organisationPath(organisationId, `/narration-takes/${takeId}`));
+}
+
+/** Has the take that is used laid over its part of the video; returns the video's narrations. */
+export function makeNarratedVideo(
+	organisationId: string,
+	narrationId: string,
+	input: NarratedInput
+): Promise<Narration[]> {
+	return sendJson(
+		'POST',
+		organisationPath(organisationId, `/narrations/${narrationId}/video`),
+		input
+	);
+}
+
+/** Accepts a narrated video, or takes that back; returns the video's narrations. */
+export function acceptNarratedVideo(
+	organisationId: string,
+	id: string,
+	acceptance: ShortAcceptance
+): Promise<Narration[]> {
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/narrated-videos/${id}/acceptance`),
+		acceptance
+	);
+}
+
+/** The organisation's stories, latest first. */
+export function listStories(organisationId: string): Promise<Story[]> {
+	return sendJson('GET', organisationPath(organisationId, '/stories'));
+}
+
+/** Adds a story and has its videos gone through; returns the stories, that one first. */
+export function addStory(organisationId: string, input: StoryInput): Promise<Story[]> {
+	return sendJson('POST', organisationPath(organisationId, '/stories'), input);
+}
+
+export function updateStory(
+	organisationId: string,
+	storyId: string,
+	input: StoryInput
+): Promise<Story[]> {
+	return sendJson('PUT', organisationPath(organisationId, `/stories/${storyId}`), input);
+}
+
+export function deleteStory(organisationId: string, storyId: string): Promise<Story[]> {
+	return sendJson('DELETE', organisationPath(organisationId, `/stories/${storyId}`));
+}
+
+/** The moments noted in a story's footage. */
+export function getMoments(organisationId: string, storyId: string): Promise<MomentBoard> {
+	return sendJson('GET', organisationPath(organisationId, `/stories/${storyId}/moments`));
+}
+
+/** Has a story's footage gone through; returns its moments. */
+export function searchMoments(organisationId: string, storyId: string): Promise<MomentBoard> {
+	return sendJson('POST', organisationPath(organisationId, `/stories/${storyId}/moments`));
+}
+
+/** Strikes a moment out or takes that back; returns the story's moments. */
+export function decideMoment(
+	organisationId: string,
+	momentId: string,
+	decision: MomentDecision
+): Promise<MomentBoard> {
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/story-moments/${momentId}/decision`),
+		decision
+	);
+}
+
+/** A story's edit plan. */
+export function getPlan(organisationId: string, storyId: string): Promise<PlanBoard> {
+	return sendJson('GET', organisationPath(organisationId, `/stories/${storyId}/plan`));
+}
+
+/** Has a plan made, around the parts a member changed; returns the plan. */
+export function planStory(
+	organisationId: string,
+	storyId: string,
+	input: PlanInput
+): Promise<PlanBoard> {
+	return sendJson('POST', organisationPath(organisationId, `/stories/${storyId}/plan`), input);
+}
+
+/** Puts a story's parts in another order; returns its plan. */
+export function reorderParts(
+	organisationId: string,
+	storyId: string,
+	order: PartOrder
+): Promise<PlanBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/stories/${storyId}/plan/order`), order);
+}
+
+/** Adds a part at the end of a story; returns its plan. */
+export function addPart(
+	organisationId: string,
+	storyId: string,
+	input: PartInput
+): Promise<PlanBoard> {
+	return sendJson('POST', organisationPath(organisationId, `/stories/${storyId}/parts`), input);
+}
+
+/** Changes a part; returns its story's plan. */
+export function updatePart(
+	organisationId: string,
+	partId: string,
+	input: PartInput
+): Promise<PlanBoard> {
+	return sendJson('PUT', organisationPath(organisationId, `/story-parts/${partId}`), input);
+}
+
+/** Removes a part; returns its story's plan. */
+export function deletePart(organisationId: string, partId: string): Promise<PlanBoard> {
+	return sendJson('DELETE', organisationPath(organisationId, `/story-parts/${partId}`));
+}
+
+/** Has a story rendered from its plan; returns the plan. */
+export function renderFilm(
+	organisationId: string,
+	storyId: string,
+	input: FilmInput
+): Promise<PlanBoard> {
+	return sendJson('POST', organisationPath(organisationId, `/stories/${storyId}/film`), input);
+}
+
+/** Accepts a rendered story, or takes that back; returns its plan. */
+export function acceptFilm(
+	organisationId: string,
+	id: string,
+	acceptance: ShortAcceptance
+): Promise<PlanBoard> {
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/story-films/${id}/acceptance`),
+		acceptance
+	);
+}
+
+/** Where a graphic is served as it will look, or refused when it cannot be drawn. */
+export function graphicUrl(organisationId: string, graphic: Graphic): string {
+	return organisationPath(
+		organisationId,
+		`/graphic?of=${encodeURIComponent(JSON.stringify(graphic))}`
+	);
+}
+
+/** Where a frame of a video that was looked at is served. */
+export function videoFrameUrl(organisationId: string, videoId: string, atMs: number): string {
+	return organisationPath(organisationId, `/video-sources/${videoId}/frame?at=${String(atMs)}`);
+}
+
+/** Tries again what could not be done with a story's videos; returns the stories. */
+export function prepareStory(organisationId: string, storyId: string): Promise<Story[]> {
+	return sendJson('POST', organisationPath(organisationId, `/stories/${storyId}/preparation`));
+}
+
+/** Deletes a narration; returns the video's narrations. */
+export function deleteNarration(organisationId: string, narrationId: string): Promise<Narration[]> {
+	return sendJson('DELETE', organisationPath(organisationId, `/narrations/${narrationId}`));
+}
+
+/** Where a cut's still frame is served; the moment lets a browser keep it. */
+export function cutStillUrl(organisationId: string, cutId: string, atMs: number): string {
+	return organisationPath(organisationId, `/video-cuts/${cutId}/still?at=${String(atMs)}`);
+}
+
+/** Has the stills the video's cuts lack taken again; returns the cuts. */
+export function askForStills(organisationId: string, videoId: string): Promise<CutBoard> {
+	return sendJson('POST', organisationPath(organisationId, `/video-sources/${videoId}/stills`));
+}
+
+/** Has an approved cut rendered, in place of the short it has; returns the cuts of its video. */
+export function renderShort(
+	organisationId: string,
+	cutId: string,
+	input: ShortInput
+): Promise<CutBoard> {
+	return sendJson('POST', organisationPath(organisationId, `/video-cuts/${cutId}/short`), input);
+}
+
+/** Accepts a rendered short, or takes that back; returns the cuts of its video. */
+export function acceptShort(
+	organisationId: string,
+	shortId: string,
+	acceptance: ShortAcceptance
+): Promise<CutBoard> {
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/video-shorts/${shortId}/acceptance`),
+		acceptance
+	);
+}
+
+/** Where a rendered short's video is served. */
+export function shortUrl(organisationId: string, shortId: string): string {
+	return organisationPath(organisationId, `/video-shorts/${shortId}`);
 }

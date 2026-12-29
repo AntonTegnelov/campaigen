@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select format from narration_takes\n         where organisation_id = $1 and id = $2 and narration_id is not null",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "format",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "narration_takes",
+            "name": "format"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "12c212914f34db0af4d99bc5ba7b6628ad1c6b3604bc4ac67fd90b22e8599afc"
+}

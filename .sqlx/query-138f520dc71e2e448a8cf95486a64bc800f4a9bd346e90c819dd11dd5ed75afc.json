@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select exists (select 1 from equipped_workers where organisation_id = $1) as \"worker!\",\n                  exists (select 1 from worker_jobs\n                          where clip_id = $2 and status in ('waiting', 'claimed'))\n                  or exists (select 1 from clip_checks\n                             where clip_id = $2 and status = 'waiting') as \"working!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "worker!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "working!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "138f520dc71e2e448a8cf95486a64bc800f4a9bd346e90c819dd11dd5ed75afc"
+}

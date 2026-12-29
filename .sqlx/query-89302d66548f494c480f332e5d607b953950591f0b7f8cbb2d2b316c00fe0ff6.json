@@ -1,0 +1,114 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select y.id, y.title, y.account, y.length_ms,\n                  coalesce((select b.name from story_videos v\n                            join video_sources s on s.id = v.source_id\n                            join brands b on b.id = s.brand_id\n                            where v.story_id = y.id limit 1), '') as \"brand!\",\n                  n.source_id as \"source_id?\", n.name as \"name?\", n.read_ms as \"read_ms?\",\n                  n.until_ms as \"until_ms?\"\n           from story_searches q\n           join stories y on y.id = q.story_id\n           left join lateral (select v.source_id, s.name, v.read_ms,\n                                     least(v.read_ms + l.every_ms * $1, s.duration_ms) as until_ms\n                              from story_videos v\n                              join video_sources s on s.id = v.source_id\n                              join source_looks l\n                                on l.source_id = s.id and l.finished_at is not null\n                              left join transcripts t on t.source_id = s.id\n                              where v.story_id = y.id and v.read_ms < s.duration_ms\n                                and (not s.has_sound or t.finished_at is not null)\n                              order by v.position limit 1) n on true\n           where q.status = 'waiting'\n           order by q.asked_at limit 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "stories",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stories",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "account",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stories",
+            "name": "account"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "length_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "stories",
+            "name": "length_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "brand!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "source_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "story_videos",
+            "name": "source_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "read_ms?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "story_videos",
+            "name": "read_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "until_ms?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "89302d66548f494c480f332e5d607b953950591f0b7f8cbb2d2b316c00fe0ff6"
+}

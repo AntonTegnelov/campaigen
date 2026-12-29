@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select f.id, f.clip_id, f.term, f.verdict, f.why, f.status\n         from clip_findings f\n         join evidence_clips c on c.id = f.clip_id\n         join deliverables d on d.id = c.deliverable_id\n         where d.contract_id = $1\n         order by f.clip_id, f.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clip_findings",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "clip_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "clip_findings",
+            "name": "clip_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "term",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clip_findings",
+            "name": "term"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "verdict",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clip_findings",
+            "name": "verdict"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "why",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clip_findings",
+            "name": "why"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "clip_findings",
+            "name": "status"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2a20c296c43b2d6064ed4d0d42df1bbd91ff6f47b8f4efd80d539196b971fd9d"
+}

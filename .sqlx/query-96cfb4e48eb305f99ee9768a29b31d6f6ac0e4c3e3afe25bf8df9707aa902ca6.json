@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select y.id from stories y join story_parts p on p.story_id = y.id\n         where y.organisation_id = $1 and p.id = $2 for no key update of y",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "stories",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "96cfb4e48eb305f99ee9768a29b31d6f6ac0e4c3e3afe25bf8df9707aa902ca6"
+}

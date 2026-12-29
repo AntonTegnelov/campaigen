@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update campaigns set scheduled_at = now(), scheduled_start = starts_on\n         where organisation_id = $1 and id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "055dabd5218837dffeb18650358df21909ce52618644e4cca56a89b68b0215a3"
+}

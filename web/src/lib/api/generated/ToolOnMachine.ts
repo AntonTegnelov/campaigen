@@ -4,4 +4,8 @@ export type ToolOnMachine = { name: string,
 /**
  * What it says about itself; null when it does not run there.
  */
-version: string | null, };
+version: string | null, 
+/**
+ * Whether only some work takes it.
+ */
+optional: boolean, };

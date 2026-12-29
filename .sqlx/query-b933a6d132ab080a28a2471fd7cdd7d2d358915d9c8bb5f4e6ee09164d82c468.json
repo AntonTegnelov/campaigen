@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select exists (select 1 from story_moments m\n                          where m.story_id = y.id and not m.struck) as \"moments!\"\n           from stories y where y.organisation_id = $1 and y.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "moments!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b933a6d132ab080a28a2471fd7cdd7d2d358915d9c8bb5f4e6ee09164d82c468"
+}

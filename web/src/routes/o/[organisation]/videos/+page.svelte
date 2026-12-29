@@ -13,7 +13,8 @@
 	import { formatDateTime } from '#lib/contacts.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { nonBlank } from '#lib/text.ts';
-	import { clock, describeTranscript } from '#lib/videos.ts';
+	import { clock, describeTranscript } from '#lib/video/format.ts';
+	import Stories from '#lib/video/Stories.svelte';
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();
@@ -110,7 +111,11 @@
 	}
 
 	function forget(video: VideoSource) {
-		if (confirm(`Forget "${video.name}"? The file itself is not touched.`)) {
+		if (
+			confirm(
+				`Forget "${video.name}", with its transcript, shorts and narrations? The file itself is not touched.`
+			)
+		) {
 			void change(
 				(organisationId) => deleteVideoSource(organisationId, video.id),
 				(changed) => {
@@ -180,6 +185,9 @@
 		{/if}
 	</section>
 
+	{#if videos}
+		<Stories organisationId={organisation.id} {videos} />
+	{/if}
 	<section>
 		<h2>Workers</h2>
 		<p class="muted">
@@ -210,8 +218,11 @@ CAMPAIGEN_WORKER_TOKEN={added.token}</pre>
 								>
 								{#if worker.check?.status === 'done'}
 									{#each worker.check.tools as tool (tool.name)}
-										<div class={tool.version === null ? 'error' : 'muted'}>
-											{tool.name}: {tool.version ?? 'not found on that computer'}
+										<div class={tool.version === null && !tool.optional ? 'error' : 'muted'}>
+											{tool.name}: {tool.version ??
+												(tool.optional
+													? 'not found on that computer; only narrations need it'
+													: 'not found on that computer')}
 										</div>
 									{/each}
 								{:else if worker.check?.status === 'failed'}

@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select l.from_ms, l.position, l.to_ms, l.text\n         from video_cuts c\n         join transcript_lines l\n           on l.source_id = c.source_id and l.from_ms < c.to_ms and l.to_ms > c.from_ms\n         where c.organisation_id = $1 and c.id = $2\n         order by l.from_ms, l.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "from_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "transcript_lines",
+            "name": "from_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "position",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "transcript_lines",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "to_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "transcript_lines",
+            "name": "to_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transcript_lines",
+            "name": "text"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0707b650189dd307c83bef05c4588db1266d39288f7caaf565a62ee8d3f6d7af"
+}

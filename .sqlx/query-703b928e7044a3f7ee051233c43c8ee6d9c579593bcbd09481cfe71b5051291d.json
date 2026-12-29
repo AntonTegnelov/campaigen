@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select exists (select 1 from speaking_workers where organisation_id = $1) as \"voice!\",\n                  exists (select 1 from worker_jobs\n                          where narration_id = $2 and work->>'kind' = 'speak'\n                            and status in ('waiting', 'claimed'))\n                      as \"working!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "voice!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "working!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "703b928e7044a3f7ee051233c43c8ee6d9c579593bcbd09481cfe71b5051291d"
+}

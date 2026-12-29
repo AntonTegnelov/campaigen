@@ -8,17 +8,21 @@ pub mod campaigns;
 pub mod days;
 pub mod groups;
 pub mod phases;
+pub mod releases;
+pub mod schedule;
 pub mod tasks;
 pub mod timeline;
 
 use serde::Serialize;
 use sqlx::PgPool;
 use sqlx::error::ErrorKind;
+use time::Date;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::db::violates;
 use campaigns::Campaign;
+use days::{Days, PlanDate};
 use groups::Group;
 use phases::Phase;
 
@@ -44,10 +48,22 @@ pub enum PlanningError {
     /// A task was moved to another campaign while it was being moved in time.
     #[error("it changed while it was being moved")]
     ChangedMeanwhile,
-    #[error("a task due on a campaign day moves only to days 1 to 65535 of its campaign")]
+    #[error("what is due on a campaign day moves only to days 1 to 65535 of its campaign")]
     OutsideCampaignDays,
     #[error("the order must list each of the brand's duration-only campaigns once")]
     NotEveryLaneCampaignOnce,
+    #[error("choose an accepted video of the campaign's brand")]
+    NotAccepted,
+    #[error("the campaign releases that video on that platform already")]
+    ReleasedTwice,
+    #[error("give the campaign a length first")]
+    WithoutLength,
+    #[error("the campaign has no days left")]
+    CampaignOver,
+    #[error("it is published")]
+    Published,
+    #[error("a link starts with https://")]
+    InvalidLink,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -70,6 +86,14 @@ fn missing_reference_or_database(error: sqlx::Error) -> PlanningError {
     } else {
         PlanningError::Database(error)
     }
+}
+
+/// The number of the campaign day that falls on `on`, day 1 being
+/// `campaign_start`.
+fn campaign_day(campaign_start: Date, on: PlanDate) -> Result<Days, PlanningError> {
+    let day = (on.date() - campaign_start).whole_days() + 1;
+    let day = u16::try_from(day).map_err(|_| PlanningError::OutsideCampaignDays)?;
+    Days::new(day).ok_or(PlanningError::OutsideCampaignDays)
 }
 
 /// Whether `proposed` names every id of `current` exactly once.
@@ -105,6 +129,8 @@ pub async fn campaign_detail(
 
 #[cfg(test)]
 mod tests {
+    use time::macros::date;
+
     use super::*;
 
     #[test]
@@ -115,5 +141,28 @@ mod tests {
         assert!(!is_permutation(&[a, b], &[a]));
         assert!(!is_permutation(&[a, b], &[a, a]));
         assert!(!is_permutation(&[a, b], &[a, b, Uuid::new_v4()]));
+    }
+
+    #[test]
+    fn the_campaign_start_is_day_one() {
+        let start = date!(2027 - 03 - 01);
+
+        assert_eq!(
+            campaign_day(start, PlanDate::new(start).unwrap()).unwrap(),
+            Days::MIN
+        );
+        assert_eq!(
+            campaign_day(start, PlanDate::new(date!(2027 - 03 - 10)).unwrap()).unwrap(),
+            Days::new(10).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_day_before_the_campaign_start_is_no_campaign_day() {
+        let start = date!(2027 - 03 - 01);
+
+        let before = campaign_day(start, PlanDate::new(date!(2027 - 02 - 28)).unwrap());
+
+        assert!(matches!(before, Err(PlanningError::OutsideCampaignDays)));
     }
 }

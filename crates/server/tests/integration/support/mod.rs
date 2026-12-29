@@ -74,6 +74,8 @@ pub struct Providers {
     pub twitch: Arc<dyn TwitchProvider>,
     pub directory: Arc<dyn StreamDirectory>,
     pub ads: Arc<dyn AdPlatform>,
+    /// Whether a language model looks for cuts in videos.
+    pub has_language_model: bool,
     pub store: Arc<dyn ObjectStore>,
 }
 
@@ -84,6 +86,7 @@ impl Default for Providers {
             twitch: Arc::new(NoTwitchProvider),
             directory: Arc::new(NoStreamDirectory),
             ads: Arc::new(NoAdPlatform),
+            has_language_model: false,
             store: Arc::new(LocalDirectory::new(scratch_dir())),
         }
     }
@@ -135,6 +138,7 @@ impl TestApp {
             twitch: providers.twitch,
             directory: providers.directory,
             ads: providers.ads,
+            has_language_model: providers.has_language_model,
             store: providers.store,
             secure_cookies: true,
         };
@@ -260,6 +264,68 @@ impl Member {
             .header(header::AUTHORIZATION, format!("Bearer {token}"))
             .header(header::CONTENT_TYPE, "application/json")
             .body(body)
+            .unwrap();
+        answer(self.app.router.clone().oneshot(request).await.unwrap()).await
+    }
+
+    /// Asks for a part of a file; returns the status, the `Content-Range`
+    /// and what came.
+    pub async fn part_of(&self, uri: &str, range: &str) -> (StatusCode, String, String) {
+        let request = Request::get(uri)
+            .header(
+                header::COOKIE,
+                format!("campaigen_session={}", self.session),
+            )
+            .header(header::RANGE, range)
+            .body(Body::empty())
+            .unwrap();
+        let response = self.app.router.clone().oneshot(request).await.unwrap();
+        let of = response.headers()[header::CONTENT_RANGE]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, of, String::from_utf8_lossy(&body).into_owned())
+    }
+
+    /// Fetches a file with a worker's token.
+    pub async fn fetch_with_token(&self, token: &str, uri: &str) -> Response {
+        let request = Request::get(uri)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        answer(self.app.router.clone().oneshot(request).await.unwrap()).await
+    }
+
+    /// Uploads a file with a worker's token.
+    pub async fn upload_with_token(&self, token: &str, uri: &str, file: Vec<u8>) -> Response {
+        let request = Request::put(uri)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "video/mp4")
+            .body(Body::from(file))
+            .unwrap();
+        answer(self.app.router.clone().oneshot(request).await.unwrap()).await
+    }
+
+    /// Posts a form of fields as a browser sends them.
+    pub async fn submit(&self, uri: &str, fields: &[(&str, &[u8])]) -> Response {
+        let mut form = Vec::new();
+        for (name, value) in fields {
+            form.extend_from_slice(b"--edge\r\nContent-Disposition: form-data; name=\"");
+            form.extend_from_slice(name.as_bytes());
+            form.extend_from_slice(b"\"\r\n\r\n");
+            form.extend_from_slice(value);
+            form.extend_from_slice(b"\r\n");
+        }
+        form.extend_from_slice(b"--edge--\r\n");
+        let request = Request::post(uri)
+            .header(
+                header::COOKIE,
+                format!("campaigen_session={}", self.session),
+            )
+            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=edge")
+            .body(Body::from(form))
             .unwrap();
         answer(self.app.router.clone().oneshot(request).await.unwrap()).await
     }

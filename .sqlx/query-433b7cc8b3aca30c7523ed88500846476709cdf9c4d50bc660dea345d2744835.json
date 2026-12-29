@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select at_ms from clip_observations\n             where clip_id = $1 and position = any($2) order by at_ms, position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "at_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "clip_observations",
+            "name": "at_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4Array"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "433b7cc8b3aca30c7523ed88500846476709cdf9c4d50bc660dea345d2744835"
+}

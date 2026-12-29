@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select r.accepted_at is not null as \"accepted!\",\n                  exists (select 1 from worker_jobs j\n                          where j.work->>'kind' in ('render', 'narrate', 'render_story') and j.work->>'render_id' = r.id::text\n                            and j.status in ('waiting', 'claimed')) as \"working!\"\n           from short_renders r where r.cut_id = $1 or r.narration_id = $2 or r.story_id = $3\n           for update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "accepted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "working!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "64ae303c47e9a1481943da2b38a87197001b0343404eab2c117d420288181b8f"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select story_id from story_plans where status = 'waiting' order by asked_at limit 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "story_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "story_plans",
+            "name": "story_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b3c6d056545199c173c281e4f76eec6de05d2e4a7766b2d00ba65e90fc51c3cc"
+}

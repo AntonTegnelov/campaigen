@@ -9,6 +9,7 @@ The marketing ERP for Parabel Game Studio: campaign planning, budgets, influence
 ## Layout
 
 - `crates/server`: the Rust server (API, sign-in, the host for the web app). Migrations live in `crates/server/migrations`.
+- `crates/worker`: the program that edits video on a team member's own computer. `crates/worker-api` holds what it and the server say to each other, and `crates/graphics` draws the graphics of stories for both.
 - `web`: the SvelteKit web app, built to static files the server serves.
 - `.sqlx`: the query cache that lets the server build without a database. Regenerate it after changing a query.
 
@@ -49,7 +50,7 @@ campaigen-server serve --public-url http://localhost:8080 \
 
 Connecting a Gmail account to an organisation also needs, on the same OAuth client, the Gmail API enabled, the scopes `gmail.readonly` and `gmail.send`, and `<PUBLIC_URL>/mail/callback` as a second redirect URI, and the server needs `GRANT_KEY`, 32 random bytes in base64 (`openssl rand -base64 32`) that refresh tokens are sealed with. Without it the server runs, and connecting Gmail is unavailable.
 
-Videos are edited on a team member's own computer by `campaigen-worker`. It needs `ffmpeg` with `ffprobe` and the command line program of `whisper.cpp` there; `FFMPEG`, `FFPROBE` and `WHISPER_CLI` name them when they are not on the path. `WHISPER_MODEL` names the file of a [speech model for whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp), such as `ggml-large-v3-turbo.bin`; one whose name ends in `.en` hears only English. `WHISPER_VOICE_MODEL` names the file of the small [Silero model](https://huggingface.co/ggml-org/whisper-vad) that tells speech from silence. Add the worker on the Videos page, then run it with the settings the page shows:
+Videos are edited on a team member's own computer by `campaigen-worker`. It needs `ffmpeg` (built with libx264 and libass, as the usual packages are) with `ffprobe` and the command line program of `whisper.cpp` there (1.9.6 is tested; one without `--carry-initial-prompt` is too old); `FFMPEG`, `FFPROBE` and `WHISPER_CLI` name them when they are not on the path. `WHISPER_MODEL` names the file of a [speech model for whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp), such as `ggml-large-v3-turbo.bin`; one whose name ends in `.en` hears only English. `WHISPER_VOICE_MODEL` names the file of the small [Silero model](https://huggingface.co/ggml-org/whisper-vad) that tells speech from silence. For narrations it can also read scripts aloud, with the program `sherpa-onnx-offline-tts` of [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases) (2.0.4 is tested), which `SHERPA_TTS` names when it is not on the path, and the voice [Supertonic 3](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2), whose folder `GUIDE_VOICE` names; everything else works without them. Add the worker on the Videos page, then run it with the settings the page shows:
 
 ```sh
 CAMPAIGEN_SERVER=<PUBLIC_URL> CAMPAIGEN_WORKER_TOKEN=<token> cargo run --release -p campaigen-worker -- run
@@ -61,7 +62,7 @@ Connecting a Twitch account, which whispers to contacts are sent from, needs a T
 
 Discovery scans YouTube once a day for the search terms groups name, which needs `YOUTUBE_API_KEY`, an API key with the YouTube Data API v3 enabled in a Google Cloud project. Without it the server runs and YouTube is not scanned.
 
-The daily planning run drafts replies to contacts and first messages to leads with Claude, which needs `ANTHROPIC_API_KEY`, an API key from the Claude Console. Without it the server runs, the planning run makes its tasks, and no message is drafted.
+Claude drafts replies to contacts and first messages to leads in the daily planning run, finds moments for shorts in the videos, checks kept clips against contracts, and goes through the footage of stories and plans them. That needs `ANTHROPIC_API_KEY`, an API key from the Claude Console. Without it the server runs, the planning run makes its tasks, and the rest is unavailable.
 
 ## Logo
 

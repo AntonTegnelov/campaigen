@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select p.id, p.content as \"content: Json<PartContent>\", p.line, p.edited,\n                  f.at_ms as \"frame_at_ms?\"\n           from story_parts p\n           left join lateral (select at_ms from source_frames\n                              where source_id = p.source_id\n                              order by abs(at_ms - ((p.content->>'from_ms')::bigint\n                                                    + (p.content->>'to_ms')::bigint) / 2), at_ms\n                              limit 1) f on true\n           where p.story_id = $1 order by p.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "story_parts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "content: Json<PartContent>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "story_parts",
+            "name": "content"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "line",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "story_parts",
+            "name": "line"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "edited",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "story_parts",
+            "name": "edited"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "frame_at_ms?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "source_frames",
+            "name": "at_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "5b35ac734852bdb80790b0daaa848fb9dc3e73ce4bf5f8eee5aec433289cbee4"
+}

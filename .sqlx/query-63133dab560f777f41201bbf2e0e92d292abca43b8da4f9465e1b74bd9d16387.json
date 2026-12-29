@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update story_moments m set struck = $3 from stories y\n         where y.id = m.story_id and y.organisation_id = $1 and m.id = $2\n         returning m.story_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "story_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "story_moments",
+            "name": "story_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "63133dab560f777f41201bbf2e0e92d292abca43b8da4f9465e1b74bd9d16387"
+}

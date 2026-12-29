@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update releases r set pinned = $3 from campaigns c\n         where r.organisation_id = $1 and r.id = $2 and c.id = r.campaign_id\n         returning c.brand_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "brand_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "campaigns",
+            "name": "brand_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fabde8cec480d20d521795a7b86833495cf04234077541d9819ac4de68b15b75"
+}

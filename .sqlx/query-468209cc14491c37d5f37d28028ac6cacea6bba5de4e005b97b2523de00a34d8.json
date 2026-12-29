@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update video_cuts set title = $2, from_ms = $3, to_ms = $4\n         where id = $1 and status = 'proposed'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "468209cc14491c37d5f37d28028ac6cacea6bba5de4e005b97b2523de00a34d8"
+}

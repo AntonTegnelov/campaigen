@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from worker_jobs where narration_id = $1 and work->>'kind' = 'preview'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b8a52953a3c0703dbd47ac55a23a7c5a6bb4e070961a43947a6198dbadd49019"
+}

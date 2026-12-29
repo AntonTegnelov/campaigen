@@ -9,12 +9,17 @@ mod contracts;
 mod discovery;
 mod money;
 mod planning;
+mod releases;
+mod stories;
 mod tasks;
 mod timeline;
 mod videos;
 
+use axum::body::Body;
 use axum::extract::{FromRequest, FromRequestParts, RawPathParams, Request, State};
 use axum::http::request::Parts;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde::de::DeserializeOwned;
@@ -27,6 +32,7 @@ use crate::app::AppState;
 use crate::auth::CurrentSession;
 use crate::auth::session;
 use crate::error::AppError;
+use crate::storage::{Object, Part};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -46,10 +52,88 @@ pub fn router() -> Router<AppState> {
                 .merge(contracts::router())
                 .merge(discovery::router())
                 .merge(money::router())
+                .merge(releases::router())
+                .merge(stories::router())
                 .merge(tasks::router())
                 .merge(timeline::router())
                 .merge(videos::router()),
         )
+}
+
+/// The part of a file a request asks for in its `Range` header. Players ask
+/// for parts to jump in a video, and Safari plays none without.
+fn asked_part(headers: &HeaderMap) -> Part {
+    headers
+        .get(header::RANGE)
+        .and_then(|range| range.to_str().ok())
+        .and_then(part_in)
+        .unwrap_or(Part::Whole)
+}
+
+/// The part a `Range` header names. Several at once, and what is no range,
+/// may be answered with the whole file.
+fn part_in(range: &str) -> Option<Part> {
+    let (first, last) = range.strip_prefix("bytes=")?.split_once('-')?;
+    let (first, last) = (first.trim(), last.trim());
+    if first.is_empty() {
+        return last.parse().ok().map(Part::Last);
+    }
+    let first = first.parse().ok()?;
+    if last.is_empty() {
+        return Some(Part::From(first, None));
+    }
+    let last = last.parse().ok().filter(|last| first <= *last)?;
+    Some(Part::From(first, Some(last)))
+}
+
+/// An MP4 video, or the part of it that was asked for, as a response.
+fn mp4(video: Object, asked: Part) -> Response {
+    played("video/mp4", video, asked)
+}
+
+/// What a player plays, or the part of it that was asked for, as a response.
+fn played(content_type: &'static str, video: Object, asked: Part) -> Response {
+    let size = video.size_bytes;
+    let common = [
+        (header::CONTENT_TYPE, content_type),
+        (header::ACCEPT_RANGES, "bytes"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    ];
+    if asked != Part::Whole && video.length == 0 {
+        let range = [(header::CONTENT_RANGE, format!("bytes */{size}"))];
+        return (StatusCode::RANGE_NOT_SATISFIABLE, range).into_response();
+    }
+    let length = [(header::CONTENT_LENGTH, video.length.to_string())];
+    let body = Body::from_stream(tokio_util::io::ReaderStream::new(video.body));
+    if asked == Part::Whole {
+        return (common, length, body).into_response();
+    }
+    let last = video.from + video.length - 1;
+    let range = [(
+        header::CONTENT_RANGE,
+        format!("bytes {}-{last}/{size}", video.from),
+    )];
+    (StatusCode::PARTIAL_CONTENT, common, length, range, body).into_response()
+}
+
+/// The moment a picture is asked for from, in milliseconds.
+#[derive(Deserialize)]
+struct AtQuery {
+    at: i64,
+}
+
+/// A picture of a moment in a video as a response. That moment never
+/// changes, so a browser may keep it.
+fn jpeg(picture: Vec<u8>) -> Response {
+    let headers = [
+        (header::CONTENT_TYPE, "image/jpeg"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (
+            header::CACHE_CONTROL,
+            "private, max-age=31536000, immutable",
+        ),
+    ];
+    (headers, picture).into_response()
 }
 
 /// The organisation named in the request path, after checking that the
@@ -143,4 +227,25 @@ async fn switch_organisation(
 #[derive(Deserialize)]
 struct ItemPath {
     id: Uuid,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Part, part_in};
+
+    #[test]
+    fn a_range_is_read_as_players_write_it() {
+        for (range, part) in [
+            ("bytes=0-1", Some(Part::From(0, Some(1)))),
+            ("bytes=500-", Some(Part::From(500, None))),
+            ("bytes=-200", Some(Part::Last(200))),
+            ("bytes=0-1,5-6", None),
+            ("bytes=5-4", None),
+            ("bytes=-", None),
+            ("bytes=a-b", None),
+            ("lines=0-1", None),
+        ] {
+            assert_eq!(part_in(range), part, "{range}");
+        }
+    }
 }

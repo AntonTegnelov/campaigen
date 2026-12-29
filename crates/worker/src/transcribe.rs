@@ -3,12 +3,12 @@
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::process::Stdio;
-use std::time::Duration;
 
 use campaigen_worker_api::{MAX_WORD_CHARS, Word};
 use serde::Deserialize;
 use tokio::process::Command;
+
+use crate::programs::{ScratchFolder, kept_here, run, seconds};
 
 /// How long a video is transcribed at a time. Each stretch is sent when it
 /// is done, so an interruption costs at most one.
@@ -20,9 +20,6 @@ const SHORTEST_STRETCH_MS: u64 = 60 * 1000;
 /// How much is heard before and after a stretch, so words at its ends are
 /// heard whole.
 const OVERLAP_MS: u64 = 5 * 1000;
-
-/// How long one program may work on one stretch.
-const PROGRAM_TIMEOUT: Duration = Duration::from_hours(6);
 
 pub type HeardFuture<'a> = Pin<Box<dyn Future<Output = Result<Heard, String>> + Send + 'a>>;
 
@@ -44,13 +41,15 @@ pub struct Stretch {
 
 pub trait Transcriber: Send + Sync {
     /// What is said in a stretch of the video `file`, in the language with
-    /// the code `language`, or whichever it is for `auto`. The reason for a
-    /// failure goes to the server, so it names no place on this computer.
+    /// the code `language`, or whichever it is for `auto`. The name `brand`
+    /// is likely said in it. The reason for a failure goes to the server, so
+    /// it names no place on this computer.
     fn transcribe<'a>(
         &'a self,
         file: &'a Path,
         stretch: Stretch,
         language: &'a str,
+        brand: &'a str,
     ) -> HeardFuture<'a>;
 }
 
@@ -78,12 +77,15 @@ pub(crate) async fn hear_stretch(
     stretch: Stretch,
     duration_ms: u64,
     language: &str,
+    brand: &str,
 ) -> Result<Heard, String> {
     let around = Stretch {
         from_ms: stretch.from_ms.saturating_sub(OVERLAP_MS),
         to_ms: (stretch.to_ms + OVERLAP_MS).min(duration_ms),
     };
-    let heard = transcriber.transcribe(file, around, language).await?;
+    let heard = transcriber
+        .transcribe(file, around, language, brand)
+        .await?;
     let mut words: Vec<Word> = heard
         .words
         .into_iter()
@@ -149,6 +151,7 @@ impl Transcriber for WhisperCli {
         file: &'a Path,
         stretch: Stretch,
         language: &'a str,
+        brand: &'a str,
     ) -> HeardFuture<'a> {
         Box::pin(async move {
             let models = Models {
@@ -161,16 +164,10 @@ impl Transcriber for WhisperCli {
                      whisper.cpp and name its file in WHISPER_VOICE_MODEL.",
                 )?,
             };
-            let folder = self
-                .scratch
-                .join(format!("{}-{}", std::process::id(), stretch.from_ms));
-            std::fs::create_dir_all(&folder)
-                .map_err(|error| kept_here("the worker's folder cannot be written to", &error))?;
-            let heard = self.hear(file, stretch, language, &models, &folder).await;
-            if let Err(error) = std::fs::remove_dir_all(&folder) {
-                tracing::warn!(folder = %folder.display(), %error, "a scratch folder was left");
-            }
-            heard
+            let name = format!("{}-{}", std::process::id(), stretch.from_ms);
+            let folder = ScratchFolder::make(&self.scratch, &name)?;
+            self.hear(file, stretch, (language, brand), &models, folder.path())
+                .await
         })
     }
 }
@@ -185,7 +182,7 @@ impl WhisperCli {
         &self,
         file: &Path,
         stretch: Stretch,
-        language: &str,
+        (language, brand): (&str, &str),
         models: &Models<'_>,
         folder: &Path,
     ) -> Result<Heard, String> {
@@ -215,6 +212,8 @@ impl WhisperCli {
                 .args(["--vad", "-vm"])
                 .arg(models.voice)
                 .args(["-l", language, "-ml", "1", "-sow", "-sns", "-np", "-oj"])
+                // The name as something said before, all the way through.
+                .args(["--carry-initial-prompt", "--prompt", &format!("{brand}.")])
                 .arg("-of")
                 .arg(&output)
                 .arg("-f")
@@ -225,33 +224,6 @@ impl WhisperCli {
             .map_err(|error| kept_here("whisper.cpp wrote no result", &error))?;
         heard(&text, stretch.from_ms)
     }
-}
-
-/// Logs what went wrong in full on this computer, and returns what the
-/// server may know: programs and the system name files in their errors.
-fn kept_here(what: &str, detail: &dyn std::fmt::Display) -> String {
-    tracing::warn!(%detail, "{what}");
-    format!("On the worker's computer, {what}. Its log says why.")
-}
-
-fn seconds(ms: u64) -> String {
-    format!("{}.{:03}", ms / 1000, ms % 1000)
-}
-
-/// Runs a program to its end.
-async fn run(name: &str, command: &mut Command) -> Result<(), String> {
-    let running = command.stdin(Stdio::null()).kill_on_drop(true).output();
-    let output = match tokio::time::timeout(PROGRAM_TIMEOUT, running).await {
-        Ok(Ok(output)) => output,
-        Ok(Err(error)) => return Err(kept_here(&format!("{name} could not run"), &error)),
-        Err(late) => return Err(kept_here(&format!("{name} took too long"), &late)),
-    };
-    if output.status.success() {
-        return Ok(());
-    }
-    let said = String::from_utf8_lossy(&output.stderr);
-    let detail = format!("{}: {}", output.status, said.trim());
-    Err(kept_here(&format!("{name} failed"), &detail))
 }
 
 #[derive(Deserialize)]
@@ -329,6 +301,7 @@ mod tests {
             _file: &'a Path,
             stretch: Stretch,
             _language: &'a str,
+            _brand: &'a str,
         ) -> HeardFuture<'a> {
             Box::pin(async move {
                 let words = (stretch.from_ms / 1000..stretch.to_ms / 1000)
@@ -360,11 +333,11 @@ mod tests {
         };
         let file = Path::new("video.mp4");
 
-        let before = hear_stretch(&Ticking, file, first, 700_000, "en")
+        let before = hear_stretch(&Ticking, file, first, 700_000, "en", "Aeriasong")
             .await
             .unwrap()
             .words;
-        let after = hear_stretch(&Ticking, file, second, 700_000, "en")
+        let after = hear_stretch(&Ticking, file, second, 700_000, "en", "Aeriasong")
             .await
             .unwrap()
             .words;

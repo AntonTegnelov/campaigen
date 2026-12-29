@@ -11,16 +11,31 @@ use crate::channels::discord::PasteError;
 use crate::channels::drafts::DraftsError;
 use crate::channels::whispers::WhispersError;
 use crate::clips::OpenClipError;
+use crate::clips::checks::ChecksError;
 use crate::contacts::ContactsError;
 use crate::contracts::ContractsError;
 use crate::discovery::suggestions::LeadError;
 use crate::discovery::{DirectoryError, DiscoveryError};
 use crate::money::MoneyError;
 use crate::planning::PlanningError;
+use crate::storage::StoreError;
 use crate::verification::ConfirmError;
+use crate::video::corrections::CorrectionsError;
+use crate::video::cuts::CutsError;
+use crate::video::films::FilmsError;
+use crate::video::guides::GuidesError;
 use crate::video::jobs::ReportError;
+use crate::video::moments::MomentsError;
+use crate::video::narrations::NarrationsError;
+use crate::video::plans::PlansError;
+use crate::video::previews::PreviewsError;
+use crate::video::readings::{FetchError, ReadingsError};
+use crate::video::shorts::ShortsError;
 use crate::video::sources::SourcesError;
+use crate::video::stories::StoriesError;
+use crate::video::takes::TakesError;
 use crate::video::transcripts::TranscriptsError;
+use crate::video::uploads::ReceiveError;
 use crate::video::workers::WorkersError;
 
 /// Errors a request handler can end with. Internal details are logged here
@@ -43,7 +58,7 @@ pub enum AppError {
     #[error(transparent)]
     Database(#[from] sqlx::Error),
     #[error(transparent)]
-    Store(#[from] crate::storage::StoreError),
+    Store(#[from] StoreError),
 }
 
 impl IntoResponse for AppError {
@@ -86,12 +101,22 @@ impl From<PlanningError> for AppError {
                 Self::Conflict("A group with that name already exists in the campaign.")
             }
             PlanningError::Pinned => Self::Conflict("It is pinned; unpin it to move it."),
+            PlanningError::Published => {
+                Self::Conflict("It is published; take that back to change or move it.")
+            }
+            PlanningError::ReleasedTwice => {
+                Self::Conflict("The campaign releases that video on that platform already.")
+            }
             PlanningError::ChangedMeanwhile => {
                 Self::Conflict("It changed while you moved it. Try again.")
             }
             PlanningError::NotEveryPhaseOnce
             | PlanningError::CampaignDayWithoutCampaign
             | PlanningError::OutsideCampaignDays
+            | PlanningError::NotAccepted
+            | PlanningError::WithoutLength
+            | PlanningError::CampaignOver
+            | PlanningError::InvalidLink
             | PlanningError::NotEveryLaneCampaignOnce => Self::Invalid(error.to_string()),
             PlanningError::Database(error) => Self::Database(error),
         }
@@ -285,6 +310,25 @@ impl From<SourcesError> for AppError {
     }
 }
 
+impl From<CutsError> for AppError {
+    fn from(error: CutsError) -> Self {
+        match error {
+            CutsError::NotFound => Self::NotFound,
+            CutsError::NoTranscript | CutsError::NoFinder | CutsError::InvalidLength => {
+                Self::Invalid(error.to_string())
+            }
+            CutsError::AlreadyWorking => Self::Conflict("Cuts are being looked for already."),
+            CutsError::Decided => Self::Conflict(
+                "This was approved or declined meanwhile; take that back to change it.",
+            ),
+            CutsError::ShortAccepted => {
+                Self::Conflict("Its short was accepted; take that back first.")
+            }
+            CutsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
 impl From<TranscriptsError> for AppError {
     fn from(error: TranscriptsError) -> Self {
         match error {
@@ -296,6 +340,206 @@ impl From<TranscriptsError> for AppError {
                 Self::Conflict("This video is being transcribed already.")
             }
             TranscriptsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<ShortsError> for AppError {
+    fn from(error: ShortsError) -> Self {
+        match error {
+            ShortsError::NotFound => Self::NotFound,
+            ShortsError::InvalidCrop
+            | ShortsError::NoTranscript
+            | ShortsError::NoWorker
+            | ShortsError::NoTake => Self::Invalid(error.to_string()),
+            ShortsError::NotApproved => {
+                Self::Conflict("Only an approved moment is rendered; it was taken back meanwhile.")
+            }
+            ShortsError::Planned => {
+                Self::Conflict("A campaign releases this video; take the release out first.")
+            }
+            ShortsError::AlreadyWorking => Self::Conflict("The short is being rendered already."),
+            ShortsError::Accepted => {
+                Self::Conflict("The short was accepted; take that back to render another.")
+            }
+            ShortsError::Store(error) => Self::Store(error),
+            ShortsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<ReceiveError> for AppError {
+    fn from(error: ReceiveError) -> Self {
+        match error {
+            ReceiveError::NotAnMp4 | ReceiveError::UnknownFormat | ReceiveError::TooLarge => {
+                Self::Invalid(error.to_string())
+            }
+            // Of use to nobody but a worker that is still there to try again.
+            ReceiveError::BrokenOff(_) => Self::Unavailable(error.to_string()),
+            ReceiveError::Claim(error) => error.into(),
+            ReceiveError::Store(error) => Self::Store(error),
+            ReceiveError::File(error) => Self::Store(StoreError(error)),
+            ReceiveError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<GuidesError> for AppError {
+    fn from(error: GuidesError) -> Self {
+        match error {
+            GuidesError::NotFound => Self::NotFound,
+            GuidesError::NoLanguage | GuidesError::TooLong | GuidesError::NoVoice => {
+                Self::Invalid(error.to_string())
+            }
+            GuidesError::AlreadyWorking => Self::Conflict("The script is being read already."),
+            GuidesError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<PreviewsError> for AppError {
+    fn from(error: PreviewsError) -> Self {
+        match error {
+            PreviewsError::NotFound => Self::NotFound,
+            PreviewsError::NoWorker => Self::Invalid(error.to_string()),
+            PreviewsError::AlreadyWorking => Self::Conflict("The picture is being made already."),
+            PreviewsError::Store(error) => Self::Store(error),
+            PreviewsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<TakesError> for AppError {
+    fn from(error: TakesError) -> Self {
+        match error {
+            TakesError::NotFound => Self::NotFound,
+            TakesError::InUse => Self::Conflict("A video is being made of this take."),
+            TakesError::InvalidOffset | TakesError::Incomplete => Self::Invalid(error.to_string()),
+            TakesError::Receive(error) => error.into(),
+            TakesError::Store(error) => Self::Store(error),
+            TakesError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<MomentsError> for AppError {
+    fn from(error: MomentsError) -> Self {
+        match error {
+            MomentsError::NotFound => Self::NotFound,
+            MomentsError::NoReader | MomentsError::NotReady => Self::Invalid(error.to_string()),
+            MomentsError::AlreadyWorking => {
+                Self::Conflict("The footage is being gone through already.")
+            }
+            MomentsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<FilmsError> for AppError {
+    fn from(error: FilmsError) -> Self {
+        match error {
+            FilmsError::NotFound => Self::NotFound,
+            FilmsError::InvalidLength | FilmsError::NoWorker | FilmsError::NoVideos => {
+                Self::Invalid(error.to_string())
+            }
+            FilmsError::Render(ShortsError::AlreadyWorking) => {
+                Self::Conflict("The story is being rendered already.")
+            }
+            FilmsError::Render(ShortsError::Accepted) => {
+                Self::Conflict("The film was accepted; take that back to render another.")
+            }
+            FilmsError::Render(error) => error.into(),
+            FilmsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<PlansError> for AppError {
+    fn from(error: PlansError) -> Self {
+        match error {
+            PlansError::NotFound => Self::NotFound,
+            PlansError::NoEditor
+            | PlansError::NoMoments
+            | PlansError::InvalidFootage
+            | PlansError::InvalidGraphic
+            | PlansError::UnknownLetter(_)
+            | PlansError::InvalidLine
+            | PlansError::TooManyParts => Self::Invalid(error.to_string()),
+            PlansError::AlreadyWorking => Self::Conflict("A plan is being made already."),
+            PlansError::OtherParts => {
+                Self::Conflict("The parts changed meanwhile. Look at them again.")
+            }
+            PlansError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<StoriesError> for AppError {
+    fn from(error: StoriesError) -> Self {
+        match error {
+            StoriesError::NotFound => Self::NotFound,
+            StoriesError::InvalidLength | StoriesError::InvalidVideos => {
+                Self::Invalid(error.to_string())
+            }
+            StoriesError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<NarrationsError> for AppError {
+    fn from(error: NarrationsError) -> Self {
+        match error {
+            NarrationsError::NotFound => Self::NotFound,
+            NarrationsError::InvalidPart => Self::Invalid(error.to_string()),
+            NarrationsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<ReadingsError> for AppError {
+    fn from(error: ReadingsError) -> Self {
+        match error {
+            ReadingsError::NotFound => Self::NotFound,
+            ReadingsError::NoWorker => Self::Invalid(error.to_string()),
+            ReadingsError::AlreadyWorking => Self::Conflict("The clip is being checked already."),
+            ReadingsError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<ChecksError> for AppError {
+    fn from(error: ChecksError) -> Self {
+        match error {
+            ChecksError::NotFound => Self::NotFound,
+            ChecksError::NoReviewer | ChecksError::EvidenceFull => Self::Invalid(error.to_string()),
+            ChecksError::Confirmed => {
+                Self::Conflict("It is in the deliverable's evidence already; edit it there.")
+            }
+            ChecksError::Reading(error) => error.into(),
+            ChecksError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<FetchError> for AppError {
+    fn from(error: FetchError) -> Self {
+        match error {
+            FetchError::Claim(error) => error.into(),
+            FetchError::Store(error) => Self::Store(error),
+            FetchError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<CorrectionsError> for AppError {
+    fn from(error: CorrectionsError) -> Self {
+        match error {
+            CorrectionsError::NotFound => Self::NotFound,
+            CorrectionsError::Changed => Self::Conflict(
+                "A line changed meanwhile. Close this and open it again to see how it reads now.",
+            ),
+            CorrectionsError::TooLong => Self::Invalid(error.to_string()),
+            CorrectionsError::Database(error) => Self::Database(error),
         }
     }
 }

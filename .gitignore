@@ -1,2 +1,5 @@
 /target/
 /.env
+
+# The default OBJECT_DIR: kept clips and rendered shorts.
+/objects/

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select duration_ms from video_sources where organisation_id = $1 and id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "duration_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "video_sources",
+            "name": "duration_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "041cc2c90e4d3a5421c8e49753aec566e311922002562d88c3c11d95efc2ad25"
+}

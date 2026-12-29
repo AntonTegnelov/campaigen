@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select w as \"word!: Json<Word>\"\n           from transcript_lines l, jsonb_array_elements(l.words) with ordinality as said (w, i)\n           where l.source_id = $1 and l.from_ms < $3 and l.to_ms > $2\n             and ((w->>'from_ms')::bigint + (w->>'to_ms')::bigint) / 2 between $2 and $3\n           order by (w->>'from_ms')::bigint, i",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "word!: Json<Word>",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "068999ae949e99139459b302f26b0210e04fc9ab5b9da24b244c76c54e335bdb"
+}

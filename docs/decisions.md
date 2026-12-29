@@ -2,6 +2,16 @@
 
 Choices taken during runs (see [run.md](run.md)), newest first. Each says what was chosen and why, so a later run does not reopen it without new evidence.
 
+## Stories: graphics are templates drawn as SVG by our own code
+
+The graphics that explain a concept in a story are chosen from a few templates, which Claude only fills with words and numbers. They are drawn as SVG by a Rust crate the server and the worker share, which turns them into pictures with `resvg` (Apache-2.0 or MIT, a library, so nothing more is installed on an editor's computer) and a font of its own. The page shows a picture from the same crate, not the SVG, which a browser would draw with other fonts. So what a member approves is what is rendered.
+
+Letting Claude write free graphics, as HTML or as code for an animation library, would allow more kinds, but every one would have to be looked at for text that runs over its edge, wrong proportions and invented numbers, it would run code a model wrote on a member's computer, and it needs a browser or Python there. Generated pictures and video were ruled out: they cost per second, look like what they are beside hand-drawn art, and cannot be trusted with a number. A story that needs a graphic no template has is a reason to add a template.
+
+## Narration: the guide voice runs on the worker's computer, with sherpa-onnx and Supertonic
+
+The guide voice only times the script and is never in a finished video, so it has to be clear, not beautiful, and a paid voice service would add an account and a cost for nothing a viewer hears. `sherpa-onnx` comes as a finished program for Windows and Linux and runs without a graphics card. Its voice is the Supertonic 3 model it offers (MIT, 139 MB in one folder), which speaks Swedish and English among 31 languages; both were tried, at about half the length of the speech on two busy cores. The voices made for Piper are no longer read by the program since its version 2, which leaves out the part that turned letters into their sounds, and Piper itself is installed as a Python package, which is more to set up on an editor's computer. When each word is said comes from `whisper.cpp`, which the worker has already, so the voice can be swapped for one that tells no times.
+
 ## YouTube discovery: recent videos found by search terms, scanned once a day
 
 YouTube cannot be sampled the way Twitch is. Its Data API files no video under a game, so a group names search terms (usually the game's name) instead of categories, and search has its own quota of 100 calls a day, each page of results one call, so the live streams cannot be listed every quarter of an hour. Most creators who would cover a game on YouTube upload videos rather than stream, so a group's YouTube criteria judge channels by the average views of their recent videos instead of by live viewers. Once a day the server searches each term for the week's most viewed videos, within a budget of search pages that leaves room in the quota, and then refreshes the channels found in the last 28 days: their name, handle and subscribers, and the views of their latest uploads, which cost one unit per 50 channels or videos from the 10,000 a day the other calls share. The API key goes in the `x-goog-api-key` header, which keeps it out of URLs and logs. A separate `VideoDirectory` trait stands beside `StreamDirectory`, since the two platforms answer different questions. The adapter is tested against a fake YouTube on localhost answering in the documented shapes; nothing was captured from the live API, as there is no key yet (question 7 of [questions.md](questions.md)).
@@ -59,3 +69,20 @@ Google has no Rust client library for the Google Ads API, and its gRPC interface
 An account reached through a manager account can only be read when the request names that manager, so the manager's id is kept inside the grant, which only the adapter reads. Every account carries its own copy of the sealed refresh token, so accounts connected by different members never depend on one another.
 
 The adapter is tested against a fake Google Ads API on localhost that answers in the documented shapes; nothing was captured from the live API (question 9 of [questions.md](questions.md)). The documentation does not show whether a refused REST request puts its status in an `error` envelope, as other Google APIs do, so both are read. That is the first thing to check in the live run.
+
+## Releases: published by the member, at the time on their own clock
+
+Publishing through the platforms' own interfaces needs an app review at each of them (YouTube locks uploads from unreviewed apps to private, and TikTok's direct posting has the same rule), and the vision asks for a schedule, not for uploads. So a release tells the member what to publish and when, gives them the file and the text to copy, and keeps the link.
+
+The time of a release is a wall-clock time without a time zone, read as the time where the members are. A campaign without a date has days but no dates, so an instant cannot be kept, and the studio's members share one zone. A studio spread over several would need a zone on the organisation.
+
+## Release schedule: fixed rules, not a language model
+
+The schedule is worked out by rules, so the same releases always give the same schedule, a member can see why each is where it is, and it costs nothing to ask again. The rules lean on what published studies agree on, and stay simple where they do not:
+
+- **One a day on a platform, evenly spread.** In [Buffer's study of 11 million TikTok posts](https://buffer.com/resources/how-often-should-you-post-on-tiktok/) accounts posting 2 to 5 times a week got up to 17% more views per post than those posting once, 6 to 10 times 29%, and 11 or more 34%: more posts help, by less and less. A second and third a day are therefore used only when the campaign is too short, and there is no fourth.
+- **The strongest open and close.** A member marks them, since Campaigen has no numbers to tell by. The opening earns the campaign its first viewers and the close is what it ends on. This is a judgement, not a finding.
+- **Hours.** The studies disagree: [Buffer](https://buffer.com/library/best-time-to-post-on-youtube/) has 16:00 on weekdays as the best hour for YouTube, while [Iconosquare](https://www.iconosquare.com/blog/best-time-to-post-on-youtube) has weekend evenings and finds differences of a few percent. So each platform has one first hour, taken from Buffer for YouTube (16:00) and Instagram ([18:00, 12:00 and 9:00](https://buffer.com/library/best-time-to-post-on-instagram)) and from [Sprout Social](https://sproutsocial.com/insights/best-times-to-post-on-social-media/) for X (14:00 and 17:00). No study was found for TikTok's hours; 17:00 is a guess.
+- **Weekends.** Sprout Social's best days are Monday to Thursday for Instagram and X. Their releases move to a weekday when one is near and free.
+
+The hours are read on the members' clock like every release's. Once releases have view counts of their own, those should replace the studies.

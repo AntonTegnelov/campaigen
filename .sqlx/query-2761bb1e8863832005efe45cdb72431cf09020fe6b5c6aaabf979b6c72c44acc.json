@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update story_parts set content = $2, source_id = $3, line = $4, edited = true\n         where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2761bb1e8863832005efe45cdb72431cf09020fe6b5c6aaabf979b6c72c44acc"
+}

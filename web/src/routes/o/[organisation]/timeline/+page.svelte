@@ -3,15 +3,18 @@
 		getTimeline,
 		listBrands,
 		moveCampaign,
+		moveRelease,
 		moveTask,
 		orderLane,
 		pinCampaign,
+		pinRelease,
 		pinTask
 	} from '#lib/api/client.ts';
 	import type { Brand } from '#lib/api/generated/Brand.ts';
 	import type { BrandTimeline } from '#lib/api/generated/BrandTimeline.ts';
 	import type { Campaign } from '#lib/api/generated/Campaign.ts';
 	import type { Task } from '#lib/api/generated/Task.ts';
+	import { platformNames } from '#lib/releases/platforms.ts';
 	import { addDays, dayNumber, dragByDays, isoDate, today } from '#lib/planning/calendar.ts';
 	import { describeTiming, formatDate } from '#lib/planning/timing.ts';
 	import { session } from '#lib/session.svelte.ts';
@@ -126,48 +129,104 @@
 		return { first, last };
 	}
 
-	const tasksOnCalendar = $derived(timeline?.tasks.filter((task) => task.due_on !== null) ?? []);
-	const tasksOffCalendar = $derived(timeline?.tasks.filter((task) => task.due_on === null) ?? []);
-	const brandTasks = $derived(tasksOnCalendar.filter((task) => task.attachment.kind === 'brand'));
+	type Change = (organisationId: string) => Promise<BrandTimeline>;
 
-	/** Campaigns off the calendar that still have tasks due on a date. */
-	const undatedCampaignsWithDatedTasks = $derived(
+	/** A task or release on the calendar. */
+	interface Chip {
+		id: string;
+		kind: 'task' | 'release';
+		campaignId: string | null;
+		title: string;
+		label: string;
+		on: string;
+		pinned: boolean;
+		done: boolean;
+		/** Whether it can be moved once it is not pinned. */
+		movable: boolean;
+		move: (on: string) => Change;
+		pin: (pinned: boolean) => Change;
+	}
+
+	const chips: Chip[] = $derived([
+		...(timeline?.tasks ?? []).flatMap((task): Chip[] =>
+			task.due_on === null
+				? []
+				: [
+						{
+							id: task.id,
+							kind: 'task',
+							campaignId: task.attachment.kind === 'campaign' ? task.attachment.campaign_id : null,
+							title: task.title,
+							label: taskLabel(task),
+							on: task.due_on,
+							pinned: task.pinned,
+							done: task.done,
+							movable: true,
+							move: (on) => (organisationId) => moveTask(organisationId, task.id, on),
+							pin: (pinned) => (organisationId) => pinTask(organisationId, task.id, pinned)
+						}
+					]
+		),
+		...(timeline?.releases ?? []).flatMap((release): Chip[] => {
+			if (release.due_on === null) {
+				return [];
+			}
+			const title = `${platformNames[release.platform]}: ${release.title}`;
+			const time = release.at === null ? '' : `${release.at} `;
+			return [
+				{
+					id: release.id,
+					kind: 'release',
+					campaignId: release.campaign_id,
+					title,
+					label: `${time}${title}${release.link === null ? '' : ' (published)'}`,
+					on: release.due_on,
+					pinned: release.pinned,
+					done: release.link !== null,
+					movable: release.link === null,
+					move: (on) => (organisationId) => moveRelease(organisationId, release.id, on),
+					pin: (pinned) => (organisationId) => pinRelease(organisationId, release.id, pinned)
+				}
+			];
+		})
+	]);
+	const tasksOffCalendar = $derived(timeline?.tasks.filter((task) => task.due_on === null) ?? []);
+	const brandChips = $derived(chips.filter((chip) => chip.campaignId === null));
+
+	/** Campaigns off the calendar that still have something due on a date. */
+	const undatedCampaignsWithChips = $derived(
 		[...(timeline?.lane ?? []), ...(timeline?.undated ?? [])]
-			.map((entry) => ({ campaign: entry.campaign, tasks: campaignTasks(entry.campaign.id) }))
-			.filter((row) => row.tasks.length > 0)
+			.map((entry) => ({ campaign: entry.campaign, chips: campaignChips(entry.campaign.id) }))
+			.filter((row) => row.chips.length > 0)
 	);
 
 	/**
-	 * Days a task chip covers on the grid, estimated from its title (chips
-	 * are at most 16rem wide, plus the pin button).
+	 * Days a chip covers on the grid, estimated from its label (chips are at
+	 * most 16rem wide, plus the pin button).
 	 */
-	function chipDays(task: Task): number {
-		const chipWidth = Math.min(256, taskLabel(task).length * 7.5 + 16) + 48;
+	function chipDays(chip: Chip): number {
+		const chipWidth = Math.min(256, chip.label.length * 7.5 + 16) + 48;
 		return Math.ceil(chipWidth / DAY_WIDTH);
 	}
 
-	/** Puts tasks on as few rows as possible without chips covering each other. */
-	function stack(tasks: Task[]): Task[][] {
-		const placed = tasks
-			.flatMap((task) => (task.due_on === null ? [] : [{ task, day: dayNumber(task.due_on) }]))
-			.sort((a, b) => a.day - b.day);
-		const rows: { tasks: Task[]; freeFrom: number }[] = [];
-		for (const { task, day } of placed) {
+	/** Puts chips on as few rows as possible without them covering each other. */
+	function stack(placed: Chip[]): Chip[][] {
+		const rows: { chips: Chip[]; freeFrom: number }[] = [];
+		for (const chip of placed.toSorted((a, b) => dayNumber(a.on) - dayNumber(b.on))) {
+			const day = dayNumber(chip.on);
 			const row = rows.find((candidate) => candidate.freeFrom <= day);
 			if (row) {
-				row.tasks.push(task);
-				row.freeFrom = day + chipDays(task);
+				row.chips.push(chip);
+				row.freeFrom = day + chipDays(chip);
 			} else {
-				rows.push({ tasks: [task], freeFrom: day + chipDays(task) });
+				rows.push({ chips: [chip], freeFrom: day + chipDays(chip) });
 			}
 		}
-		return rows.map((row) => row.tasks);
+		return rows.map((row) => row.chips);
 	}
 
-	function campaignTasks(campaignId: string): Task[] {
-		return tasksOnCalendar.filter(
-			(task) => task.attachment.kind === 'campaign' && task.attachment.campaign_id === campaignId
-		);
+	function campaignChips(campaignId: string): Chip[] {
+		return chips.filter((chip) => chip.campaignId === campaignId);
 	}
 
 	/** The first and last day shown, covering everything on the calendar. */
@@ -187,11 +246,7 @@
 				}
 			}
 		}
-		for (const task of tasksOnCalendar) {
-			if (task.due_on !== null) {
-				days.push(dayNumber(task.due_on));
-			}
-		}
+		days.push(...chips.map((chip) => dayNumber(chip.on)));
 		const todayNumber = today();
 		const first = (days.length > 0 ? Math.min(...days) : todayNumber) - MARGIN_DAYS;
 		const last = Math.max(
@@ -227,14 +282,6 @@
 		}
 		const startsOn = addDays(campaign.timing.starts_on, days);
 		change((organisationId) => moveCampaign(organisationId, campaign.id, startsOn));
-	}
-
-	function moveTaskBy(task: Task, days: number) {
-		if (task.due_on === null) {
-			return;
-		}
-		const on = addDays(task.due_on, days);
-		change((organisationId) => moveTask(organisationId, task.id, on));
 	}
 
 	function moveInLane(index: number, offset: number) {
@@ -291,42 +338,45 @@
 	>
 {/snippet}
 
-{#snippet taskRows(tasks: Task[])}
-	{#each stack(tasks) as row, index (index)}
-		<div class="lane tasks">{@render taskChips(row)}</div>
-	{/each}
-{/snippet}
-
-{#snippet taskChips(tasks: Task[])}
-	{#each tasks as task (task.id)}
-		{#if task.due_on !== null}
-			<div
-				class="item"
-				style:left={left(dayNumber(task.due_on))}
-				use:dragByDays={{
-					dayWidth: DAY_WIDTH,
-					enabled: !task.pinned && !busy,
-					onmove: (days) => {
-						moveTaskBy(task, days);
-					}
-				}}
-			>
+{#snippet chipRows(placed: Chip[])}
+	{#each stack(placed) as row, index (index)}
+		<div class="lane chips">
+			{#each row as chip (chip.id)}
 				<div
-					class="chip"
-					class:pinned={task.pinned}
-					class:done={task.done}
-					role="button"
-					tabindex="0"
-					aria-label={`${task.title}, due ${formatDate(task.due_on)}. Arrow keys move it a day.`}
-					title={task.pinned ? 'Pinned' : 'Drag or use the arrow keys to move it'}
+					class="item"
+					style:left={left(dayNumber(chip.on))}
+					use:dragByDays={{
+						dayWidth: DAY_WIDTH,
+						enabled: chip.movable && !chip.pinned && !busy,
+						onmove: (days) => {
+							change(chip.move(addDays(chip.on, days)));
+						}
+					}}
 				>
-					{taskLabel(task)}
+					<div
+						class="chip"
+						class:release={chip.kind === 'release'}
+						class:pinned={chip.pinned}
+						class:done={chip.done}
+						role="button"
+						tabindex="0"
+						aria-label={`${chip.title}, due ${formatDate(chip.on)}. Arrow keys move it a day.`}
+						title={chip.pinned
+							? 'Pinned'
+							: chip.movable
+								? 'Drag or use the arrow keys to move it'
+								: 'Published'}
+					>
+						{chip.label}
+					</div>
+					{#if chip.movable}
+						{@render pinButton(chip.pinned, chip.title, () => {
+							change(chip.pin(!chip.pinned));
+						})}
+					{/if}
 				</div>
-				{@render pinButton(task.pinned, task.title, () => {
-					change((organisationId) => pinTask(organisationId, task.id, !task.pinned));
-				})}
-			</div>
-		{/if}
+			{/each}
+		</div>
 	{/each}
 {/snippet}
 
@@ -354,8 +404,8 @@
 		<section>
 			<h2>Calendar</h2>
 			<p class="muted">
-				Drag a campaign or task to move it, or focus it and use the arrow keys. Pinned items stay
-				where they are.
+				Drag a campaign, task or release to move it, or focus it and use the arrow keys. Pinned
+				items stay where they are.
 			</p>
 			<div class="scroll" bind:this={calendar}>
 				<div class="grid" style:width={width(range.first, range.last)}>
@@ -375,9 +425,9 @@
 						{/each}
 					</div>
 
-					{#if brandTasks.length > 0}
+					{#if brandChips.length > 0}
 						<div class="row-label">{timeline.brand.name}</div>
-						{@render taskRows(brandTasks)}
+						{@render chipRows(brandChips)}
 					{/if}
 
 					{#each timeline.dated as entry (entry.campaign.id)}
@@ -431,13 +481,13 @@
 									</div>
 								{/if}
 							{/each}
-							{@render taskRows(campaignTasks(campaign.id))}
+							{@render chipRows(campaignChips(campaign.id))}
 						{/if}
 					{/each}
 
-					{#each undatedCampaignsWithDatedTasks as row (row.campaign.id)}
+					{#each undatedCampaignsWithChips as row (row.campaign.id)}
 						<div class="row-label">{row.campaign.name} (no date yet)</div>
-						{@render taskRows(row.tasks)}
+						{@render chipRows(row.chips)}
 					{/each}
 				</div>
 			</div>
@@ -631,7 +681,7 @@
 		margin-top: 0.125rem;
 	}
 
-	.lane.tasks {
+	.lane.chips {
 		height: 1.75rem;
 	}
 
@@ -680,6 +730,10 @@
 		max-width: 16rem;
 		white-space: nowrap;
 		font-size: 0.8125rem;
+	}
+
+	.chip.release {
+		border-color: var(--accent);
 	}
 
 	.chip.done {

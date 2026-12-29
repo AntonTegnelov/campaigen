@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select l.text, l.words as \"words: Json<Vec<Word>>\"\n           from transcript_lines l join video_sources s on s.id = l.source_id\n           where s.organisation_id = $1 and s.id = $2 and l.from_ms = $3 and l.position = $4\n           for update of l",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "transcript_lines",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "words: Json<Vec<Word>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "transcript_lines",
+            "name": "words"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "6aeea88019cb767276f599c10fa4e709229bd2fd31a0300295436f9283a5a39c"
+}

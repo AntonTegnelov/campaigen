@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update narrations set title = $2, script = $3 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8c5da38e3cdc9b12de8dde8132ad50367058ffab8d3e90bf3f81a34f13709247"
+}

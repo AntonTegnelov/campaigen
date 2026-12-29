@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update narrations set take_id = $2 where id = $1 and take_id is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "315b489c11354efb067f454d60cc40741a62c9a297037be6ea5b63bf66e79b40"
+}
