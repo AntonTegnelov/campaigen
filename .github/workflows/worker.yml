@@ -1,18 +1,14 @@
 name: Worker on Windows
 
 # The worker runs on team members' own machines, Windows among them. Its
-# Linux build and tests are part of CI; Windows minutes cost double, so this
-# runs only when the worker can have changed.
+# Linux build and tests are part of CI. Windows minutes are scarce, so this
+# runs only on a pull request that promotes to main, once it is no draft.
+# There is no path filter: GitHub looks at only the first files of a large
+# diff, and would then leave the check out silently.
 on:
   pull_request:
-    paths:
-      - crates/worker/**
-      - crates/worker-api/**
-      - crates/graphics/**
-      - Cargo.toml
-      - Cargo.lock
-      - mise.toml
-      - .github/workflows/worker.yml
+    branches: [main]
+    types: [opened, reopened, ready_for_review, synchronize]
 
 permissions:
   contents: read
@@ -23,8 +19,9 @@ concurrency:
 
 jobs:
   windows:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     env:
       RUSTFLAGS: -D warnings
     steps:
