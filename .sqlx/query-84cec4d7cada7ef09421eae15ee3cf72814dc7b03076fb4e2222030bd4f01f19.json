@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into discord_channels (server_id, channel_id, last_read) values ($1, $2, $3)\n             on conflict (server_id, channel_id) do update set last_read = excluded.last_read",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "84cec4d7cada7ef09421eae15ee3cf72814dc7b03076fb4e2222030bd4f01f19"
+}

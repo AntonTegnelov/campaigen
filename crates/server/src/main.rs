@@ -14,6 +14,8 @@ use campaigen_server::agents::claude::ClaudeAgent;
 use campaigen_server::agents::run;
 use campaigen_server::app::{self, AppState};
 use campaigen_server::auth::google::GoogleIdentityProvider;
+use campaigen_server::channels::discord_api::{DISCORD, DiscordApi};
+use campaigen_server::channels::discord_servers::{self, DiscordBot, NoDiscordBot};
 use campaigen_server::channels::google::{GmailProvider, GoogleEndpoints};
 use campaigen_server::channels::grant::{GrantKey, InvalidGrantKey, OAuthClient};
 use campaigen_server::channels::helix::{HelixProvider, TwitchEndpoints};
@@ -80,6 +82,14 @@ struct ServeArgs {
     twitch_client_id: Option<String>,
     #[arg(long, env = "TWITCH_CLIENT_SECRET", hide_env_values = true)]
     twitch_client_secret: Option<String>,
+    /// The Discord application whose bot reads the servers shared with
+    /// contacts. Without all three, no server can be connected or read.
+    #[arg(long, env = "DISCORD_CLIENT_ID")]
+    discord_client_id: Option<String>,
+    #[arg(long, env = "DISCORD_CLIENT_SECRET", hide_env_values = true)]
+    discord_client_secret: Option<String>,
+    #[arg(long, env = "DISCORD_BOT_TOKEN", hide_env_values = true)]
+    discord_bot_token: Option<String>,
     /// The Claude API key. Without it, the daily planning run drafts no
     /// messages, and no cuts are found in videos.
     #[arg(long, env = "ANTHROPIC_API_KEY", hide_env_values = true)]
@@ -99,6 +109,10 @@ struct ServeArgs {
 
 /// How long the server waits between rounds of syncing every mailbox.
 const MAIL_SYNC_PERIOD: std::time::Duration = std::time::Duration::from_mins(5);
+
+/// How long the server waits between rounds of reading every Discord
+/// server.
+const DISCORD_READ_PERIOD: std::time::Duration = std::time::Duration::from_mins(5);
 
 /// How often the server starts listening on Twitch accounts it does not
 /// listen on: newly connected ones, and ones whose connection ended.
@@ -187,33 +201,8 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
     let deleting = uploads::keep_deleting_dropped(db.clone(), Arc::clone(&store));
     tokio::spawn(deleting);
     let ads = ad_platform(&db, &http, &args)?;
-    let twitch: Arc<dyn TwitchProvider> = if let (Some(key), Some(id), Some(secret)) = (
-        &args.grant_key,
-        args.twitch_client_id,
-        args.twitch_client_secret,
-    ) {
-        let helix: Arc<dyn TwitchProvider> = Arc::new(HelixProvider::new(
-            http.clone(),
-            TwitchEndpoints::twitch(),
-            OAuthClient {
-                id,
-                secret,
-                redirect_url: args.public_url.join("/twitch/callback")?,
-            },
-            GrantKey::from_base64(key)?,
-        ));
-        tokio::spawn(twitch::keep_whispers_received(
-            db.clone(),
-            Arc::clone(&helix),
-            WHISPER_LISTEN_PERIOD,
-        ));
-        helix
-    } else {
-        tracing::warn!(
-            "GRANT_KEY, TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET is not set: no Twitch account can be connected"
-        );
-        Arc::new(NoTwitchProvider)
-    };
+    let discord = discord_bot(&db, &http, &args)?;
+    let twitch = twitch_provider(&db, &http, &args)?;
     let mail: Arc<dyn MailProvider> = if let Some(key) = &args.grant_key {
         let client = OAuthClient {
             id: args.google_client_id,
@@ -248,6 +237,7 @@ async fn serve(db: PgPool, args: ServeArgs) -> Result<(), CliError> {
         identity: Arc::new(identity),
         mail,
         twitch,
+        discord,
         directory: directory.unwrap_or_else(|| Arc::new(NoStreamDirectory)),
         ads,
         has_language_model,
@@ -282,6 +272,77 @@ fn stream_directory(http: &reqwest::Client, args: &ServeArgs) -> Option<Arc<dyn 
         );
         None
     }
+}
+
+/// Twitch, whose accounts whispers are sent from, when the server has a
+/// Twitch application and a grant key. The whispers they receive are then
+/// kept.
+fn twitch_provider(
+    db: &PgPool,
+    http: &reqwest::Client,
+    args: &ServeArgs,
+) -> Result<Arc<dyn TwitchProvider>, CliError> {
+    let (Some(key), Some(id), Some(secret)) = (
+        &args.grant_key,
+        &args.twitch_client_id,
+        &args.twitch_client_secret,
+    ) else {
+        tracing::warn!(
+            "GRANT_KEY, TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET is not set: no Twitch account can be connected"
+        );
+        return Ok(Arc::new(NoTwitchProvider));
+    };
+    let helix: Arc<dyn TwitchProvider> = Arc::new(HelixProvider::new(
+        http.clone(),
+        TwitchEndpoints::twitch(),
+        OAuthClient {
+            id: id.clone(),
+            secret: secret.clone(),
+            redirect_url: args.public_url.join("/twitch/callback")?,
+        },
+        GrantKey::from_base64(key)?,
+    ));
+    tokio::spawn(twitch::keep_whispers_received(
+        db.clone(),
+        Arc::clone(&helix),
+        WHISPER_LISTEN_PERIOD,
+    ));
+    Ok(helix)
+}
+
+/// The bot in the Discord servers shared with contacts, when the server has
+/// a Discord application. The servers are then kept read.
+fn discord_bot(
+    db: &PgPool,
+    http: &reqwest::Client,
+    args: &ServeArgs,
+) -> Result<Arc<dyn DiscordBot>, CliError> {
+    let (Some(id), Some(secret), Some(token)) = (
+        &args.discord_client_id,
+        &args.discord_client_secret,
+        &args.discord_bot_token,
+    ) else {
+        tracing::warn!(
+            "DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET or DISCORD_BOT_TOKEN is not set: no Discord server can be connected"
+        );
+        return Ok(Arc::new(NoDiscordBot));
+    };
+    let bot: Arc<dyn DiscordBot> = Arc::new(DiscordApi::new(
+        http.clone(),
+        Url::parse(DISCORD).expect("Discord's address is valid"),
+        OAuthClient {
+            id: id.clone(),
+            secret: secret.clone(),
+            redirect_url: args.public_url.join("/discord/callback")?,
+        },
+        token.clone(),
+    ));
+    tokio::spawn(discord_servers::keep_servers_read(
+        db.clone(),
+        Arc::clone(&bot),
+        DISCORD_READ_PERIOD,
+    ));
+    Ok(bot)
 }
 
 /// Google Ads, through the OAuth client members sign in with, when the

@@ -1,11 +1,14 @@
 //! Connecting an organisation's account at another service (a Gmail
-//! mailbox, a Twitch account, Google Ads accounts): what is kept while the member is at the
-//! service's consent screen.
+//! mailbox, a Twitch account, Google Ads accounts, a Discord server): what is
+//! kept while the member is at the service's consent screen.
 
 use sqlx::PgPool;
+use sqlx::error::ErrorKind;
 use time::{Duration, OffsetDateTime};
 use url::Url;
 use uuid::Uuid;
+
+use crate::db::violates;
 
 /// A service whose accounts an organisation connects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,6 +16,7 @@ pub enum Service {
     Gmail,
     Twitch,
     GoogleAds,
+    Discord,
 }
 
 impl Service {
@@ -21,6 +25,7 @@ impl Service {
             Self::Gmail => "gmail",
             Self::Twitch => "twitch",
             Self::GoogleAds => "google_ads",
+            Self::Discord => "discord",
         }
     }
 }
@@ -42,27 +47,47 @@ pub struct ConnectionError(pub String);
 /// How long a member has at the service's consent screen.
 const PENDING_CONNECTION_LIFETIME: Duration = Duration::minutes(10);
 
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    /// The organisation has no such contact.
+    #[error("not found")]
+    NotFound,
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+}
+
 /// Keeps a connection a member started until the service sends them back.
+/// A connection to Discord is for one contact, `party_id`; the others are
+/// for the whole organisation.
 pub async fn save_pending(
     db: &PgPool,
     service: Service,
     organisation_id: Uuid,
+    party_id: Option<Uuid>,
     user_id: Uuid,
     start: &ConnectionStart,
-) -> Result<(), sqlx::Error> {
+) -> Result<(), StartError> {
     sqlx::query!(
         "insert into pending_connections
-             (csrf_state, service, organisation_id, user_id, secret, expires_at)
-         values ($1, $2, $3, $4, $5, $6)",
+             (csrf_state, service, organisation_id, user_id, secret, expires_at, party_id)
+         values ($1, $2, $3, $4, $5, $6, $7)",
         start.csrf_state,
         service.as_str(),
         organisation_id,
         user_id,
         start.secret,
-        OffsetDateTime::now_utc() + PENDING_CONNECTION_LIFETIME
+        OffsetDateTime::now_utc() + PENDING_CONNECTION_LIFETIME,
+        party_id
     )
     .execute(db)
-    .await?;
+    .await
+    .map_err(|error| {
+        if violates(&error, &ErrorKind::ForeignKeyViolation) {
+            StartError::NotFound
+        } else {
+            StartError::Database(error)
+        }
+    })?;
     Ok(())
 }
 
@@ -70,6 +95,8 @@ pub async fn save_pending(
 #[derive(Debug)]
 pub struct PendingConnection {
     pub organisation_id: Uuid,
+    /// The contact a connection to Discord is for.
+    pub party_id: Option<Uuid>,
     pub secret: String,
 }
 
@@ -86,7 +113,7 @@ pub async fn take_pending(
         PendingConnection,
         "delete from pending_connections
          where csrf_state = $1 and service = $2 and user_id = $3 and expires_at > now()
-         returning organisation_id, secret",
+         returning organisation_id, party_id, secret",
         csrf_state,
         service.as_str(),
         user_id

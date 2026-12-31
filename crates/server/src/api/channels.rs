@@ -4,11 +4,13 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
+use uuid::Uuid;
 
 use super::{ItemPath, JsonBody, MemberOf};
 use crate::app::AppState;
 use crate::auth::CurrentSession;
 use crate::channels::discord::{self, DiscordFiling, DiscordPaste, PastePreview};
+use crate::channels::discord_servers::{self, DiscordPersonInput, DiscordServer};
 use crate::channels::drafts::{self, MailDraft, MailDraftInput};
 use crate::channels::inbox::{self, InboxItem};
 use crate::channels::mail::{self, MailboxSummary};
@@ -33,6 +35,15 @@ pub fn router() -> Router<AppState> {
             post(preview_discord_paste),
         )
         .route("/parties/{id}/discord-paste", post(file_discord_paste))
+        .route(
+            "/parties/{id}/discord-servers",
+            get(discord_servers_of_party),
+        )
+        .route("/discord-servers/{id}", delete(disconnect_discord_server))
+        .route(
+            "/discord-servers/{id}/people/{user_id}",
+            put(set_discord_person),
+        )
         .route(
             "/parties/{id}/mail-drafts",
             get(drafts_of_party).post(create_draft),
@@ -92,6 +103,65 @@ async fn file_discord_paste(
     Ok(Json(
         channels::of_party(&state.db, organisation_id, party_id).await?,
     ))
+}
+
+/// The Discord servers shared with a party and its conversation, which what
+/// is written there is part of.
+#[derive(Debug, serde::Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct DiscordServersAndConversation {
+    pub servers: Vec<DiscordServer>,
+    pub messages: Vec<Message>,
+}
+
+async fn discord_servers_and_conversation(
+    state: &AppState,
+    organisation_id: Uuid,
+    party_id: Uuid,
+) -> Result<Json<DiscordServersAndConversation>, AppError> {
+    Ok(Json(DiscordServersAndConversation {
+        servers: discord_servers::of_party(&state.db, organisation_id, party_id).await?,
+        messages: channels::of_party(&state.db, organisation_id, party_id).await?,
+    }))
+}
+
+async fn discord_servers_of_party(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id: party_id }): Path<ItemPath>,
+) -> Result<Json<Vec<DiscordServer>>, AppError> {
+    Ok(Json(
+        discord_servers::of_party(&state.db, organisation_id, party_id).await?,
+    ))
+}
+
+#[derive(serde::Deserialize)]
+struct DiscordPersonPath {
+    id: Uuid,
+    user_id: String,
+}
+
+/// Says whether someone in a server is one of the organisation's own.
+async fn set_discord_person(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(DiscordPersonPath { id, user_id }): Path<DiscordPersonPath>,
+    JsonBody(input): JsonBody<DiscordPersonInput>,
+) -> Result<Json<DiscordServersAndConversation>, AppError> {
+    let party_id =
+        discord_servers::set_person(&state.db, organisation_id, id, &user_id, input).await?;
+    discord_servers_and_conversation(&state, organisation_id, party_id).await
+}
+
+/// Takes the bot out of a server and deletes what was read from it.
+async fn disconnect_discord_server(
+    State(state): State<AppState>,
+    MemberOf(organisation_id): MemberOf,
+    Path(ItemPath { id }): Path<ItemPath>,
+) -> Result<Json<DiscordServersAndConversation>, AppError> {
+    let party_id =
+        discord_servers::disconnect(&state.db, state.discord.as_ref(), organisation_id, id).await?;
+    discord_servers_and_conversation(&state, organisation_id, party_id).await
 }
 
 async fn list_twitch_accounts(

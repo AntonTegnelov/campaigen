@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update discord_servers set removed = true where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9047e580017544be92791527c6431f71c9bd4f715da8cd7a2327ee1fdc446535"
+}
