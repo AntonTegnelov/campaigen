@@ -124,8 +124,8 @@
 			<textarea bind:value={text} required rows="10" maxlength="200000"></textarea>
 		</label>
 		<p class="muted">
-			Select the messages in Discord, copy them and paste them here. Messages already filed are not
-			filed again.
+			For direct messages, which no program may read: select them in Discord, copy them and paste
+			them here. Messages already filed are not filed again.
 		</p>
 		{#if error}
 			<p class="error" role="alert">{error}</p>

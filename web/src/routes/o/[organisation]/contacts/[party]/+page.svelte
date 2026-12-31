@@ -31,6 +31,7 @@
 	import type { PartyInput } from '#lib/api/generated/PartyInput.ts';
 	import MailDraftForm from '#lib/contacts/MailDraftForm.svelte';
 	import DiscordPasteForm from '#lib/contacts/DiscordPasteForm.svelte';
+	import DiscordServers from '#lib/contacts/DiscordServers.svelte';
 	import DraftCard from '#lib/contacts/DraftCard.svelte';
 	import MessageForm from '#lib/contacts/MessageForm.svelte';
 	import PartyForm from '#lib/contacts/PartyForm.svelte';
@@ -254,7 +255,7 @@
 	}
 
 	async function remove(shown: Party) {
-		if (!confirm(`Delete the contact "${shown.name}" and its logged messages?`)) {
+		if (!confirm(`Delete the contact "${shown.name}" and its logged and Discord messages?`)) {
 			return;
 		}
 		busy = true;
@@ -391,6 +392,15 @@
 			}}
 		/>
 
+		<DiscordServers
+			organisationId={params.organisation}
+			partyId={params.party}
+			name={shown.name}
+			onchanged={(changed: Message[]) => {
+				messages = changed;
+			}}
+		/>
+
 		<section>
 			<h2>Conversation</h2>
 			{#if logging}
@@ -431,9 +441,13 @@
 				<div class="message">
 					<div class="message-head">
 						<span class="muted">
-							{logged.direction === 'inbound' ? shown.name : 'We'} on {channelLabel(
-								logged.channel
-							)},
+							{#if logged.source.kind === 'discord_server'}
+								{logged.source.author} in {logged.source.server} on Discord,
+							{:else}
+								{logged.direction === 'inbound' ? shown.name : 'We'} on {channelLabel(
+									logged.channel
+								)},
+							{/if}
 							{formatDateTime(logged.sent_at)}
 						</span>
 						{#if logged.source.kind === 'logged'}
