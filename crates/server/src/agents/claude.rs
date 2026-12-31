@@ -686,7 +686,9 @@ fn quoted_request(request: &DraftRequest<'_>) -> Value {
             };
             let subject = match &message.source {
                 MessageSource::Mail { subject } => Some(subject),
-                MessageSource::Logged { .. } | MessageSource::Whisper => None,
+                MessageSource::Logged { .. }
+                | MessageSource::Whisper
+                | MessageSource::DiscordServer { .. } => None,
             };
             json!({
                 "from": from,

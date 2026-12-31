@@ -25,6 +25,9 @@ import type { CampaignInput } from './generated/CampaignInput';
 import type { Contract } from './generated/Contract';
 import type { DiscordFiling } from './generated/DiscordFiling';
 import type { DiscordPaste } from './generated/DiscordPaste';
+import type { DiscordPersonInput } from './generated/DiscordPersonInput';
+import type { DiscordServer } from './generated/DiscordServer';
+import type { DiscordServersAndConversation } from './generated/DiscordServersAndConversation';
 import type { PastePreview } from './generated/PastePreview';
 import type { ContractBoard } from './generated/ContractBoard';
 import type { ContractStreams } from './generated/ContractStreams';
@@ -539,6 +542,35 @@ export function fileDiscordPaste(
 		organisationPath(organisationId, `/parties/${partyId}/discord-paste`),
 		filing
 	);
+}
+
+export function getDiscordServers(
+	organisationId: string,
+	partyId: string
+): Promise<DiscordServer[]> {
+	return sendJson('GET', organisationPath(organisationId, `/parties/${partyId}/discord-servers`));
+}
+
+/** Says whether someone in a Discord server is one of the organisation's own. */
+export function setDiscordPerson(
+	organisationId: string,
+	serverId: string,
+	userId: string,
+	input: DiscordPersonInput
+): Promise<DiscordServersAndConversation> {
+	return sendJson(
+		'PUT',
+		organisationPath(organisationId, `/discord-servers/${serverId}/people/${userId}`),
+		input
+	);
+}
+
+/** Takes the bot out of a Discord server and deletes what was read from it. */
+export function disconnectDiscordServer(
+	organisationId: string,
+	serverId: string
+): Promise<DiscordServersAndConversation> {
+	return sendJson('DELETE', organisationPath(organisationId, `/discord-servers/${serverId}`));
 }
 
 export function deleteMessage(organisationId: string, id: string): Promise<Message[]> {

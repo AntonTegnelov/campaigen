@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into pending_connections\n             (csrf_state, service, organisation_id, user_id, secret, expires_at, party_id)\n         values ($1, $2, $3, $4, $5, $6, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c3dbcc5156a5dba0b034aa83d41caf1f0ef0bda8cf0554083c1e89960ace5fea"
+}

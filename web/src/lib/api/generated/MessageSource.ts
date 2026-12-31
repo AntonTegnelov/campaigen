@@ -7,4 +7,4 @@ export type MessageSource = { "kind": "logged",
 /**
  * The email of the person who logged it.
  */
-by: string, } | { "kind": "mail", subject: string, } | { "kind": "whisper" };
+by: string, } | { "kind": "mail", subject: string, } | { "kind": "whisper" } | { "kind": "discord_server", server: string, author: string, };

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into discord_own_accounts (organisation_id, user_id) values ($1, $2)\n         on conflict do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "76c4c139a6092fb011d8d1c7e9a8f84abeab85b654c881b530d27019333b5716"
+}

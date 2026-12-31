@@ -19,6 +19,8 @@ mod contracts;
 mod corrections;
 mod cuts;
 mod discord;
+mod discord_api;
+mod discord_servers;
 mod discovery;
 mod films;
 mod gmail;

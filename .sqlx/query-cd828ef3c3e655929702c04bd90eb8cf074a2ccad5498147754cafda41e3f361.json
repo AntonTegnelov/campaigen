@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select c.id as \"id!\", c.channel as \"channel!\", c.direction as \"direction!\",\n                  c.sent_at as \"sent_at!\", c.body as \"body!\", u.email as \"logged_by?\",\n                  c.subject as \"subject?\"\n           from conversations c left join users u on u.id = c.logged_by\n           where c.organisation_id = $1 and c.party_id = $2\n           order by c.sent_at desc, c.logged_at desc nulls last, c.id",
+  "query": "select c.id as \"id!\", c.channel as \"channel!\", c.direction as \"direction!\",\n                  c.sent_at as \"sent_at!\", c.body as \"body!\", u.email as \"logged_by?\",\n                  c.subject as \"subject?\", c.server as \"server?\", c.author as \"author?\"\n           from conversations c left join users u on u.id = c.logged_by\n           where c.organisation_id = $1 and c.party_id = $2\n           order by c.sent_at desc, c.logged_at desc nulls last, c.id",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,28 @@
             "name": "subject"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "server?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "server"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "author?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "conversations",
+            "name": "author"
+          }
+        }
       }
     ],
     "parameters": {
@@ -94,8 +116,10 @@
       true,
       true,
       false,
+      true,
+      true,
       true
     ]
   },
-  "hash": "68a1f9e7c602ac8940b9a7bf5f538c4a638e9869dbff7731f02402cbbbde449a"
+  "hash": "cd828ef3c3e655929702c04bd90eb8cf074a2ccad5498147754cafda41e3f361"
 }

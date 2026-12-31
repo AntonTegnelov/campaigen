@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update discord_servers set read_at = now() where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "13a92bd139af0e67d1ef000e164646f7b9e0f63a5a2659e8aae14f12e5374992"
+}

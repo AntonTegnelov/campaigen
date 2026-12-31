@@ -28,9 +28,24 @@ The adapter's tests run against a fake Gmail API on localhost that answers in th
 
 A connected mailbox's refresh token is the one secret the database holds that reaches outside it, so `GmailProvider` seals it with AES-256-GCM (from `ring`, already in the build through `rustls`) under `GRANT_KEY` before it is stored. The rest of the server stores the sealed grant without reading it. A grant that no longer opens, because the key changed, counts as revoked: the mailbox asks to be connected again. Connecting uses the sign-in OAuth client with its own redirect, `<PUBLIC_URL>/mail/callback`, and asks for offline access with a fresh consent each time, so connecting again always yields a new refresh token.
 
-## Discord: conversations are pasted in by hand
+## Discord: a server per company, read by a bot, and direct messages pasted in
 
-Discord gives a bot only the servers it is in and the messages sent to the bot itself; reading a person's own DMs needs a self-bot, which breaks Discord's terms and risks the account ([plan.md](plan.md), "Integration realities"). Creators talk to people, not to a studio bot, so a bot would see little of the real conversation. Campaigen therefore files a Discord conversation that a member pastes on the contact's page. A studio bot can be added beside it later without changing how messages are stored. Open decision 1 of `plan.md` is answered with this default; Anton can overrule it in [questions.md](questions.md).
+Anton chose both ways (27 December 2026): one Discord server per company as the main place to talk, and direct messages pasted in by hand. Checked first, in Discord's documentation in December 2026, was whether Discord offers anything better. It does not:
+
+- An app can read a member's own direct messages only with `dm_channels.read`, which Discord gives to approved partners and has no public application for. The Social SDK reaches direct messages only between players of a game, back 72 hours.
+- Discord's documentation lists no paid interface, business messaging or export of conversations.
+- A program that signs in as a person (a self-bot) breaks Discord's Community Guidelines and risks the account.
+- An app a member installs on their own account can add a "save this message" command that works in direct messages, one message at a time. Pasting takes a whole conversation at once, so it is not built. It would suit saving single messages from a phone.
+
+A bot costs nothing. It may read what messages say (the Message Content intent) without applying to Discord as long as fewer than 10,000 people can see it.
+
+**A server has one contact.** "Per company" is read as per company the studio talks with, so a member connects a server from the contact's page. The alternative is one server for the studio with a private channel per company, which saves making servers but shows every company the same server. Switching to it means linking channels to contacts instead of servers (`discord_servers.party_id`).
+
+**The bot reads over HTTP every five minutes** instead of holding Discord's gateway connection. How far each channel was read is kept with the messages, so nothing is lost while the server is down, and the messages from before the bot came are read too. The price is that a message edited or deleted on Discord after it was read stays as it was first read. Voice channels, private threads and threads archived before the bot came are not read. The bot never writes: members answer in Discord.
+
+**Who is one of us** is a mark on the Discord account, for the whole organisation. The member who adds the bot is marked, and others are marked on the contact's page.
+
+Discord's developer terms ask that its data is deleted on request and when it is no longer needed. Disconnecting a server takes the bot out and deletes what was read, and deleting the contact deletes it too. The developer policy forbids training models on message content; the planning agent only sends a conversation to Claude to draft a reply. The support site that holds both texts refuses automated reading, so these two points come from search extracts of them and are worth a look by a person before the bot goes live.
 
 ## Discord: what a paste is read as
 

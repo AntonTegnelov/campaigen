@@ -19,6 +19,7 @@ use campaigen_server::auth::session::random_token;
 use campaigen_server::auth::{
     IdentityProvider, SignInError, SignInFuture, SignInStart, VerifiedIdentity,
 };
+use campaigen_server::channels::discord_servers::{DiscordBot, NoDiscordBot};
 use campaigen_server::channels::mail::{MailProvider, NoMailProvider};
 use campaigen_server::channels::twitch::{NoTwitchProvider, TwitchProvider};
 use campaigen_server::discovery::{NoStreamDirectory, StreamDirectory};
@@ -72,6 +73,7 @@ pub struct Response {
 pub struct Providers {
     pub mail: Arc<dyn MailProvider>,
     pub twitch: Arc<dyn TwitchProvider>,
+    pub discord: Arc<dyn DiscordBot>,
     pub directory: Arc<dyn StreamDirectory>,
     pub ads: Arc<dyn AdPlatform>,
     /// Whether a language model looks for cuts in videos.
@@ -84,6 +86,7 @@ impl Default for Providers {
         Self {
             mail: Arc::new(NoMailProvider),
             twitch: Arc::new(NoTwitchProvider),
+            discord: Arc::new(NoDiscordBot),
             directory: Arc::new(NoStreamDirectory),
             ads: Arc::new(NoAdPlatform),
             has_language_model: false,
@@ -136,6 +139,7 @@ impl TestApp {
             identity: Arc::new(FakeIdentityProvider),
             mail: providers.mail,
             twitch: providers.twitch,
+            discord: providers.discord,
             directory: providers.directory,
             ads: providers.ads,
             has_language_model: providers.has_language_model,

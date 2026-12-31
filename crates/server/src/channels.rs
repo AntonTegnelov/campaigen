@@ -1,6 +1,8 @@
 //! Channels: the messages exchanged with parties, on any channel. A
 //! party's messages are the record of the conversation with it: messages
-//! logged by hand, and mail synchronised from the organisation's mailboxes.
+//! logged by hand, mail synchronised from the organisation's mailboxes,
+//! whispers its Twitch accounts received, and what is written in the Discord
+//! servers shared with the party.
 //! Every function takes the organisation it works in, and an id from another
 //! organisation behaves exactly like an id that does not exist.
 
@@ -17,6 +19,8 @@ use crate::text::Body;
 
 pub mod connections;
 pub mod discord;
+pub mod discord_api;
+pub mod discord_servers;
 pub mod drafts;
 pub mod gmail;
 pub mod google;
@@ -85,6 +89,8 @@ pub enum MessageSource {
     Mail { subject: String },
     /// Whispered to one of the organisation's Twitch accounts.
     Whisper,
+    /// Written in a Discord server shared with the party.
+    DiscordServer { server: String, author: String },
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -108,8 +114,9 @@ pub enum ChannelsError {
 }
 
 /// The messages exchanged with a party, newest first: those filed under
-/// it, the mail exchanged with any of its email addresses and the whispers
-/// from any of its Twitch logins, as the `conversations` view gathers them.
+/// it, the mail exchanged with any of its email addresses, the whispers
+/// from any of its Twitch logins and what is written in its Discord
+/// servers, as the `conversations` view gathers them.
 pub async fn of_party(
     db: &PgPool,
     organisation_id: Uuid,
@@ -118,7 +125,7 @@ pub async fn of_party(
     let rows = sqlx::query!(
         r#"select c.id as "id!", c.channel as "channel!", c.direction as "direction!",
                   c.sent_at as "sent_at!", c.body as "body!", u.email as "logged_by?",
-                  c.subject as "subject?"
+                  c.subject as "subject?", c.server as "server?", c.author as "author?"
            from conversations c left join users u on u.id = c.logged_by
            where c.organisation_id = $1 and c.party_id = $2
            order by c.sent_at desc, c.logged_at desc nulls last, c.id"#,
@@ -130,11 +137,14 @@ pub async fn of_party(
     Ok(rows
         .into_iter()
         .map(|row| {
-            let source = match (row.logged_by, row.subject) {
-                (Some(by), None) => MessageSource::Logged { by },
-                (None, Some(subject)) => MessageSource::Mail { subject },
-                (None, None) => MessageSource::Whisper,
-                (Some(_), Some(_)) => unreachable!("no part of the view sets both"),
+            let source = match (row.logged_by, row.subject, row.server.zip(row.author)) {
+                (Some(by), None, None) => MessageSource::Logged { by },
+                (None, Some(subject), None) => MessageSource::Mail { subject },
+                (None, None, Some((server, author))) => {
+                    MessageSource::DiscordServer { server, author }
+                }
+                (None, None, None) => MessageSource::Whisper,
+                _ => unreachable!("each part of the view sets one of them at most"),
             };
             Message {
                 id: row.id,
@@ -204,8 +214,8 @@ pub struct MessageMatch {
 }
 
 /// The organisation's messages that match a web-search style query, best
-/// match first, at most `limit` of them: logged messages, and synced mail
-/// once for each contact whose address is on it. Mail no contact was on is
+/// match first, at most `limit` of them: logged messages, received
+/// whispers, messages in contacts' Discord servers, and synced mail once for each contact whose address is on it. Mail no contact was on is
 /// not found.
 pub async fn search(
     db: &PgPool,
@@ -307,6 +317,7 @@ pub async fn search(
         snippet: row.snippet,
         rank: row.rank,
     }));
+    matches.extend(discord_servers::search(db, organisation_id, text, limit).await?);
     matches.sort_by(|a, b| b.rank.total_cmp(&a.rank));
     Ok(matches)
 }

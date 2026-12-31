@@ -8,6 +8,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::ads::AdPlatform;
 use crate::auth::IdentityProvider;
+use crate::channels::discord_servers::DiscordBot;
 use crate::channels::mail::MailProvider;
 use crate::channels::twitch::TwitchProvider;
 use crate::discovery::StreamDirectory;
@@ -20,6 +21,7 @@ pub struct AppState {
     pub identity: Arc<dyn IdentityProvider>,
     pub mail: Arc<dyn MailProvider>,
     pub twitch: Arc<dyn TwitchProvider>,
+    pub discord: Arc<dyn DiscordBot>,
     pub directory: Arc<dyn StreamDirectory>,
     pub ads: Arc<dyn AdPlatform>,
     /// Whether a language model is there to find cuts and check clips.

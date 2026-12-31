@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select party_id, guild_id, removed from discord_servers\n         where organisation_id = $1 and id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "party_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "discord_servers",
+            "name": "party_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "guild_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_servers",
+            "name": "guild_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "removed",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "discord_servers",
+            "name": "removed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3995fee6ad0c08d2ea8a49507b4888df95a4ba22cd49c90269e9f87b07de725c"
+}

@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into discord_servers (organisation_id, party_id, guild_id, name)\n         values ($1, $2, $3, $4)\n         on conflict (guild_id) do update set name = excluded.name, removed = false\n             where discord_servers.organisation_id = excluded.organisation_id\n               and discord_servers.party_id = excluded.party_id\n         returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "discord_servers",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "de832d8254fb0d3eba79a24e51cf8a5a8f1c2290a3a4834759c2358e9d95b351"
+}

@@ -25,6 +25,7 @@ export default defineConfig({
 			'/auth': server,
 			'/mail': server,
 			'/twitch': server,
+			'/discord': server,
 			'/ads': server
 		}
 	}

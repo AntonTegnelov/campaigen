@@ -38,7 +38,7 @@ Web app:
 cd web
 pnpm install
 pnpm lint && pnpm check && pnpm test
-pnpm dev                       # proxies /api, /auth, /mail, /twitch and /ads to the server on :8080
+pnpm dev                       # proxies /api, /auth, /mail, /twitch, /discord and /ads to the server on :8080
 ```
 
 Running the server needs a Google OAuth client (web application type) with `<PUBLIC_URL>/auth/callback` as an authorised redirect URI:
@@ -59,6 +59,8 @@ CAMPAIGEN_SERVER=<PUBLIC_URL> CAMPAIGEN_WORKER_TOKEN=<token> cargo run --release
 Connecting Google Ads accounts, whose spend Campaigen reads, needs on the same OAuth client the Google Ads API enabled, the scope `https://www.googleapis.com/auth/adwords`, and `<PUBLIC_URL>/ads/callback` as an authorised redirect URI. The client's Google Cloud project needs Explorer access to read accounts other than test accounts. It uses `GRANT_KEY` too.
 
 Connecting a Twitch account, which whispers to contacts are sent from, needs a Twitch application (from the Twitch developer console) with `<PUBLIC_URL>/twitch/callback` as its OAuth redirect URL, given to the server as `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, together with `GRANT_KEY`. The account itself needs a verified phone number to send whispers. Without these the server runs, and connecting Twitch is unavailable. The client id and secret alone are enough for discovery: searching Twitch's categories, and sampling the viewers of the streams in the categories groups look for every fifteen minutes.
+
+Reading the Discord servers shared with contacts needs a Discord application (from the Discord Developer Portal) with `<PUBLIC_URL>/discord/callback` as a redirect, and its bot with Message Content Intent and Requires OAuth2 Code Grant turned on. The server takes them as `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and `DISCORD_BOT_TOKEN`. A member then creates a Discord server for a company, invites them, and connects it on the contact's page. Without these the server runs, and Discord conversations can still be pasted in.
 
 Discovery scans YouTube once a day for the search terms groups name, which needs `YOUTUBE_API_KEY`, an API key with the YouTube Data API v3 enabled in a Google Cloud project. Without it the server runs and YouTube is not scanned.
 

@@ -7,7 +7,9 @@ use serde_json::json;
 use crate::ads::budgets::AdBudgetError;
 use crate::ads::spend::AdCampaignError;
 use crate::channels::ChannelsError;
+use crate::channels::connections::StartError;
 use crate::channels::discord::PasteError;
+use crate::channels::discord_servers::ServersError;
 use crate::channels::drafts::DraftsError;
 use crate::channels::whispers::WhispersError;
 use crate::clips::OpenClipError;
@@ -153,6 +155,31 @@ impl From<PasteError> for AppError {
             PasteError::NotFound => Self::NotFound,
             PasteError::Database(error) => Self::Database(error),
             invalid => Self::Invalid(invalid.to_string()),
+        }
+    }
+}
+
+impl From<StartError> for AppError {
+    fn from(error: StartError) -> Self {
+        match error {
+            StartError::NotFound => Self::NotFound,
+            StartError::Database(error) => Self::Database(error),
+        }
+    }
+}
+
+impl From<ServersError> for AppError {
+    fn from(error: ServersError) -> Self {
+        match error {
+            ServersError::NotFound => Self::NotFound,
+            ServersError::Taken => {
+                Self::Conflict("This Discord server is connected to another contact.")
+            }
+            ServersError::Discord(error) => {
+                tracing::warn!(%error, "leaving a Discord server failed");
+                Self::Unavailable(format!("The bot could not leave the server: {error}"))
+            }
+            ServersError::Database(error) => Self::Database(error),
         }
     }
 }
